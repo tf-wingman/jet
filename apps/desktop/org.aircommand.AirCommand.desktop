@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Air Command
+Comment=View instances and conversations across Wingman nodes
+Exec=air-command-desktop
+Icon=applications-development
+Terminal=false
+Categories=Development;
