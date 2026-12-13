@@ -6,9 +6,10 @@ import {
   type Page,
 } from "@air-command/ui";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Instance } from "./models";
+import { rememberThread } from "./inbox-selection";
 import { NewThread } from "./new-thread";
 import { pageQuery, sshApi, write } from "./ssh-api";
 import { Thread } from "./thread";
@@ -232,12 +233,12 @@ export function ClusterConversation({
 }) {
   return (
     <ClusterScope cluster={cluster}>
-      <Conversation id={id} label={cluster.label} />
+      <Conversation id={id} cluster={cluster} />
     </ClusterScope>
   );
 }
 
-function Conversation({ id, label }: { id: string; label: string }) {
+function Conversation({ id, cluster }: { id: string; cluster: Cluster }) {
   const { api } = useConnection();
   const query = useQuery({
     queryKey: [api.base, `instances/${id}`],
@@ -247,11 +248,14 @@ function Conversation({ id, label }: { id: string; label: string }) {
       state.data?.status === "provisioning" ? 1200 : false,
   });
   const thread = query.data;
+  useEffect(() => {
+    if (thread && !thread.ended_at) rememberThread("cluster", cluster.id, id);
+  }, [thread, cluster.id, id]);
   return (
     <>
       <header className="coding-thread-heading">
         <div className="coding-thread-title">
-          <span className="coding-location">{label} · Wingman</span>
+          <span className="coding-location">{cluster.label} · Wingman</span>
           <h2>{thread?.label ?? "Conversation"}</h2>
         </div>
       </header>

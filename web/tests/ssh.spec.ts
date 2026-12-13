@@ -132,6 +132,13 @@ test("isolates identical native IDs, drafts, and writes between SSH sources", as
   await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(
     "One draft",
   );
+  await page.goto("./");
+  await expect(page.getByText("History from one")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(
+    "One draft",
+  );
+  await page.goto("./threads/two/ses_same");
+  await expect(page.getByText("History from two")).toBeVisible();
 });
 
 test("imports an old browser draft into the verified cluster without replaying it", async ({

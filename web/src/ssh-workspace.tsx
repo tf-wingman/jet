@@ -5,13 +5,15 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import remarkGfm from "remark-gfm";
 import { commandKey, useAttachmentUpload, useStoredSubmission } from "./coding-api";
 import { AttachmentList, AttachmentPicker } from "./attachment-fields";
+import { previousThread, rememberThread } from "./inbox-selection";
 import { WorkEvidencePanel } from "./work-evidence";
+import { readingPosition, restorePosition, savedReadingPosition } from "./reading-position";
 import type { Attachment } from "./models";
 import {
   type Activity,
@@ -48,7 +50,7 @@ import "./ssh-workspace.css";
 
 const targetsKey = ["ssh", "targets"];
 
-export function SshWorkspace() {
+export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: boolean }) {
   const { targetId, nativeId, clusterId, clusterThread } = useParams();
   const navigate = useNavigate();
   const cache = useQueryClient();
@@ -84,6 +86,15 @@ export function SshWorkspace() {
   const destinationCluster = clusterItems.find(
     (cluster) => cluster.id === destination,
   );
+  useEffect(() => {
+    if (!restoreSelection || !targets.isFetched || !clusters.isFetched) return;
+    const previous = previousThread();
+    if (!previous) return;
+    if (previous.kind === "ssh" && targets.data?.items.some((item) => item.id === previous.target))
+      void navigate(threadUrl(previous.target, previous.thread), { replace: true });
+    if (previous.kind === "cluster" && clusters.data?.items.some((cluster) => cluster.id === previous.target))
+      void navigate(clusterUrl(previous.target, previous.thread), { replace: true });
+  }, [restoreSelection, targets.isFetched, targets.data, clusters.isFetched, clusters.data, navigate]);
   function newThread() {
     setDestination(currentCluster?.id ?? current?.id ?? selected);
     showDialog(clusterItems.length ? "new" : "create-ssh");
@@ -403,6 +414,11 @@ function Conversation({ target, id }: { target: Target; id: string }) {
   });
   const [latest, setLatest] = useState(pending?.key);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const scrollBox = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  const displayed = useRef(false);
+  const observedActivity = useRef(false);
+  const readingKey = `air-command-reading:${path}`;
   const queryKey = ["ssh", "history", target.id, id];
   const history = useInfiniteQuery({
     queryKey,
@@ -466,6 +482,30 @@ function Conversation({ target, id }: { target: Target; id: string }) {
   const running = ["running", "active", "pending", "queued"].includes(
     status.data?.state ?? "",
   );
+  useEffect(() => {
+    if (thread && !thread.archived) rememberThread("ssh", target.id, id);
+  }, [thread, target.id, id]);
+  useEffect(() => {
+    if (!status.data) return;
+    const previous = observedActivity.current;
+    observedActivity.current = running;
+    if (previous && !running)
+      void cache.invalidateQueries({ queryKey: ["ssh", "history", target.id, id] });
+  }, [status.data, running, cache, target.id, id]);
+  useLayoutEffect(() => {
+    const box = scrollBox.current;
+    if (!box || !history.data) return;
+    if (!displayed.current) {
+      displayed.current = true;
+      const position = savedReadingPosition(readingKey);
+      if (position) {
+        following.current = false;
+        restorePosition(box, position);
+        return;
+      }
+    }
+    if (following.current) box.scrollTop = box.scrollHeight;
+  }, [history.data, readingKey, running, status.data?.reply]);
   const messages = (history.data?.pages ?? [])
     .slice()
     .reverse()
@@ -505,7 +545,17 @@ function Conversation({ target, id }: { target: Target; id: string }) {
         />
       )}
       <div className="coding-transcript">
-        <div className="coding-history" tabIndex={0}>
+        <div
+          className="coding-history"
+          tabIndex={0}
+          ref={scrollBox}
+          onScroll={(event) => {
+            const box = event.currentTarget;
+            following.current = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
+            if (following.current) sessionStorage.removeItem(readingKey);
+            else sessionStorage.setItem(readingKey, JSON.stringify(readingPosition(box)));
+          }}
+        >
           <ErrorNotice error={history.error} retry={() => history.refetch()} />
           {history.hasNextPage && (
             <button
@@ -520,6 +570,7 @@ function Conversation({ target, id }: { target: Target; id: string }) {
             {messages.map((message) => (
               <article
                 key={message.id}
+                id={`${path}/${message.id}`}
                 className="coding-message"
                 data-role={message.role === "user" ? "prompt" : "reply"}
               >

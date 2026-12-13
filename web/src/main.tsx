@@ -625,7 +625,7 @@ function InstanceDetail({
 
 function Entry() {
   const { endpoint } = useConnection();
-  return endpoint ? <CodingApp /> : <SshWorkspace />;
+  return endpoint ? <CodingApp /> : <SshWorkspace restoreSelection />;
 }
 
 function LegacyThread() {
@@ -656,7 +656,7 @@ const router = createBrowserRouter(
       element: <SshWorkspace />,
     },
     { path: "/:instanceId", element: <LegacyThread /> },
-    { path: "*", element: <Link to="/">Open Coding workspace</Link> },
+    { path: "*", element: <Link to="/">Open Air Command</Link> },
   ],
   { basename: import.meta.env.BASE_URL },
 );

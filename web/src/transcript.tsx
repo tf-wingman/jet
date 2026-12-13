@@ -1,3 +1,4 @@
+import { type Bookmark, readingPosition, restorePosition } from "./reading-position";
 import "./transcript.css";
 import { CopyText, WorkEvidence } from "./work-evidence";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -207,42 +208,7 @@ function TranscriptEntry({
 }
 
 // Only detached readers need a bookmark. Follow the live edge for all other threads.
-type Bookmark = { entry?: string; block: number; offset: number; top: number };
 const bookmarks = new Map<string, Bookmark>();
-
-function readingPosition(box: HTMLElement): Bookmark {
-  const top = box.getBoundingClientRect().top;
-  const entry = Array.from(
-    box.querySelectorAll<HTMLElement>(".coding-message[id]"),
-  ).find((row) => row.getBoundingClientRect().bottom > top);
-  const blocks = Array.from(
-    entry?.querySelectorAll<HTMLElement>(".coding-markdown > *") ?? [],
-  );
-  const block = blocks.findIndex(
-    (child) => child.getBoundingClientRect().bottom > top,
-  );
-  const anchor = blocks[block] ?? entry;
-  return {
-    entry: entry?.id,
-    block,
-    offset: anchor ? top - anchor.getBoundingClientRect().top : 0,
-    top: box.scrollTop,
-  };
-}
-
-function restorePosition(box: HTMLElement, position: Bookmark) {
-  const entry = position.entry && document.getElementById(position.entry);
-  const anchor =
-    entry &&
-    (entry.querySelectorAll(".coding-markdown > *")[position.block] ?? entry);
-  box.scrollTop =
-    anchor && box.contains(anchor)
-      ? box.scrollTop +
-        anchor.getBoundingClientRect().top -
-        box.getBoundingClientRect().top +
-        position.offset
-      : position.top;
-}
 
 export function Transcript({
   id,
