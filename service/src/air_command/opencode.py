@@ -109,6 +109,10 @@ class OpenCode:
     async def inbox(self, session_id: str):
         return (await self.request("GET", f"{self.session_path(session_id)}/inbox"))["data"]
 
+    async def active(self, session_id: str):
+        sessions = (await self.request("GET", "/api/session/active"))["data"]
+        return any(item.get("id", item.get("sessionID")) == session_id for item in sessions)
+
     async def decisions(self, session_id: str, kind: str):
         if kind not in ("permission", "form"):
             raise ValueError("Unknown OpenCode decision kind.")

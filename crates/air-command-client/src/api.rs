@@ -147,6 +147,32 @@ impl ServiceClient {
         })
     }
 
+    #[cfg(unix)]
+    pub fn local() -> Result<Self> {
+        let socket = local_socket()?;
+        let http = Client::builder()
+            .unix_socket(socket)
+            .connect_timeout(Duration::from_secs(5))
+            .read_timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
+        Ok(Self {
+            base: Url::parse("http://localhost/native/v1/")?,
+            http,
+            expected: Service::AirCommand,
+        })
+    }
+
+    pub fn open(endpoint: Option<&str>, ca_file: Option<&Path>) -> Result<Self> {
+        if let Some(endpoint) = endpoint.filter(|url| !url.trim().is_empty()) {
+            return Self::new(endpoint, Service::Hangar, ca_file);
+        }
+        #[cfg(unix)]
+        return Self::local();
+        #[cfg(not(unix))]
+        bail!("SSH connections require a Unix socket on this platform")
+    }
+
     pub fn endpoint(&self, path: &str) -> Result<Url> {
         let target = self.base.join(path.trim_start_matches('/'))?;
         if target.origin() != self.base.origin() {
@@ -233,6 +259,18 @@ impl ServiceClient {
         error.status = status;
         Err(error.into())
     }
+}
+
+#[cfg(unix)]
+pub fn local_socket() -> Result<std::path::PathBuf> {
+    if let Some(path) = std::env::var_os("AIR_COMMAND_SOCKET") {
+        return Ok(path.into());
+    }
+    let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|| dirs::state_dir().map(|path| path.join("air-command")))
+        .context("Cannot determine the Air Command runtime directory")?;
+    Ok(runtime_dir.join("air-command/service.sock"))
 }
 
 #[cfg(test)]

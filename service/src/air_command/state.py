@@ -6,9 +6,10 @@ import json
 import os
 import tempfile
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -64,12 +65,13 @@ class State:
     def __init__(self, config: Path, state: Path):
         self.connections_file = config / "connections.json"
         self.journal_file = state / "commands.json"
+        self.threads_file = state / "threads.json"
         self.targets = {
             UUID(key): Target.model_validate(value)
             for key, value in self.read(self.connections_file).items()
         }
         self.commands = self.read(self.journal_file)
-        self.lock_file = state / "service.lock"
+        self.threads = self.read(self.threads_file)
 
     @staticmethod
     def read(path):
@@ -126,6 +128,14 @@ class State:
         )
         self.targets = records
 
+    def remember_threads(self, items):
+        observed = {str(uuid5(UUID(item["target"]), item["id"])): item for item in items}
+        if any(self.threads.get(key) != value for key, value in observed.items()):
+            threads = {**self.threads, **observed}
+            self.save(self.threads_file, threads)
+            self.threads = threads
+        return observed
+
     def reserve(self, target: UUID, key: UUID, operation: str, payload):
         key = str(key)
         fingerprint = hashlib.sha256(
@@ -135,7 +145,15 @@ class State:
             if existing["fingerprint"] != fingerprint:
                 raise Conflict("This command ID is already bound to a different operation.")
             return existing, False
-        command = {"fingerprint": fingerprint, "state": "pending"}
+        command = {
+            "fingerprint": fingerprint,
+            "state": "pending",
+            "created_at": datetime.now(UTC).isoformat(),
+            "target_id": str(target),
+            "operation": operation,
+        }
+        if operation == "send":
+            command["thread_id"] = payload[0]
         self.write_command(key, command)
         return command, True
 

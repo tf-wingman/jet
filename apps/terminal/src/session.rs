@@ -17,12 +17,12 @@ use uuid::Uuid;
 #[command(
     name = "air-command",
     version,
-    about = "Open a Air Command Conversation"
+    about = "Open an Air Command conversation"
 )]
 pub struct Options {
     #[command(flatten)]
     pub connection: Arguments,
-    /// Open this Agent Instance by UUID.
+    /// Open this thread by its saved reference.
     #[arg(long)]
     pub thread: Option<Uuid>,
 }

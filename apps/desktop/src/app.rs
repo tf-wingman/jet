@@ -189,9 +189,7 @@ pub fn run(args: Arguments) -> Result<u8> {
         };
         let active = Desktop::new(app, handle.clone(), settings);
         active.window.present();
-        if !active.endpoint.text().is_empty() {
-            active.connect();
-        }
+        active.connect();
         *desktop.borrow_mut() = Some(active);
     });
     Ok(app.run_with_args::<&str>(&[]).get())
@@ -540,7 +538,7 @@ impl Desktop {
         let ca_file = (!ca.trim().is_empty()).then(|| PathBuf::from(ca.trim()));
         let save = self.remember.is_active().then(|| {
             let mut settings = self.connection.saved.clone();
-            settings.url = Some(endpoint.clone());
+            settings.url = (!endpoint.is_empty()).then(|| endpoint.clone());
             settings.ca_file = ca_file.clone();
             (
                 self.connection.path.clone(),
@@ -559,11 +557,11 @@ impl Desktop {
         self.reset_selection();
         self.clear_fleet();
         self.connect_button.set_sensitive(false);
-        set_status(&self.connection_label, "Connecting to Hangar…", false);
+        set_status(&self.connection_label, "Connecting…", false);
         self.start(
             |app| &app.connect_request,
             async move {
-                let client = ServiceClient::new(&endpoint, Service::Hangar, ca_file.as_deref())?;
+                let client = ServiceClient::open(Some(&endpoint), ca_file.as_deref())?;
                 let meta = client.connect().await?;
                 let save_error = save.and_then(|(path, name, settings)| {
                     profile::save(&path, &name, Service::Hangar, &settings).err()

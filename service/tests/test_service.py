@@ -30,3 +30,19 @@ def test_browser_guard_rejects_credentials_and_setup_requests_from_another_origi
         assert browser.get("/api/v1/targets", headers={"Host": "attacker.test"}).status_code == 403
         assert browser.post("/api/v1/login").status_code == 401
         assert browser.get("/login?key=bad").status_code == 403
+
+
+def test_native_reader_keys_include_the_ssh_target(tmp_path):
+    state = State(tmp_path / "config", tmp_path / "state")
+    first, second = uuid4(), uuid4()
+    refs = state.remember_threads(
+        [
+            {"id": "ses_same", "target": str(first), "title": "Same"},
+            {"id": "ses_same", "target": str(second), "title": "Same"},
+        ]
+    )
+    assert len(refs) == 2
+    reopened = State(tmp_path / "config", tmp_path / "state")
+    assert reopened.threads == refs
+    reordered = reopened.remember_threads(list(reversed(list(refs.values()))))
+    assert reordered == refs

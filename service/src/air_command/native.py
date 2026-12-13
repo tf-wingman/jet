@@ -1,0 +1,295 @@
+"""Adapt local session records to the desktop and terminal reader's shared wire contract."""
+
+import asyncio
+import json
+from datetime import UTC, datetime
+from typing import Annotated
+from uuid import UUID
+
+import httpx
+from fastapi import APIRouter, Header, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from . import ssh
+from .codex import CodexError
+from .opencode import OpenCodeError
+
+DIRECT = "ssh"
+TOOLS = {"codex": "Codex", "opencode": "OpenCode"}
+
+
+def now():
+    return datetime.now(UTC).isoformat()
+
+
+def page(items, cursor=None):
+    return {"items": items, "next_cursor": cursor, "as_of": now(), "snapshot": "local"}
+
+
+def native_instance(key, target, thread, reachability="reachable"):
+    return {
+        "id": key,
+        "label": thread["title"],
+        "node": {"id": str(target.id), "label": target.label},
+        "group": {"id": DIRECT, "label": TOOLS[target.provider]},
+        "base_group": "direct",
+        "workspace": thread["workspace"],
+        "connector": target.provider,
+        "model": "",
+        "effort": "",
+        "status": "ended" if thread.get("archived") else "idle",
+        "reachability": reachability,
+        "conversation_id": key,
+        "ended_at": None,
+    }
+
+
+class NewThread(BaseModel):
+    node_id: UUID
+    label: str = Field(min_length=1, max_length=200)
+    workspace: str = Field(min_length=1, max_length=4096)
+    harness_id: str
+    model: str | None = None
+
+
+class NewTurn(BaseModel):
+    text: str = Field(min_length=1, max_length=131072)
+    attachments: list[dict] = Field(default_factory=list)
+
+
+def router(runtime):
+    api = APIRouter(prefix="/native/v1")
+    state = runtime.state
+
+    def resolve(instance_id: str):
+        thread = state.threads.get(instance_id)
+        if not thread:
+            raise HTTPException(404, "The saved thread reference is unavailable.")
+        target = state.targets.get(UUID(thread["target"]))
+        if not target:
+            raise HTTPException(404, "The original connection is unavailable.")
+        return target, thread
+
+    def receipt(instance_id, key, recorded):
+        status = {
+            "queued": "running",
+            "inProgress": "running",
+            "rejected": "failed",
+        }.get(recorded["state"], recorded["state"])
+        return {
+            "request_id": str(key),
+            "instance_id": instance_id,
+            "conversation_id": instance_id,
+            "input_entry_id": str(key),
+            "output_entry_id": recorded.get("output_entry_id"),
+            "state": status,
+            "error_code": recorded.get("message"),
+            "created_at": recorded.get("created_at", now()),
+        }
+
+    def reading_state(instance_id, target, thread):
+        current = runtime.turns.get((target.id, thread["id"]))
+        latest = None
+        for key, operation in reversed(state.commands.items()):
+            if (
+                operation.get("target_id") == str(target.id)
+                and operation.get("thread_id") == thread["id"]
+            ):
+                latest = receipt(instance_id, key, operation)
+                break
+        return {
+            "actions": [] if current or thread["archived"] else ["send"],
+            "turn": latest,
+            "requests": [],
+            "text": current["reply"] if current else "",
+        }
+
+    @api.get("/meta")
+    async def meta():
+        return {
+            "service": "air_command",
+            "api_major": 1,
+            "deployment": {
+                "id": "66701167-f317-4eb7-b9af-122f9170f726",
+                "label": "SSH connections",
+            },
+            "server_time": now(),
+            "capabilities": ["coding_turns"],
+            "public_web_bases": {},
+        }
+
+    @api.get("/nodes")
+    async def nodes():
+        return page(
+            [
+                {
+                    "id": str(target.id),
+                    "ssh": {"user": target.account, "host": target.label},
+                    "reachability": "reachable",
+                }
+                for target in state.targets.values()
+            ]
+        )
+
+    @api.get("/groups")
+    async def groups():
+        return page(
+            [
+                {
+                    "id": DIRECT,
+                    "base_group": "direct",
+                    "origin": "built_in",
+                    "compatible_template_ids": [DIRECT],
+                }
+            ]
+        )
+
+    @api.get("/templates")
+    async def templates():
+        return page([{"id": DIRECT, "name": "Independent SSH"}])
+
+    @api.get("/harnesses")
+    async def harnesses():
+        return page(
+            [
+                {
+                    "id": name,
+                    "name": "Remote service",
+                    "connector": name,
+                    "compatible_template_ids": [DIRECT],
+                }
+                for name in TOOLS
+                if any(target.provider == name for target in state.targets.values())
+            ]
+        )
+
+    @api.get("/coding-tools")
+    async def tools(node_id: UUID):
+        target = state.targets.get(node_id)
+        if target is None:
+            raise HTTPException(404, "The SSH target is unavailable.")
+        return [{"connector": target.provider, "models": []}]
+
+    @api.get("/instances")
+    async def instances(lifecycle: str = "open", cursor: str | None = None):
+        archived = lifecycle == "ended"
+        targets = dict(state.targets)
+        cursors = json.loads(cursor) if cursor else {str(key): None for key in targets}
+        next_cursors = {}
+
+        async def read(target):
+            key = str(target.id)
+            try:
+                result = await runtime.directory(target, cursors[key], archived=archived)
+            except (
+                ssh.SshError,
+                CodexError,
+                OpenCodeError,
+                httpx.TransportError,
+                OSError,
+                TimeoutError,
+            ):
+                return [
+                    native_instance(ref, target, item, "offline")
+                    for ref, item in state.threads.items()
+                    if item["target"] == key and item.get("archived") == archived
+                ][:50]
+            if result["next_cursor"]:
+                next_cursors[key] = result["next_cursor"]
+            return [
+                native_instance(ref, target, item)
+                for ref, item in state.remember_threads(result["items"]).items()
+            ]
+
+        results = await asyncio.gather(
+            *(read(target) for key, target in targets.items() if str(key) in cursors)
+        )
+        return page(
+            [item for group in results for item in group],
+            json.dumps(next_cursors) if next_cursors else None,
+        )
+
+    @api.post("/instances")
+    async def create(body: NewThread, idempotency_key: Annotated[UUID, Header()]):
+        target = state.targets.get(body.node_id)
+        if not target:
+            raise HTTPException(404, "The SSH target is unavailable.")
+        if body.harness_id != target.provider:
+            raise HTTPException(409, "Choose the coding tool configured for this SSH target.")
+        result = await runtime.create(
+            target, idempotency_key, body.workspace, body.label, body.model or None
+        )
+        thread = result.get("thread")
+        if not thread:
+            raise HTTPException(
+                503 if result["state"] == "uncertain" else 400, result.get("message")
+            )
+        key = next(iter(state.remember_threads([thread])))
+        return native_instance(key, target, thread)
+
+    @api.get("/instances/{instance_id}")
+    async def instance(instance_id: str):
+        target, thread = resolve(instance_id)
+        return native_instance(instance_id, target, thread)
+
+    @api.get("/conversations/{instance_id}/entries")
+    async def history(instance_id: str, cursor: str | None = None):
+        target, thread = resolve(instance_id)
+        entries = await runtime.history(target, thread["id"], cursor)
+        return {
+            "items": [
+                {
+                    "id": item["id"],
+                    "sequence": index,
+                    "kind": "input" if item["role"] == "user" else "result",
+                    "actor": {"kind": "commander" if item["role"] == "user" else "agent"},
+                    "text": item["text"],
+                    "commander_text": item["text"] if item["role"] == "user" else None,
+                    "at": item.get("at") or now(),
+                    "attachments": [],
+                }
+                for index, item in enumerate(entries["items"], 1)
+            ],
+            "previous_cursor": entries["next_cursor"],
+            "next_cursor": None,
+        }
+
+    @api.get("/instances/{instance_id}/coding")
+    async def coding(instance_id: str):
+        return reading_state(instance_id, *resolve(instance_id))
+
+    @api.get("/instances/{instance_id}/events")
+    async def events(instance_id: str):
+        target, thread = resolve(instance_id)
+
+        async def stream():
+            previous = None
+            while True:
+                snapshot = reading_state(instance_id, target, thread)
+                if snapshot == previous:
+                    yield ": keep-alive\n\n"
+                else:
+                    previous = snapshot
+                    yield f"event: snapshot\ndata: {json.dumps(snapshot)}\n\n"
+                await asyncio.sleep(1)
+
+        return StreamingResponse(stream(), media_type="text/event-stream")
+
+    @api.post("/instances/{instance_id}/turns", status_code=202)
+    async def send(instance_id: str, body: NewTurn, idempotency_key: Annotated[UUID, Header()]):
+        target, thread = resolve(instance_id)
+        if body.attachments or thread["archived"]:
+            raise HTTPException(409, "This remote thread does not accept that input.")
+        await runtime.send(target, thread["id"], idempotency_key, body.text, None, None)
+        return receipt(instance_id, idempotency_key, state.commands[str(idempotency_key)])
+
+    @api.get("/instances/{instance_id}/turns/{request_id}")
+    async def turn(instance_id: str, request_id: UUID):
+        target, thread = resolve(instance_id)
+        command = state.commands.get(str(request_id), {})
+        if (command.get("target_id"), command.get("thread_id")) != (str(target.id), thread["id"]):
+            raise HTTPException(404, "This turn was not found on the selected thread.")
+        return receipt(instance_id, request_id, command)
+
+    return api

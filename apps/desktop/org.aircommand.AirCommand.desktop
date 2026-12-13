@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Air Command
-Comment=View instances and conversations across Wingman nodes
+Comment=Work with coding sessions across your computers
 Exec=air-command-desktop
 Icon=applications-development
 Terminal=false

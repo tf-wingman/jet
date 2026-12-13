@@ -291,13 +291,10 @@ impl App {
         self.transcript = None;
         self.transcript_cursor = None;
         self.error = None;
-        let Some(url) = self.settings.url.clone() else {
-            self.connection_form();
-            return;
-        };
+        let url = self.settings.url.clone();
         let ca = self.settings.ca_file.clone();
         self.job = Some(tokio::spawn(async move {
-            let client = ServiceClient::new(&url, Service::Hangar, ca.as_deref())?;
+            let client = ServiceClient::open(url.as_deref(), ca.as_deref())?;
             let meta = client.connect().await?;
             Ok(Reply::Connected(client, meta))
         }));
@@ -657,10 +654,10 @@ impl App {
         }
         self.form_mode = FormMode::Connection;
         self.form = Some(Form::new(
-            "Hangar connection",
+            "Connection",
             [
                 (
-                    "HTTPS API base".into(),
+                    "Cluster API base (empty for local SSH)".into(),
                     self.settings.url.clone().unwrap_or_default(),
                 ),
                 (
@@ -787,11 +784,11 @@ impl App {
                 let values = form.values();
                 let url = values[0].trim();
                 let ca = (!values[1].trim().is_empty()).then(|| PathBuf::from(values[1].trim()));
-                if let Err(error) = ServiceClient::new(url, Service::Hangar, ca.as_deref()) {
+                if let Err(error) = ServiceClient::open(Some(url), ca.as_deref()) {
                     self.error = Some(error.to_string());
                     return;
                 }
-                self.settings.url = Some(url.to_owned());
+                self.settings.url = (!url.is_empty()).then(|| url.to_owned());
                 self.settings.ca_file = ca;
                 self.saved.url = self.settings.url.clone();
                 self.saved.ca_file = self.settings.ca_file.clone();

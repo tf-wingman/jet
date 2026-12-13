@@ -3,6 +3,7 @@
 import asyncio
 import json
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import httpx
@@ -160,11 +161,6 @@ class Runtime:
                         if not cursor or matches:
                             break
                 return self.recover(key, previous)
-        if target.provider == "opencode":
-            async with self.remote(target) as remote:
-                await remote.read_session(thread)
-                receipt = await remote.prompt(thread, text, key)
-            return self.state.settle(key, "queued", message_id=receipt["id"])
         turn = self.turns[scope] = {
             "key": key,
             "text": text,
@@ -172,7 +168,12 @@ class Runtime:
             "reply": "",
             "decisions": {},
         }
-        job = asyncio.create_task(self.run_codex(target, thread, turn, model, effort))
+        run = (
+            self.run_codex(target, thread, turn, model, effort)
+            if target.provider == "codex"
+            else self.run_opencode(target, thread, turn)
+        )
+        job = asyncio.create_task(run)
         self.jobs.add(job)
         job.add_done_callback(self.jobs.discard)
         return {"state": "pending"}
@@ -193,11 +194,84 @@ class Runtime:
                 turn["remote"] = remote
                 self.state.settle(key, "running", turn_id=turn["turn_id"])
                 terminal = await follow_codex(remote, thread, turn)
-                self.state.settle(key, terminal, turn_id=turn["turn_id"])
+                result = await remote.list_turns(thread)
+                output_id = next(
+                    (
+                        item["id"]
+                        for entry in result["data"]
+                        if entry["id"] == turn["turn_id"]
+                        for item in reversed(entry.get("items", []))
+                        if item["type"] == "agentMessage"
+                    ),
+                    None,
+                )
+                self.state.settle(key, terminal, turn_id=turn["turn_id"], output_entry_id=output_id)
         except (CodexError, Conflict, ssh.SshError) as error:
             self.state.settle(key, "rejected", message=str(error))
         except CodexDisconnected, OSError, TimeoutError:
             self.state.settle(key, "uncertain", message="The Codex connection was interrupted.")
+        finally:
+            self.turns.pop((target.id, thread), None)
+
+    async def run_opencode(self, target: Target, thread: str, turn: dict):
+        key = turn["key"]
+        try:
+            async with self.remote(target) as remote:
+                await remote.read_session(thread)
+                result = await remote.prompt(thread, turn["text"], key)
+                message_id = result["id"]
+                turn.update(state="queued", turn_id=message_id, remote=remote)
+                self.state.settle(key, "queued", message_id=message_id)
+                async with asyncio.timeout(3600):
+                    while True:
+                        page = await remote.list_messages(thread)
+                        messages = page["data"]
+                        prompt_index = next(
+                            (
+                                index
+                                for index, item in enumerate(messages)
+                                if item["id"] == message_id
+                            ),
+                            None,
+                        )
+                        is_active = await remote.active(thread)
+                        if is_active and turn["state"] == "queued":
+                            turn["state"] = "running"
+                            self.state.settle(key, "running", message_id=message_id)
+                        if prompt_index is not None and not is_active:
+                            newer = []
+                            for item in reversed(messages[:prompt_index]):
+                                if item.get("type") == "user":
+                                    break
+                                newer.append(item)
+                            output_id = next(
+                                (
+                                    item["id"]
+                                    for item in reversed(newer)
+                                    if item["type"] == "assistant"
+                                ),
+                                None,
+                            )
+                            if output_id or any(item["type"] == "idle" for item in newer):
+                                self.state.settle(
+                                    key,
+                                    "completed" if output_id else "failed",
+                                    message_id=message_id,
+                                    output_entry_id=output_id,
+                                )
+                                break
+                        await asyncio.sleep(1.5)
+        except (OpenCodeError, ssh.SshError) as error:
+            state = (
+                "rejected"
+                if not isinstance(error, OpenCodeError) or error.status < 500
+                else "uncertain"
+            )
+            self.state.settle(key, state, message=str(error))
+        except httpx.TransportError, OSError, TimeoutError, KeyError:
+            self.state.settle(
+                key, "uncertain", message="OpenCode did not confirm the turn outcome."
+            )
         finally:
             self.turns.pop((target.id, thread), None)
 
@@ -271,11 +345,15 @@ def codex_messages(turns):
 def opencode_messages(messages):
     items = []
     for item in reversed(messages):
+        created = item.get("time", {}).get("created")
+        at = (
+            datetime.fromtimestamp(created / 1000, UTC).isoformat() if created is not None else None
+        )
         if item.get("type") == "user":
             text = item.get("text") or item.get("content", {}).get("text", "")
-            items.append({"id": item["id"], "role": "user", "text": text})
+            items.append({"id": item["id"], "role": "user", "text": text, "at": at})
         elif item.get("type") == "assistant":
             parts = item.get("content", [])
             text = "\n".join(part.get("text", "") for part in parts if part.get("type") == "text")
-            items.append({"id": item["id"], "role": "assistant", "text": text})
+            items.append({"id": item["id"], "role": "assistant", "text": text, "at": at})
     return items

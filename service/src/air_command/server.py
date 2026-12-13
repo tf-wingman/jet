@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from starlette.staticfiles import StaticFiles
 
+from . import native as native_routes
 from . import ssh
 from .codex import CodexDisconnected, CodexError
 from .opencode import OpenCodeError
@@ -65,6 +66,8 @@ def application(state: State, assets: Path | None, port: int, socket_path: Path)
     async def authorize(request, call_next):
         is_native = native(request)
         if not is_native:
+            if request.url.path.startswith("/native/"):
+                return JSONResponse({"message": "This API requires the local socket."}, 403)
             if request.headers.get("host") != f"127.0.0.1:{port}":
                 return JSONResponse({"message": "Use the local Air Command address."}, 403)
             if request.url.path.startswith("/api/"):
@@ -83,6 +86,10 @@ def application(state: State, assets: Path | None, port: int, socket_path: Path)
         if request.url.path.startswith("/api/") or request.url.path == "/login":
             response.headers["Cache-Control"] = "no-store"
         return response
+
+    @app.exception_handler(HTTPException)
+    async def http_error(_, error):
+        return JSONResponse({"message": str(error.detail)}, error.status_code)
 
     @app.exception_handler(ssh.SshError)
     @app.exception_handler(httpx.TransportError)
@@ -198,6 +205,8 @@ def application(state: State, assets: Path | None, port: int, socket_path: Path)
         if record is None:
             raise HTTPException(404, "Operation reference was not found.")
         return {name: value for name, value in record.items() if name != "fingerprint"}
+
+    app.include_router(native_routes.router(runtime))
 
     if assets is not None:
         app.mount("/assets", StaticFiles(directory=assets / "assets"), name="assets")
