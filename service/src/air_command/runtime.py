@@ -4,6 +4,7 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 import httpx
@@ -12,6 +13,9 @@ from . import ssh
 from .codex import Codex, CodexDisconnected, CodexError
 from .opencode import OpenCode, OpenCodeError
 from .state import Conflict, SshSettings, State, Target
+
+if TYPE_CHECKING:
+    from .cluster import Clusters
 
 
 async def host_identity(alias: str):
@@ -32,8 +36,9 @@ async def connect(target: SshSettings):
 
 
 class Runtime:
-    def __init__(self, state: State):
+    def __init__(self, state: State, clusters: Clusters | None = None):
         self.state = state
+        self.clusters = clusters
         self.turns = {}
         self.jobs = set()
 
@@ -71,8 +76,13 @@ class Runtime:
                     return {"items": [], "next_cursor": None}
                 page = await remote.list_sessions(cursor)
                 next_cursor = page["cursor"]["next"]
+            owned = self.clusters.owned if self.clusters else lambda *_: False
             return {
-                "items": [thread_summary(target, item, archived) for item in page["data"]],
+                "items": [
+                    thread_summary(target, item, archived)
+                    for item in page["data"]
+                    if not owned(target.provider, item["id"])
+                ],
                 "next_cursor": next_cursor,
             }
 
@@ -129,6 +139,8 @@ class Runtime:
         return record
 
     async def send(self, target: Target, thread: str, key: UUID, text: str, model, effort):
+        if self.clusters:
+            await self.clusters.require_independent(target, thread)
         scope = (target.id, thread)
         active = self.turns.get(scope)
         if active is not None:

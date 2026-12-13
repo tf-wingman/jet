@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from starlette.staticfiles import StaticFiles
 
+from . import cluster as wingman
 from . import native as native_routes
 from . import ssh
 from .codex import CodexDisconnected, CodexError
@@ -41,8 +42,15 @@ class SendPrompt(BaseModel):
     effort: str | None = None
 
 
-def application(state: State, assets: Path | None, port: int, socket_path: Path):
-    runtime = Runtime(state)
+def application(
+    state: State, assets: Path | None, port: int, socket_path: Path, *, wingman_enabled=True
+):
+    clusters = (
+        wingman.Clusters(state.connections_file.parent, state.journal_file.parent)
+        if wingman_enabled
+        else None
+    )
+    runtime = Runtime(state, clusters)
     origin = f"http://127.0.0.1:{port}"
     native_server = str(socket_path)
     pending_login = {}
@@ -93,12 +101,13 @@ def application(state: State, assets: Path | None, port: int, socket_path: Path)
 
     @app.exception_handler(ssh.SshError)
     @app.exception_handler(httpx.TransportError)
+    @app.exception_handler(httpx.HTTPStatusError)
     @app.exception_handler(CodexDisconnected)
     async def ssh_unavailable(_, error):
         message = (
             str(error)
             if isinstance(error, (ssh.SshError, CodexDisconnected))
-            else ("The OpenCode service could not be reached.")
+            else ("The selected service did not provide a usable response.")
         )
         return JSONResponse({"message": message}, 503)
 
@@ -207,6 +216,8 @@ def application(state: State, assets: Path | None, port: int, socket_path: Path)
         return {name: value for name, value in record.items() if name != "fingerprint"}
 
     app.include_router(native_routes.router(runtime))
+    if clusters is not None:
+        app.include_router(wingman.router(clusters))
 
     if assets is not None:
         app.mount("/assets", StaticFiles(directory=assets / "assets"), name="assets")
@@ -242,6 +253,7 @@ def main():
     parser.add_argument("--web", type=Path, help="Directory containing the Air Command web build.")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--socket", type=Path)
+    parser.add_argument("--without-wingman", action="store_true")
     args = parser.parse_args()
     config = data_directory("XDG_CONFIG_HOME", ".config")
     state_path = data_directory("XDG_STATE_HOME", ".local/state")
@@ -267,7 +279,9 @@ def main():
         web_listener = resources.enter_context(
             listen(path, socket.socket(socket.AF_INET), ("127.0.0.1", args.port))
         )
-        app = application(state, args.web, args.port, path)
+        app = application(
+            state, args.web, args.port, path, wingman_enabled=not args.without_wingman
+        )
         config = uvicorn.Config(app, access_log=False, proxy_headers=False)
         uvicorn.Server(config).run(sockets=[native_listener, web_listener])
 
