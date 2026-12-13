@@ -1,0 +1,151 @@
+"""Private Air Command configuration and command journal."""
+
+import fcntl
+import hashlib
+import json
+import os
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from .ssh import validate_alias
+
+
+class Conflict(RuntimeError):
+    pass
+
+
+class SshSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    label: str = Field(min_length=1, max_length=100)
+    alias: str
+    provider: Literal["codex", "opencode"]
+    port: int = Field(default=49374, ge=1, le=65535)
+    password_file: Path | None = None
+
+    @field_validator("alias")
+    @classmethod
+    def alias_is_valid(cls, value):
+        return validate_alias(value)
+
+    def password(self):
+        if self.password_file is None:
+            raise ValueError("Select a private file containing the OpenCode service password.")
+        with self.password_file.open("r", encoding="utf-8") as stream:
+            mode = os.fstat(stream.fileno())
+            if mode.st_uid != os.getuid() or mode.st_mode & 0o077:
+                raise ValueError("The OpenCode password file must be private to this user.")
+            value = stream.read(8193).rstrip("\r\n")
+        if not value or len(value) > 8192:
+            raise ValueError("The OpenCode service password is empty or too large.")
+        return value
+
+
+class Target(SshSettings):
+    id: UUID
+    account: str
+    hostname: str
+    version: str
+
+    def public(self):
+        return self.model_dump(mode="json", exclude={"password_file"})
+
+
+def data_directory(variable, default):
+    override = os.environ.get(variable)
+    return (Path(override) if override else Path.home() / default) / "air-command"
+
+
+class State:
+    def __init__(self, config: Path, state: Path):
+        self.connections_file = config / "connections.json"
+        self.journal_file = state / "commands.json"
+        self.targets = {
+            UUID(key): Target.model_validate(value)
+            for key, value in self.read(self.connections_file).items()
+        }
+        self.commands = self.read(self.journal_file)
+        self.lock_file = state / "service.lock"
+
+    @staticmethod
+    def read(path):
+        try:
+            return json.loads(path.read_text())
+        except FileNotFoundError:
+            return {}
+
+    @staticmethod
+    def save(path, data):
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd, filename = tempfile.mkstemp(dir=path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(data, stream, ensure_ascii=False)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(filename, path)
+            descriptor = os.open(path.parent, os.O_DIRECTORY)
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+        finally:
+            Path(filename).unlink(missing_ok=True)
+
+    @classmethod
+    @contextmanager
+    def open(cls, config, state):
+        state.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(state / "service.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        with os.fdopen(fd, "w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise RuntimeError(
+                    "Another Air Command process already owns this profile."
+                ) from error
+            yield cls(config, state)
+
+    def add(self, target: Target):
+        for existing in self.targets.values():
+            same_account = (
+                target.account == existing.account
+                and target.hostname == existing.hostname
+                and target.provider == existing.provider
+            )
+            if same_account and (target.provider == "codex" or target.port == existing.port):
+                raise Conflict(f"The selected remote runtime is already saved as {existing.label}.")
+        records = {**self.targets, target.id: target}
+        self.save(
+            self.connections_file,
+            {str(key): value.model_dump(mode="json") for key, value in records.items()},
+        )
+        self.targets = records
+
+    def reserve(self, target: UUID, key: UUID, operation: str, payload):
+        key = str(key)
+        fingerprint = hashlib.sha256(
+            json.dumps([str(target), operation, payload], sort_keys=True).encode()
+        ).hexdigest()
+        if existing := self.commands.get(key):
+            if existing["fingerprint"] != fingerprint:
+                raise Conflict("This command ID is already bound to a different operation.")
+            return existing, False
+        command = {"fingerprint": fingerprint, "state": "pending"}
+        self.write_command(key, command)
+        return command, True
+
+    def settle(self, key: UUID, state: str, **fields):
+        key = str(key)
+        command = {**self.commands[key], "state": state, **fields}
+        self.write_command(key, command)
+        return command
+
+    def write_command(self, key, command):
+        commands = {**self.commands, key: command}
+        self.save(self.journal_file, commands)
+        self.commands = commands

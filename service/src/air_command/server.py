@@ -1,0 +1,267 @@
+"""Air Command's per-user connection service and same-origin web server."""
+
+import argparse
+import asyncio
+import os
+import secrets
+import socket
+import time
+from contextlib import ExitStack, asynccontextmanager
+from pathlib import Path
+from uuid import UUID
+
+import httpx
+import uvicorn
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field
+from starlette.staticfiles import StaticFiles
+
+from . import ssh
+from .codex import CodexDisconnected, CodexError
+from .opencode import OpenCodeError
+from .runtime import Runtime
+from .state import Conflict, SshSettings, State, data_directory
+
+DEFAULT_PORT = 58426
+
+
+class CreateThread(BaseModel):
+    key: UUID
+    workspace: str = Field(min_length=1, max_length=4096)
+    title: str = Field(min_length=1, max_length=200)
+    model: str | None = None
+
+
+class SendPrompt(BaseModel):
+    key: UUID
+    text: str = Field(min_length=1, max_length=131072)
+    model: str | None = None
+    effort: str | None = None
+
+
+def application(state: State, assets: Path | None, port: int, socket_path: Path):
+    runtime = Runtime(state)
+    origin = f"http://127.0.0.1:{port}"
+    native_server = str(socket_path)
+    pending_login = {}
+    sessions = {}
+
+    @asynccontextmanager
+    async def lifespan(_):
+        yield
+        tasks = list(runtime.jobs)
+        for job in tasks:
+            job.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+    def native(request):
+        server = request.scope.get("server")
+        return bool(server and server[0] == native_server and server[1] is None)
+
+    @app.middleware("http")
+    async def authorize(request, call_next):
+        is_native = native(request)
+        if not is_native:
+            if request.headers.get("host") != f"127.0.0.1:{port}":
+                return JSONResponse({"message": "Use the local Air Command address."}, 403)
+            if request.url.path.startswith("/api/"):
+                deadline = sessions.get(request.cookies.get("air_command_session"), 0)
+                if deadline <= time.monotonic():
+                    return JSONResponse({"message": "Sign in to Air Command first."}, 401)
+                if (
+                    request.method not in ("GET", "HEAD")
+                    and request.headers.get("origin") != origin
+                ):
+                    return JSONResponse({"message": "The command origin was rejected."}, 403)
+        response = await call_next(request)
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        if request.url.path.startswith("/api/") or request.url.path == "/login":
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.exception_handler(ssh.SshError)
+    @app.exception_handler(httpx.TransportError)
+    @app.exception_handler(CodexDisconnected)
+    async def ssh_unavailable(_, error):
+        message = (
+            str(error)
+            if isinstance(error, (ssh.SshError, CodexDisconnected))
+            else ("The OpenCode service could not be reached.")
+        )
+        return JSONResponse({"message": message}, 503)
+
+    @app.exception_handler(OpenCodeError)
+    @app.exception_handler(CodexError)
+    @app.exception_handler(Conflict)
+    @app.exception_handler(ValueError)
+    async def operation_failed(_, error):
+        if isinstance(error, OpenCodeError):
+            status = min(max(error.status, 400), 599)
+        elif isinstance(error, Conflict):
+            status = 409
+        else:
+            status = 400
+        return JSONResponse({"message": str(error)}, status)
+
+    def target(target_id: UUID):
+        record = state.targets.get(target_id)
+        if record is None:
+            raise HTTPException(404, "This connection is unavailable.")
+        return record
+
+    @app.post("/api/v1/login")
+    async def issue_login(request: Request):
+        if not native(request):
+            raise HTTPException(403, "A local session is required.")
+        now = time.monotonic()
+        for token in [token for token, expires in pending_login.items() if expires <= now]:
+            pending_login.pop(token)
+        key = secrets.token_urlsafe(32)
+        pending_login[key] = now + 120
+        return {"url": f"{origin}/login?key={key}"}
+
+    @app.get("/login")
+    async def login(key: str):
+        deadline = pending_login.pop(key, 0)
+        if deadline <= time.monotonic():
+            raise HTTPException(403, "Generate a fresh Air Command login from the terminal.")
+        session = secrets.token_urlsafe(32)
+        now = time.monotonic()
+        for token in [token for token, expires in sessions.items() if expires <= now]:
+            sessions.pop(token)
+        sessions[session] = now + 86400
+        response = RedirectResponse("/", 303)
+        response.set_cookie(
+            "air_command_session", session, httponly=True, samesite="strict", max_age=86400
+        )
+        return response
+
+    @app.get("/api/v1/meta")
+    async def meta():
+        return {"service": "air_command", "api_major": 1}
+
+    @app.get("/api/v1/targets")
+    async def targets():
+        return {"items": [record.public() for record in state.targets.values()]}
+
+    @app.post("/api/v1/targets/probe")
+    async def probe(settings: SshSettings):
+        return (await runtime.probe(settings)).public()
+
+    @app.post("/api/v1/targets", status_code=201)
+    async def add_target(settings: SshSettings):
+        remote = await runtime.probe(settings)
+        state.add(remote)
+        return remote.public()
+
+    @app.get("/api/v1/targets/{target_id}/threads")
+    async def threads(target_id: UUID, cursor: str | None = None, archived: bool = False):
+        return await runtime.directory(target(target_id), cursor, archived=archived)
+
+    @app.post("/api/v1/targets/{target_id}/threads")
+    async def create_thread(target_id: UUID, body: CreateThread):
+        return await runtime.create(
+            target(target_id), body.key, body.workspace, body.title, body.model
+        )
+
+    @app.get("/api/v1/targets/{target_id}/threads/{thread_id}")
+    async def history(target_id: UUID, thread_id: str, cursor: str | None = None):
+        return await runtime.history(target(target_id), thread_id, cursor)
+
+    @app.post("/api/v1/targets/{target_id}/threads/{thread_id}/turns", status_code=202)
+    async def send(target_id: UUID, thread_id: str, body: SendPrompt):
+        return await runtime.send(
+            target(target_id), thread_id, body.key, body.text, body.model, body.effort
+        )
+
+    @app.get("/api/v1/targets/{target_id}/threads/{thread_id}/activity")
+    async def activity(target_id: UUID, thread_id: str):
+        target(target_id)
+        turn = runtime.turns.get((target_id, thread_id))
+        if turn is None:
+            return {"state": "idle", "reply": "", "decisions": []}
+        return {
+            "state": turn["state"],
+            "turn_id": turn.get("turn_id"),
+            "reply": turn["reply"],
+            "decisions": list(turn["decisions"]),
+        }
+
+    @app.get("/api/v1/operations/{key}")
+    async def operation(key: UUID):
+        record = state.commands.get(str(key))
+        if record is None:
+            raise HTTPException(404, "Operation reference was not found.")
+        return {name: value for name, value in record.items() if name != "fingerprint"}
+
+    if assets is not None:
+        app.mount("/assets", StaticFiles(directory=assets / "assets"), name="assets")
+
+        @app.get("/config.js")
+        async def web_config():
+            return FileResponse(assets / "config.js")
+
+        @app.get("/{route:path}")
+        async def web(route: str):
+            if route.startswith("api/"):
+                raise HTTPException(404)
+            return FileResponse(assets / "index.html")
+
+    return app
+
+
+def listen(path: Path, listener: socket.socket, address):
+    try:
+        listener.bind(address)
+        if listener.family == socket.AF_UNIX:
+            path.chmod(0o600)
+        listener.listen(128)
+        return listener
+    except BaseException:
+        listener.close()
+        raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Serve Air Command connections for this user.")
+    parser.add_argument("action", nargs="?", choices=("serve", "login-url"), default="serve")
+    parser.add_argument("--web", type=Path, help="Directory containing the Air Command web build.")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--socket", type=Path)
+    args = parser.parse_args()
+    config = data_directory("XDG_CONFIG_HOME", ".config")
+    state_path = data_directory("XDG_STATE_HOME", ".local/state")
+    runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR", state_path)) / "air-command"
+    path = (args.socket or runtime_dir / "service.sock").absolute()
+    if args.action == "login-url":
+        transport = httpx.HTTPTransport(uds=str(path))
+        with httpx.Client(transport=transport) as client:
+            response = client.post("http://localhost/api/v1/login")
+            response.raise_for_status()
+            print(response.json()["url"])
+        return
+    with ExitStack() as resources:
+        state = resources.enter_context(State.open(config, state_path))
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if path.exists():
+            if not path.is_socket() or path.stat().st_uid != os.getuid():
+                parser.error("The local socket path belongs to another application.")
+            path.unlink()
+        native_listener = listen(path, socket.socket(socket.AF_UNIX), str(path))
+        resources.callback(path.unlink, missing_ok=True)
+        resources.enter_context(native_listener)
+        web_listener = resources.enter_context(
+            listen(path, socket.socket(socket.AF_INET), ("127.0.0.1", args.port))
+        )
+        app = application(state, args.web, args.port, path)
+        config = uvicorn.Config(app, access_log=False, proxy_headers=False)
+        uvicorn.Server(config).run(sockets=[native_listener, web_listener])
+
+
+if __name__ == "__main__":
+    main()
