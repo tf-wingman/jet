@@ -289,14 +289,19 @@ class Runtime:
         return {"state": "pending"}
 
     async def reconcile(self, key: UUID, record: dict):
-        if record.get("operation") != "send" or record["state"] not in (
+        if record.get("operation") != "send":
+            return record
+        if record["state"] not in (
             "pending",
             "queued",
             "running",
             "inProgress",
             "uncertain",
         ):
-            return record
+            target = self.state.targets.get(UUID(record["target_id"]))
+            if target:
+                await self.release_inputs(target, key)
+            return self.state.commands[str(key)]
         target = self.state.targets.get(UUID(record["target_id"]))
         thread = record["thread_id"]
         if target is None:
@@ -328,7 +333,28 @@ class Runtime:
                 message="The remote history does not confirm the original submission.",
             )
         status, references = outcome
-        return self.state.settle(key, status, message=None, **references)
+        self.state.settle(key, status, message=None, **references)
+        await self.release_inputs(target, key)
+        return self.state.commands[str(key)]
+
+    async def stage_inputs(self, target, key, inputs):
+        files = await self.files.remote(target, inputs)
+        if files:
+            self.state.settle(key, "pending", attachment_directory=str(files[0][0].parent))
+        return files
+
+    async def release_inputs(self, target, key):
+        record = self.state.commands[str(key)]
+        path = record.get("attachment_directory")
+        if not path or record["state"] not in ("completed", "failed", "interrupted", "rejected"):
+            return
+        try:
+            if not await self.files.remove_remote(target, path):
+                return
+        except ssh.SshError, OSError:
+            return
+        record = self.state.commands[str(key)]
+        self.state.settle(key, record["state"], attachment_directory=None)
 
     @staticmethod
     async def find_codex_turn(remote, thread, key):
@@ -366,13 +392,21 @@ class Runtime:
         message_id = "msg_" + key.hex
         if any(item["id"] == message_id for item in await remote.inbox(thread)):
             return "queued", {"message_id": message_id}
-        page = await remote.list_messages(thread)
-        found = open_turn_result(page["data"], message_id)
-        if found is not None:
-            return found
-        newest_prompt = next((item for item in page["data"] if item.get("type") == "user"), None)
-        if newest_prompt and newest_prompt["id"] == message_id and await remote.active(thread):
-            return "running", {"message_id": message_id}
+        cursor = None
+        messages = []
+        for _ in range(20):
+            page = await remote.list_messages(thread, cursor)
+            messages.extend(page["data"])
+            if any(item["id"] == message_id for item in page["data"]):
+                found = open_turn_result(messages, message_id)
+                if found is not None:
+                    return found
+                if current_open_prompt(messages) == message_id and await remote.active(thread):
+                    return "running", {"message_id": message_id}
+                break
+            cursor = page["cursor"]["next"]
+            if not cursor:
+                break
         return None
 
     async def run_codex(self, target: Target, thread: str, turn, model, effort, inputs):
@@ -382,7 +416,7 @@ class Runtime:
                 native = await remote.read_thread(thread)
                 if native.get("status", {}).get("type") == "active":
                     raise Conflict("Codex already has active work on this thread.")
-                attachments = await self.files.remote(target, inputs)
+                attachments = await self.stage_inputs(target, key, inputs)
                 await remote.resume(thread, native["cwd"])
                 result = await remote.start(
                     thread,
@@ -410,11 +444,14 @@ class Runtime:
                 )
                 self.state.settle(key, terminal, turn_id=turn["turn_id"], output_entry_id=output_id)
         except (CodexError, Conflict, ssh.SshError) as error:
-            self.state.settle(key, "rejected", message=str(error))
+            self.state.settle(
+                key, "uncertain" if turn.get("turn_id") else "rejected", message=str(error)
+            )
         except CodexDisconnected, OSError, TimeoutError, KeyError, TypeError, ValueError:
             self.state.settle(key, "uncertain", message="The Codex connection was interrupted.")
         finally:
             self.turns.pop((target.id, thread), None)
+            await self.release_inputs(target, key)
 
     def active_turn(self, target: Target, thread: str):
         return self.turns.get((target.id, thread))
@@ -454,6 +491,10 @@ class Runtime:
                 if target.provider == "codex":
                     await remote.send({"id": decision["native_id"], "result": {"decision": choice}})
                 else:
+                    page = await remote.list_messages(thread)
+                    if current_open_prompt(page["data"]) != turn_id:
+                        active["decisions"].pop(request_id, None)
+                        return self.state.settle(key, "target_finished")
                     await remote.answer(
                         thread, "permission", decision["native_id"], {"decision": choice}
                     )
@@ -484,7 +525,7 @@ class Runtime:
                 await remote.read_session(thread)
                 if model and not await remote.active(thread):
                     await remote.switch_model(thread, model)
-                attachments = await self.files.remote(target, inputs)
+                attachments = await self.stage_inputs(target, key, inputs)
                 ready = asyncio.Event()
                 events = asyncio.create_task(
                     follow_opencode(remote, thread, "msg_" + key.hex, turn, ready)
@@ -501,10 +542,11 @@ class Runtime:
                         page = await remote.list_messages(thread)
                         messages = page["data"]
                         is_active = await remote.active(thread)
-                        if is_active and turn["state"] == "queued":
+                        owned_execution = is_active and current_open_prompt(messages) == message_id
+                        if owned_execution and turn["state"] == "queued":
                             turn["state"] = "running"
                             self.state.settle(key, "running", message_id=message_id)
-                        if is_active:
+                        if owned_execution:
                             requests = await remote.decisions(thread, "permission")
                             decisions = {}
                             for request in requests:
@@ -526,17 +568,18 @@ class Runtime:
                                     },
                                 )
                             turn["decisions"] = decisions
-                        if not is_active and (resolved := open_turn_result(messages, message_id)):
+                        else:
+                            turn["decisions"] = {}
+                        if resolved := open_turn_result(messages, message_id):
                             status, references = resolved
                             self.state.settle(key, status, **references)
                             break
                         await asyncio.sleep(1.5)
         except (OpenCodeError, ssh.SshError) as error:
-            state = (
-                "rejected"
-                if not isinstance(error, OpenCodeError) or error.status < 500
-                else "uncertain"
+            accepted = (
+                turn.get("turn_id") or isinstance(error, OpenCodeError) and error.status >= 500
             )
+            state = "uncertain" if accepted else "rejected"
             self.state.settle(key, state, message=str(error))
         except httpx.TransportError, OSError, TimeoutError, KeyError, TypeError, ValueError:
             self.state.settle(
@@ -547,6 +590,17 @@ class Runtime:
                 events.cancel()
                 await asyncio.gather(events, return_exceptions=True)
             self.turns.pop((target.id, thread), None)
+            await self.release_inputs(target, key)
+
+
+def current_open_prompt(messages):
+    """Find the newest executed prompt that has no durable terminal result."""
+    for message in messages:
+        if message["type"] == "idle":
+            return None
+        if message["type"] == "user":
+            return message["id"]
+    return None
 
 
 def open_turn_result(messages, message_id):
@@ -565,7 +619,9 @@ def open_turn_result(messages, message_id):
         return None
     final = next((item["id"] for item in reversed(result) if item["type"] == "assistant"), None)
     return (
-        "completed" if completion["outcome"] == "succeeded" else "failed",
+        {"succeeded": "completed", "interrupted": "interrupted"}.get(
+            completion["outcome"], "failed"
+        ),
         {"message_id": message_id, "output_entry_id": final},
     )
 

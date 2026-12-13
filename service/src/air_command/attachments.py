@@ -7,6 +7,7 @@ import re
 import shlex
 import tempfile
 from collections.abc import AsyncIterator
+from contextlib import suppress
 from pathlib import Path
 from uuid import UUID, uuid5
 
@@ -17,6 +18,7 @@ from .state import Target
 
 FILES_PER_TURN = 32
 OPENCODE_BYTES = 20_000_000
+REMOTE_DIRECTORY = re.compile(r"/tmp/air-command-files\.[a-zA-Z0-9]+")
 
 
 class Attachment(BaseModel):
@@ -44,7 +46,8 @@ class Files:
         if not re.fullmatch(r"[a-f0-9]{64}", digest):
             raise ValueError("The file digest is invalid.")
         directory = self.directory(target.id, thread)
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        directory.mkdir(mode=0o700, exist_ok=True)
         size = 0
         computed = hashlib.sha256()
         with tempfile.NamedTemporaryFile(dir=directory, delete=False) as staged:
@@ -82,20 +85,34 @@ class Files:
         directory = (
             await ssh.command(target.alias, "mktemp -d /tmp/air-command-files.XXXXXXXX")
         ).strip()
-        if not re.fullmatch(r"/tmp/air-command-files\.[a-zA-Z0-9]+", directory):
+        if not REMOTE_DIRECTORY.fullmatch(directory):
             raise ssh.SshError("The SSH host did not provide a private attachment directory.")
         prefix = Path(directory)
         copied = []
-        for index, (source, attachment) in enumerate(inputs):
-            destination = prefix / f"{index + 1}-{attachment.filename}"
-            await sftp_put(target.alias, source, destination)
-            output = await ssh.command(
-                target.alias, f"sha256sum --zero -- {shlex.quote(str(destination))}"
-            )
-            if output.split(" ", 1)[0] != attachment.hash:
-                raise ssh.SshError("An attachment did not match its digest on the remote host.")
-            copied.append((destination, attachment.filename))
+        try:
+            for index, (source, attachment) in enumerate(inputs):
+                destination = prefix / f"{index + 1}-{attachment.filename}"
+                await sftp_put(target.alias, source, destination)
+                output = await ssh.command(
+                    target.alias, f"sha256sum --zero -- {shlex.quote(str(destination))}"
+                )
+                if output.split(" ", 1)[0] != attachment.hash:
+                    raise ssh.SshError("An attachment did not match its digest on the remote host.")
+                copied.append((destination, attachment.filename))
+        except ssh.SshError, OSError:
+            with suppress(ssh.SshError, OSError):
+                await self.remove_remote(target, directory)
+            raise
         return copied
+
+    @staticmethod
+    async def remove_remote(target: Target, directory: str):
+        if REMOTE_DIRECTORY.fullmatch(directory):
+            identity = (await ssh.command(target.alias, "id -un && uname -n")).strip().splitlines()
+            if identity == [target.account, target.hostname]:
+                await ssh.command(target.alias, f"rm -rf -- {shlex.quote(directory)}")
+                return True
+        return False
 
 
 def sftp_argument(path: Path):

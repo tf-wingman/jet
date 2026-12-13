@@ -2,7 +2,7 @@ from uuid import uuid4
 
 import pytest
 
-from air_command.runtime import Runtime, open_turn_result
+from air_command.runtime import Runtime, current_open_prompt, open_turn_result
 
 
 class PagedCodex:
@@ -58,3 +58,5 @@ def test_opencode_recovery_binds_the_completion_to_the_exact_prompt():
         {"message_id": "prompt1", "output_entry_id": None},
     )
     assert open_turn_result(messages, "missing") is None
+    assert current_open_prompt(messages) is None
+    assert current_open_prompt(messages[1:]) == "prompt2"
