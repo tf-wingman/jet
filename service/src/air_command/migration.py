@@ -52,7 +52,9 @@ def write_missing(path: Path, contents: str):
 def import_profile(client: httpx.Client, config: Path, profile: str, *, preview=False):
     request, preferences = settings(config, profile)
     probe = client.post("/api/v1/clusters/probe", json=request).raise_for_status().json()
-    records = client.get("/api/v1/clusters").raise_for_status().json()["items"]
+    records = (
+        client.get("/api/v1/clusters?include_inactive=true").raise_for_status().json()["items"]
+    )
     match = next((record for record in records if record["identity"] == probe["identity"]), None)
     if preview:
         return {"verified": probe["label"], "saved_as": match and match["label"]}
@@ -80,6 +82,12 @@ def import_profile(client: httpx.Client, config: Path, profile: str, *, preview=
     desktop_theme = config.with_name("coding-desktop-theme")
     if desktop_theme.is_file():
         write_missing(preferences_path / desktop_theme.name, desktop_theme.read_text())
+    deployment = saved.get("deployment") or probe.get("deployment")
+    if deployment:
+        desktop_selection = config.with_name(f"coding-desktop-thread-{UUID(deployment)}")
+        if desktop_selection.is_file():
+            thread = str(UUID(desktop_selection.read_text().strip()))
+            write_missing(preferences_path / desktop_selection.name, thread + "\n")
     for key in ("theme", "mouse", "motion"):
         value = preferences.get(key)
         if isinstance(value, (bool, str)):

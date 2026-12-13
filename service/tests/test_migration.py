@@ -10,12 +10,16 @@ def test_import_reuses_verified_cluster_and_preserves_user_edits(tmp_path, monke
     old.with_suffix(".coding-terminal.toml").write_text(
         '[profiles.default.hangar]\ntheme = "solarized-dark"\n'
     )
+    selection = "coding-desktop-thread-018fffff-0000-7000-a000-000000000001"
+    thread = "018fffff-0000-7000-a000-000000000002"
+    old.with_name(selection).write_text(thread)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "configuration"))
     existing = {
         "id": "01a24ebf-ca32-76ac-99e1-810c2e608072",
         "identity": "cluster",
         "label": "Existing cluster",
         "legacy_endpoints": ["https://hangar.example/api/v1"],
+        "deployment": "018fffff-0000-7000-a000-000000000001",
     }
     operations = []
 
@@ -36,6 +40,7 @@ def test_import_reuses_verified_cluster_and_preserves_user_edits(tmp_path, monke
         assert result["created_profile"]
         imported = directory / "wingman-import.coding-terminal.toml"
         assert "solarized-dark" in imported.read_text()
+        assert (directory / selection).read_text().strip() == thread
         imported.write_text("user edit")
         assert not import_profile(client, old, "default")["created_profile"]
         assert imported.read_text() == "user edit"
