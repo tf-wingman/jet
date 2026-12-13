@@ -353,11 +353,23 @@ def main():
         web_listener = resources.enter_context(
             listen(path, socket.socket(socket.AF_INET), ("127.0.0.1", args.port))
         )
+        listeners = [native_listener, web_listener]
+        if args.legacy_port is not None and args.legacy_port != args.port:
+            listeners.append(
+                resources.enter_context(
+                    listen(path, socket.socket(socket.AF_INET), ("127.0.0.1", args.legacy_port))
+                )
+            )
         app = application(
-            state, args.web, args.port, path, wingman_enabled=not args.without_wingman
+            state,
+            args.web,
+            args.port,
+            path,
+            wingman_enabled=not args.without_wingman,
+            legacy_port=args.legacy_port,
         )
         config = uvicorn.Config(app, access_log=False, proxy_headers=False)
-        uvicorn.Server(config).run(sockets=[native_listener, web_listener])
+        uvicorn.Server(config).run(sockets=listeners)
 
 
 if __name__ == "__main__":
