@@ -291,10 +291,11 @@ impl Creation {
 
     fn harnesses(&self) -> impl Iterator<Item = &Harness> {
         let template = &self.catalog.templates[self.selected[1]].id;
-        self.catalog
-            .harnesses
-            .iter()
-            .filter(move |h| h.compatible_template_ids.contains(template))
+        let connector = self.catalog.nodes[self.selected[0]].connector.as_deref();
+        self.catalog.harnesses.iter().filter(move |harness| {
+            harness.compatible_template_ids.contains(template)
+                && connector.is_none_or(|expected| expected == harness.connector)
+        })
     }
 
     fn harness(&self) -> &Harness {
@@ -353,7 +354,7 @@ impl Creation {
                 _ => self.harnesses().count(),
             };
             self.selected[index] = wrap(self.selected[index], delta, count);
-            if index == 1 {
+            if index <= 1 {
                 self.selected[2] = 0;
             }
             self.reset_model();
@@ -615,6 +616,12 @@ impl App {
                 Ok(file) => self.drafts.entry(scope).or_default().attachments.push(file),
                 Err(error) => self.error = Some(error.to_string()),
             },
+            WriteReply::SshAdded(Ok(_)) => {
+                self.error = None;
+                self.form = None;
+                self.fleet(super::Direction::First);
+            }
+            WriteReply::SshAdded(Err(error)) => self.error = Some(error.to_string()),
             WriteReply::Created(Ok(instance)) => {
                 self.creation = None;
                 self.form = None;

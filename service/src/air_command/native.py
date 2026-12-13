@@ -152,7 +152,11 @@ def router(runtime):
             [
                 {
                     "id": str(target.id),
-                    "ssh": {"user": target.account, "host": target.label},
+                    "ssh": {
+                        "user": target.account,
+                        "host": f"{target.label} · {TOOLS[target.provider]}",
+                    },
+                    "connector": target.provider,
                     "reachability": "reachable",
                 }
                 for target in state.targets.values()

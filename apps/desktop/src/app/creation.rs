@@ -151,14 +151,18 @@ impl Form {
                 form.update_harnesses()
             }
         });
-        for selector in [&form.node, &form.harness] {
-            let weak = Rc::downgrade(&form);
-            selector.connect_selected_notify(move |_| {
-                if let Some(form) = weak.upgrade() {
-                    form.update_models();
-                }
-            });
-        }
+        let weak = Rc::downgrade(&form);
+        form.node.connect_selected_notify(move |_| {
+            if let Some(form) = weak.upgrade() {
+                form.update_harnesses();
+            }
+        });
+        let weak = Rc::downgrade(&form);
+        form.harness.connect_selected_notify(move |_| {
+            if let Some(form) = weak.upgrade() {
+                form.update_models();
+            }
+        });
         let window = form.dialog.downgrade();
         form.cancel.connect_clicked(move |_| {
             if let Some(window) = window.upgrade() {
@@ -209,13 +213,21 @@ impl Form {
             set_status(&self.status, "No compatible templates are available.", true);
             return;
         };
+        let connector = self
+            .catalog
+            .nodes
+            .get(self.node.selected() as usize)
+            .and_then(|node| node.connector.as_deref());
         let mut compatible = self.compatible_harnesses.borrow_mut();
         *compatible = self
             .catalog
             .harnesses
             .iter()
             .enumerate()
-            .filter(|(_, harness)| harness.compatible_template_ids.contains(&template.id))
+            .filter(|(_, harness)| {
+                harness.compatible_template_ids.contains(&template.id)
+                    && connector.is_none_or(|expected| expected == harness.connector)
+            })
             .map(|(index, _)| index)
             .collect();
         let names: Vec<_> = compatible

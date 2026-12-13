@@ -137,6 +137,7 @@ struct Desktop {
     connection: Connection,
     client: RefCell<Option<ServiceClient>>,
     connect_request: Request,
+    add_host_request: Request,
     fleet_request: Request,
     transcript_request: Request,
     work_rows: RefCell<HashMap<String, Rc<work::WorkRow>>>,
@@ -225,16 +226,18 @@ impl Desktop {
             ca_file.set_text(&path.to_string_lossy());
         }
         let form = column(6);
-        let connection_label = text("Set a Hangar API endpoint to connect.");
+        let connection_label = text("Connect to local SSH sessions or enter a cluster API URL.");
         form.append(&connection_label);
-        form.append(&field_label("Hangar API endpoint", &endpoint));
+        form.append(&field_label("Cluster API URL (optional)", &endpoint));
         form.append(&endpoint);
         form.append(&field_label("Cluster CA file", &ca_file));
         form.append(&ca_file);
-        let remember = gtk::CheckButton::with_label("Save to Wingman profile");
+        let remember = gtk::CheckButton::with_label("Save to Air Command profile");
         form.append(&remember);
         let connect_button = gtk::Button::with_label("Connect");
         form.append(&connect_button);
+        let add_host = gtk::Button::with_label("Add SSH connection");
+        form.append(&add_host);
         let new_instance = inbox::navigation("document-new-symbolic", "New thread");
         new_instance.set_sensitive(false);
         let fleet_status = text("");
@@ -367,6 +370,7 @@ impl Desktop {
             connection,
             client: RefCell::default(),
             connect_request: Request::default(),
+            add_host_request: Request::default(),
             fleet_request: Request::default(),
             transcript_request: Request::default(),
             work_rows: RefCell::default(),
@@ -402,6 +406,7 @@ impl Desktop {
             next_entries,
             latest_entries,
         });
+        desktop.on_click(&add_host, Self::add_host);
         desktop.wire();
         desktop.wire_coding();
         desktop.fleet_buttons(false);
@@ -530,6 +535,104 @@ impl Desktop {
             }
             gtk::glib::Propagation::Proceed
         });
+    }
+
+    fn add_host(self: &Rc<Self>) {
+        self.inbox.close_settings();
+        let dialog = gtk::Window::builder()
+            .title("Add SSH connection")
+            .transient_for(&self.window)
+            .modal(true)
+            .default_width(440)
+            .build();
+        let fields = column(6);
+        let alias = gtk::Entry::new();
+        let name = gtk::Entry::new();
+        let provider = creation::dropdown(
+            &fields,
+            "Coding tool",
+            ["Codex", "OpenCode"].into_iter().map(str::to_owned),
+        );
+        let port = gtk::Entry::builder().text("49374").build();
+        let secret = gtk::Entry::new();
+        for (label, value) in [
+            ("SSH alias", &alias),
+            ("Connection name", &name),
+            ("OpenCode port", &port),
+            ("OpenCode password file", &secret),
+        ] {
+            fields.append(&field_label(label, value));
+            fields.append(value);
+        }
+        let status = text("");
+        let close = gtk::Button::with_label("Close");
+        let save = gtk::Button::with_label("Verify and save");
+        save.add_css_class("suggested-action");
+        fields.append(&status);
+        fields.append(&buttons(&[&close, &save]));
+        dialog.set_child(Some(&fields));
+        dialog.set_default_widget(Some(&save));
+        let weak_dialog = dialog.downgrade();
+        close.connect_clicked(move |_| {
+            if let Some(dialog) = weak_dialog.upgrade() {
+                dialog.close();
+            }
+        });
+        let weak_dialog = dialog.downgrade();
+        self.on_click(&save, {
+            let save = save.downgrade();
+            move |app| {
+                let Some(save) = save.upgrade() else { return };
+                let choice = if provider.selected() == 0 {
+                    "codex"
+                } else {
+                    "opencode"
+                };
+                let connection = air_command_client::ssh::SshConnection::from_fields(
+                    &name.text(),
+                    &alias.text(),
+                    choice,
+                    &port.text(),
+                    &secret.text(),
+                );
+                let connection = match connection {
+                    Ok(connection) => connection,
+                    Err(error) => {
+                        set_status(&status, &error.to_string(), true);
+                        return;
+                    }
+                };
+                save.set_sensitive(false);
+                set_status(&status, "Verifying SSH connection…", false);
+                let dialog = weak_dialog.clone();
+                let status = status.clone();
+                app.start(
+                    |app| &app.add_host_request,
+                    async move { connection.save().await },
+                    move |app, result| {
+                        save.set_sensitive(true);
+                        match result {
+                            Ok(host) => {
+                                set_status(
+                                    &status,
+                                    &format!(
+                                        "{} · {}@{} · {}",
+                                        host.label, host.account, host.hostname, host.version
+                                    ),
+                                    false,
+                                );
+                                if let Some(dialog) = dialog.upgrade() {
+                                    dialog.close();
+                                }
+                                app.refresh_fleet();
+                            }
+                            Err(error) => set_status(&status, &error.to_string(), true),
+                        }
+                    },
+                );
+            }
+        });
+        dialog.present();
     }
 
     fn connect(self: &Rc<Self>) {

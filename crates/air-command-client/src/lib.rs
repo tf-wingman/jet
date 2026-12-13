@@ -4,3 +4,4 @@ pub mod api;
 pub mod coding;
 pub mod formation;
 pub mod profile;
+pub mod ssh;

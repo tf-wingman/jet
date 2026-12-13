@@ -52,6 +52,7 @@ enum Action {
     Prepared,
     Refresh,
     Connection,
+    AddSsh,
     Help,
     Navigate(String),
     Create,
@@ -104,6 +105,7 @@ enum WriteReply {
     Sent(Scope, Result<TurnReceipt>),
     Attached(Scope, Result<Attachment>),
     Created(Result<Instance>),
+    SshAdded(Result<air_command_client::ssh::VerifiedHost>),
     Settings(Result<Instance>),
     Live(Scope, Result<Receipt>),
     Managed(Scope, Result<ManagedReceipt>),
@@ -112,6 +114,7 @@ enum WriteReply {
 #[derive(Clone, Copy)]
 enum FormMode {
     Connection,
+    Ssh,
     Creation,
     Attachment,
 }
@@ -672,6 +675,24 @@ impl App {
         ));
     }
 
+    fn ssh_form(&mut self) {
+        if self.write.is_some() {
+            return;
+        }
+        self.form_mode = FormMode::Ssh;
+        self.form = Some(Form::new(
+            "Add SSH connection",
+            [
+                ("SSH alias".into(), String::new()),
+                ("Connection name".into(), String::new()),
+                ("Coding tool".into(), "codex".into()),
+                ("OpenCode port".into(), "49374".into()),
+                ("OpenCode password file".into(), String::new()),
+            ],
+            "Verify and save",
+        ));
+    }
+
     fn save_preferences(&mut self) {
         if let Err(error) = profile::save(&self.prefs, &self.profile, Service::Hangar, &self.saved)
         {
@@ -761,6 +782,23 @@ impl App {
         match action {
             FormAction::Focus(index) => form.click(index, column, width),
             FormAction::Cancel => self.form = None,
+            FormAction::Submit if matches!(self.form_mode, FormMode::Ssh) => {
+                if self.write.is_some() {
+                    return;
+                }
+                let values = form.values();
+                match air_command_client::ssh::SshConnection::from_fields(
+                    &values[1], &values[0], &values[2], &values[3], &values[4],
+                ) {
+                    Ok(connection) => {
+                        self.error = None;
+                        self.write = Some(tokio::spawn(async move {
+                            WriteReply::SshAdded(connection.save().await)
+                        }));
+                    }
+                    Err(error) => self.error = Some(error.to_string()),
+                }
+            }
             FormAction::Submit if matches!(self.form_mode, FormMode::Attachment) => {
                 let path = PathBuf::from(form.fields[0].1.text());
                 let Some(scope) = self.scope() else { return };
@@ -977,6 +1015,7 @@ impl App {
             ),
             ("Refresh", Action::Refresh),
             ("Connection", Action::Connection),
+            ("Add SSH connection", Action::AddSsh),
             ("Keyboard shortcuts", Action::Help),
         ]);
         commands
@@ -1001,6 +1040,7 @@ impl App {
                 self.fleet(Direction::First);
             }
             Action::Connection => self.connection_form(),
+            Action::AddSsh => self.ssh_form(),
             Action::Theme => {
                 self.theme_picker = Some(ThemePicker::new(&self.settings.theme, false))
             }

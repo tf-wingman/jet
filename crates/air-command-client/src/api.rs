@@ -149,6 +149,16 @@ impl ServiceClient {
 
     #[cfg(unix)]
     pub fn local() -> Result<Self> {
+        Self::local_with_base("http://localhost/native/v1/")
+    }
+
+    #[cfg(unix)]
+    pub fn local_api() -> Result<Self> {
+        Self::local_with_base("http://localhost/api/v1/")
+    }
+
+    #[cfg(unix)]
+    fn local_with_base(base: &str) -> Result<Self> {
         let socket = local_socket()?;
         let http = Client::builder()
             .unix_socket(socket)
@@ -157,7 +167,7 @@ impl ServiceClient {
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
         Ok(Self {
-            base: Url::parse("http://localhost/native/v1/")?,
+            base: Url::parse(base)?,
             http,
             expected: Service::AirCommand,
         })

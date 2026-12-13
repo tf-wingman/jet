@@ -228,6 +228,7 @@ impl PendingInput {
 pub struct Node {
     pub id: String,
     pub ssh: NodeAddress,
+    pub connector: Option<String>,
     pub reachability: String,
     pub retired_at: Option<String>,
 }
