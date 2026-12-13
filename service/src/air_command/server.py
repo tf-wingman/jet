@@ -26,7 +26,7 @@ from .attachments import Attachment
 from .codex import CodexDisconnected, CodexError
 from .migration import import_profile
 from .opencode import OpenCodeError
-from .runtime import Runtime
+from .runtime import Runtime, host_identity
 from .state import Conflict, ConnectionUpdate, SshSettings, State, data_directory
 
 DEFAULT_PORT = 58426
@@ -207,6 +207,23 @@ def application(
     @app.post("/api/v1/targets/probe")
     async def probe(settings: SshSettings):
         return (await runtime.probe(settings)).public()
+
+    @app.post("/api/v1/targets/start")
+    async def start_target(settings: SshSettings):
+        account, hostname = await host_identity(settings.alias)
+        command = (
+            "codex app-server daemon start"
+            if settings.provider == "codex"
+            else "opencode service start"
+        )
+        try:
+            await ssh.command(settings.alias, command)
+        except ssh.SshError as error:
+            raise ssh.SshError("The selected coding runtime did not confirm startup.") from error
+        observed = await runtime.probe(settings)
+        if (observed.account, observed.hostname) != (account, hostname):
+            raise Conflict("This SSH alias now resolves to a different account or host.")
+        return observed.public()
 
     @app.post("/api/v1/targets", status_code=201)
     async def add_target(settings: SshSettings):

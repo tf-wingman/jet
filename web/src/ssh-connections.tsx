@@ -36,7 +36,7 @@ export function AddHost({
     if (verified) setVerified(undefined);
     connection.reset();
   }
-  function submit() {
+  function submit(start = false) {
     const settings: TargetForm = {
       label: label.trim() || alias.trim(),
       alias: alias.trim(),
@@ -45,7 +45,7 @@ export function AddHost({
       ...(provider === "opencode" ? { password_file: secret.trim() } : {}),
     };
     connection.mutate(
-      { path: verified ? "targets" : "targets/probe", settings },
+      { path: start ? "targets/start" : verified ? "targets" : "targets/probe", settings },
       {
         onSuccess: (target) => {
           if (verified) saved(target);
@@ -139,6 +139,11 @@ export function AddHost({
           <button type="button" onClick={close}>
             Close
           </button>
+          {connection.error && !verified && (
+            <button type="button" disabled={busy} onClick={() => submit(true)}>
+              Start runtime on this host
+            </button>
+          )}
           <button type="submit" className="primary" disabled={busy}>
             {busy
               ? "Connecting…"

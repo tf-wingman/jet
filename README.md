@@ -35,6 +35,8 @@ configured on that machine.
 Use **New thread** to choose the connection and its remote working directory.
 Air Command uses the provider's native history. SSH hosts, provider accounts,
 and thread IDs stay bound to that connection when you switch threads.
+If a connection test finds the remote runtime stopped, use **Start runtime on
+this host** and verify the account and version before saving.
 
 ## Connect to a cluster
 
