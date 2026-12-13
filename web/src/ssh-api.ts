@@ -63,6 +63,7 @@ export type Activity = {
       title: string;
       detail: string;
       choices: { id: string; label: string }[];
+      allow_text?: boolean;
     };
   }[];
 };

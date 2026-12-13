@@ -88,13 +88,11 @@ class OpenCode:
         )
 
     async def list_messages(self, session_id: str, cursor=None, *, limit=50):
-        params = {"limit": limit, "order": "desc"}
-        if cursor:
-            params["cursor"] = cursor
+        params = {"limit": limit, **({"cursor": cursor} if cursor else {"order": "desc"})}
         return await self.request("GET", f"{self.session_path(session_id)}/message", params=params)
 
     async def list_models(self, workspace: str | None = None):
-        params = {"directory": workspace} if workspace else {}
+        params = {"location[directory]": workspace} if workspace else {}
         return (await self.request("GET", "/api/model", params=params))["data"]
 
     async def create(self, cwd: str, label: str, key: UUID, model: dict | None = None):
@@ -133,7 +131,12 @@ class OpenCode:
     async def decisions(self, session_id: str, kind: str):
         if kind not in ("permission", "form"):
             raise ValueError("Unknown OpenCode decision kind.")
-        return (await self.request("GET", f"{self.session_path(session_id)}/{kind}"))["data"]
+        try:
+            return (await self.request("GET", f"{self.session_path(session_id)}/{kind}"))["data"]
+        except OpenCodeError as error:
+            if kind != "form" or error.status not in (404, 405, 501):
+                raise
+            return []
 
     async def answer(self, session_id: str, kind: str, decision_id: str, response: dict):
         if kind not in ("permission", "form"):

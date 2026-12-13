@@ -54,7 +54,7 @@ class ControlTurn(BaseModel):
     action: Literal["steer", "interrupt", "answer"]
     text: str | None = Field(default=None, max_length=131072)
     request_id: str | None = None
-    choice: str | None = None
+    choice: str | None = Field(default=None, max_length=131072)
 
 
 class ThreadSettings(BaseModel):

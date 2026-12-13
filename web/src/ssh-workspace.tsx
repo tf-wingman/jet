@@ -832,7 +832,13 @@ function LiveControls({
       {activity.decisions.map(({ id, prompt }) => (
         <section key={id}>
           <h3>{prompt.title}</h3>
-          <p>{prompt.detail}</p>
+          {prompt.allow_text ? (
+            <OpenCodeForm
+              detail={prompt.detail}
+              disabled={disabled}
+              submit={(value) => send({ action: "answer", request_id: id, choice: value })}
+            />
+          ) : <p>{prompt.detail}</p>}
           {prompt.choices.map((choice) => (
             <button
               type="button"
@@ -882,5 +888,30 @@ function LiveControls({
       {execute.error && <p role="alert">{execute.error.message}</p>}
       {execute.data?.message && <p role="status">{execute.data.message}</p>}
     </div>
+  );
+}
+
+function OpenCodeForm({
+  detail,
+  disabled,
+  submit,
+}: {
+  detail: string;
+  disabled: boolean;
+  submit: (value: string) => void;
+}) {
+  const [value, setValue] = useState("");
+  return (
+    <form onSubmit={(event) => {
+      event.preventDefault();
+      if (!disabled && value.trim()) submit(value);
+    }}>
+      <pre className="coding-excerpt">{detail}</pre>
+      <label>
+        Form response
+        <textarea value={value} onChange={(event) => setValue(event.target.value)} />
+      </label>
+      <button type="submit" disabled={disabled || !value.trim()}>Submit form</button>
+    </form>
   );
 }

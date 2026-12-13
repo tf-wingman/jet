@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import math
 from collections import OrderedDict
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
@@ -485,19 +486,25 @@ class Runtime:
                 decision = active["decisions"].get(request_id)
                 if not decision or decision.get("submitting"):
                     return self.state.settle(key, "target_finished")
-                if choice not in {item["id"] for item in decision["prompt"]["choices"]}:
+                kind = decision.get("kind", "permission")
+                if kind == "form":
+                    try:
+                        response = {"answer": form_answer(choice)}
+                    except ValueError as error:
+                        return self.state.settle(key, "rejected", message=str(error))
+                elif choice in {item["id"] for item in decision["prompt"]["choices"]}:
+                    response = {"decision": choice}
+                else:
                     return self.state.settle(key, "rejected", message="Choose an offered response.")
                 decision["submitting"] = True
                 if target.provider == "codex":
-                    await remote.send({"id": decision["native_id"], "result": {"decision": choice}})
+                    await remote.send({"id": decision["native_id"], "result": response})
                 else:
                     page = await remote.list_messages(thread)
                     if current_open_prompt(page["data"]) != turn_id:
                         active["decisions"].pop(request_id, None)
                         return self.state.settle(key, "target_finished")
-                    await remote.answer(
-                        thread, "permission", decision["native_id"], {"decision": choice}
-                    )
+                    await remote.answer(thread, kind, decision["native_id"], response)
                 active["decisions"].pop(request_id, None)
             elif target.provider != "codex":
                 return self.state.settle(key, "unsupported")
@@ -547,27 +554,9 @@ class Runtime:
                             turn["state"] = "running"
                             self.state.settle(key, "running", message_id=message_id)
                         if owned_execution:
-                            requests = await remote.decisions(thread, "permission")
-                            decisions = {}
-                            for request in requests:
-                                native_id = request["id"]
-                                decision_id = str(uuid5(key, native_id))
-                                decisions[decision_id] = turn["decisions"].get(
-                                    decision_id,
-                                    {
-                                        "id": decision_id,
-                                        "native_id": native_id,
-                                        "prompt": {
-                                            "title": request.get("permission", "Permission"),
-                                            "detail": "\n".join(request.get("patterns", ())),
-                                            "choices": [
-                                                {"id": "once", "label": "Approve once"},
-                                                {"id": "reject", "label": "Reject"},
-                                            ],
-                                        },
-                                    },
-                                )
-                            turn["decisions"] = decisions
+                            turn["decisions"] = await opencode_decisions(
+                                remote, thread, key, turn["decisions"]
+                            )
                         else:
                             turn["decisions"] = {}
                         if resolved := open_turn_result(messages, message_id):
@@ -591,6 +580,70 @@ class Runtime:
                 await asyncio.gather(events, return_exceptions=True)
             self.turns.pop((target.id, thread), None)
             await self.release_inputs(target, key)
+
+
+def form_answer(choice):
+    try:
+        answer = json.loads(choice if isinstance(choice, str) else "")
+    except ValueError as error:
+        raise ValueError("Enter the OpenCode form response as a JSON object.") from error
+    if not isinstance(answer, dict) or any(
+        (type(value) is float and not math.isfinite(value))
+        or (
+            type(value) not in (str, int, float, bool)
+            and (not isinstance(value, list) or any(not isinstance(item, str) for item in value))
+        )
+        for value in answer.values()
+    ):
+        raise ValueError("Form values must be text, numbers, booleans, or lists of text.")
+    return answer
+
+
+async def opencode_decisions(remote, thread, key, previous):
+    decisions = {}
+    for kind in ("permission", "form"):
+        for request in await remote.decisions(thread, kind):
+            if request.get("sessionID", thread) != thread:
+                continue
+            native_id = request["id"]
+            decision_id = str(uuid5(key, native_id))
+            if decision_id in previous:
+                decisions[decision_id] = previous[decision_id]
+                continue
+            if kind == "permission":
+                prompt = {
+                    "title": request.get("permission", "Permission"),
+                    "detail": "\n".join(request.get("patterns", ())),
+                    "choices": [
+                        {"id": "once", "label": "Approve once"},
+                        {"id": "reject", "label": "Reject"},
+                    ],
+                }
+            else:
+                fields = [
+                    f"{field['key']} ({field['type']})"
+                    + (" · required" if field.get("required") else "")
+                    + (
+                        " · " + ", ".join(str(option["value"]) for option in field["options"])
+                        if field.get("options")
+                        else ""
+                    )
+                    for field in request.get("fields", ())
+                    if not field.get("hidden") and field.get("type") != "external"
+                ]
+                prompt = {
+                    "title": request.get("title", "OpenCode form"),
+                    "detail": "\n".join(["Submit a JSON object using these field names.", *fields]),
+                    "choices": [],
+                    "allow_text": True,
+                }
+            decisions[decision_id] = {
+                "id": decision_id,
+                "native_id": native_id,
+                "kind": kind,
+                "prompt": prompt,
+            }
+    return decisions
 
 
 def current_open_prompt(messages):

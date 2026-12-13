@@ -74,7 +74,7 @@ class NewTurn(BaseModel):
 
 class Control(BaseModel):
     text: str | None = Field(default=None, max_length=131072)
-    choice: str | None = None
+    choice: str | None = Field(default=None, max_length=131072)
 
 
 class AdjustModel(BaseModel):
@@ -662,6 +662,10 @@ def router(runtime):
             raise HTTPException(
                 409, outcome.get("message", "The request did not accept an answer.")
             )
-        return decision_view(decision, request_id, body.choice)
+        return decision_view(
+            decision,
+            request_id,
+            "Form submitted" if decision.get("kind") == "form" else body.choice,
+        )
 
     return api

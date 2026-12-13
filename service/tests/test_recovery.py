@@ -2,7 +2,8 @@ from uuid import uuid4
 
 import pytest
 
-from air_command.runtime import Runtime, current_open_prompt, open_turn_result
+from air_command.runtime import Runtime, current_open_prompt, open_turn_result, opencode_decisions
+from air_command.state import State, Target
 
 
 class PagedCodex:
@@ -60,3 +61,71 @@ def test_opencode_recovery_binds_the_completion_to_the_exact_prompt():
     assert open_turn_result(messages, "missing") is None
     assert current_open_prompt(messages) is None
     assert current_open_prompt(messages[1:]) == "prompt2"
+
+
+@pytest.mark.asyncio
+async def test_open_code_form_reply_is_typed_and_bound_to_the_owned_turn(tmp_path):
+    class FormRuntime:
+        def __init__(self):
+            self.answers = []
+
+        async def list_messages(self, thread):
+            assert thread == "ses_form"
+            return {"data": [{"type": "user", "id": "msg_current"}]}
+
+        async def decisions(self, thread, kind):
+            assert thread == "ses_form"
+            if kind == "permission":
+                return []
+            return [
+                {"id": "frm_other", "sessionID": "ses_other"},
+                {
+                    "id": "frm_current",
+                    "sessionID": thread,
+                    "title": "Configure fixture",
+                    "fields": [{"key": "run", "type": "boolean", "required": True}],
+                },
+            ]
+
+        async def answer(self, thread, kind, form, response):
+            self.answers.append((thread, kind, form, response))
+
+    local = Runtime(State(tmp_path / "config", tmp_path / "state"))
+    target = local.state.add(
+        Target(
+            id=uuid4(),
+            label="Host",
+            alias="host",
+            provider="opencode",
+            account="dev",
+            hostname="host",
+            version="2",
+        )
+    )
+    remote = FormRuntime()
+    decisions = await opencode_decisions(remote, "ses_form", uuid4(), {})
+    [request] = decisions
+    local.turns[target.id, "ses_form"] = {
+        "turn_id": "msg_current",
+        "decisions": decisions,
+        "remote": remote,
+    }
+    stale = await local.control(
+        target, "ses_form", "msg_old", uuid4(), "answer", request_id=request, choice='{"run": true}'
+    )
+    assert stale["state"] == "target_finished"
+    invalid = await local.control(
+        target, "ses_form", "msg_current", uuid4(), "answer", request_id=request, choice="[]"
+    )
+    assert invalid["state"] == "rejected"
+    accepted = await local.control(
+        target,
+        "ses_form",
+        "msg_current",
+        uuid4(),
+        "answer",
+        request_id=request,
+        choice='{"run": true}',
+    )
+    assert accepted["state"] == "delivered"
+    assert remote.answers == [("ses_form", "form", "frm_current", {"answer": {"run": True}})]
