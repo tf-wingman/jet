@@ -897,6 +897,23 @@ impl App {
         self.reading = true;
         self.rail = None;
         let id = instance.id.clone();
+        self.file_store = self.configured_file_store.clone();
+        self.formation_settings = self.configured_formation.clone();
+        let cluster = instance
+            .cluster_url
+            .clone()
+            .or_else(|| self.client.as_ref().and_then(ServiceClient::saved_cluster));
+        if let Some(cluster) = cluster {
+            self.file_store.url = Some(cluster.clone());
+            self.formation_settings.url = Some(cluster);
+        } else if self
+            .meta
+            .as_ref()
+            .is_some_and(|meta| meta.service == Service::AirCommand)
+        {
+            self.file_store.url = None;
+            self.formation_settings.url = None;
+        }
         self.inspected = Some(instance);
         self.sync_managed();
         if let Some(index) = self

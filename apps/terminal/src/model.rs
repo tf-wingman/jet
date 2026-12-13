@@ -27,6 +27,7 @@ pub struct Instance {
     pub reachability: String,
     pub project_id: Option<String>,
     pub conversation_id: Option<String>,
+    pub cluster_url: Option<String>,
 }
 
 pub fn label(reference: &Reference) -> &str {

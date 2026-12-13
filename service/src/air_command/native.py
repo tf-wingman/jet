@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from . import ssh
 from .codex import CodexError
+from .native_cluster import NativeCluster
 from .opencode import OpenCodeError
 
 DIRECT = "ssh"
@@ -28,6 +29,16 @@ def page(items, cursor=None):
 
 
 def native_instance(key, target, thread, reachability="reachable"):
+    if upstream := thread.get("cluster_instance"):
+        return {
+            **upstream,
+            "id": key,
+            "conversation_id": key if upstream.get("conversation_id") else None,
+            "cluster_url": thread["cluster_url"],
+            "reachability": upstream["reachability"]
+            if reachability == "reachable"
+            else reachability,
+        }
     return {
         "id": key,
         "label": thread["title"],
@@ -46,10 +57,11 @@ def native_instance(key, target, thread, reachability="reachable"):
 
 
 class NewThread(BaseModel):
-    node_id: UUID
+    node_id: str
     label: str = Field(min_length=1, max_length=200)
     workspace: str = Field(min_length=1, max_length=4096)
     harness_id: str
+    template_id: str = DIRECT
     model: str | None = None
     effort: str | None = None
 
@@ -73,11 +85,39 @@ def router(runtime):
     api = APIRouter(prefix="/native/v1")
     state = runtime.state
 
+    def clusters():
+        return [
+            NativeCluster(profile)
+            for profile in (runtime.clusters.records.values() if runtime.clusters else ())
+        ]
+
+    def translate_turn(instance_id, receipt):
+        if receipt is None:
+            return None
+        return {**receipt, "instance_id": instance_id, "conversation_id": instance_id}
+
+    def translate_state(instance_id, snapshot):
+        return {**snapshot, "turn": translate_turn(instance_id, snapshot.get("turn"))}
+
+    async def across_clusters(path):
+        async def read(cluster):
+            try:
+                return cluster, await cluster.list(path)
+            except httpx.HTTPError, HTTPException, OSError, TimeoutError:
+                return cluster, []
+
+        return await asyncio.gather(*(read(cluster) for cluster in clusters()))
+
     def resolve(instance_id: str):
         thread = state.threads.get(instance_id)
         if not thread:
             raise HTTPException(404, "The saved thread reference is unavailable.")
-        target = state.targets.get(UUID(thread["target"]))
+        target_id = UUID(thread["target"])
+        if thread.get("cluster_instance") and runtime.clusters:
+            profile = runtime.clusters.records.get(target_id)
+            if profile:
+                return NativeCluster(profile), thread
+        target = state.targets.get(target_id)
         if not target:
             raise HTTPException(404, "The original connection is unavailable.")
         return target, thread
@@ -154,20 +194,72 @@ def router(runtime):
 
     @api.get("/nodes")
     async def nodes():
-        return page(
-            [
-                {
-                    "id": str(target.id),
-                    "ssh": {
-                        "user": target.account,
-                        "host": f"{target.label} · {TOOLS[target.provider]}",
-                    },
-                    "connector": target.provider,
-                    "reachability": "reachable",
-                }
-                for target in state.targets.values()
-            ]
+        local = [
+            {
+                "id": str(target.id),
+                "ssh": {
+                    "user": target.account,
+                    "host": f"{target.label} · {TOOLS[target.provider]}",
+                },
+                "connector": target.provider,
+                "reachability": "reachable",
+            }
+            for target in state.targets.values()
+        ]
+        for cluster, items in await across_clusters("nodes"):
+            for item in items:
+                id = cluster.catalog_id(item["id"])
+                local.append(
+                    {
+                        **item,
+                        "id": id,
+                        "source": str(cluster.profile.id),
+                        "ssh": {
+                            **item["ssh"],
+                            "host": f"{cluster.profile.label} · {item['ssh']['host']}",
+                        },
+                    }
+                )
+        return page(local)
+
+    async def group_and_templates(cluster):
+        groups = await cluster.list("groups")
+        direct = next(
+            (
+                row
+                for row in groups
+                if row["base_group"] == "direct"
+                and row["origin"] == "built_in"
+                and not row["retired_at"]
+            ),
+            None,
         )
+        if direct is None:
+            return None, []
+        templates = await cluster.list("templates")
+        eligible = set(direct["compatible_template_ids"])
+        return direct, [row for row in templates if row["id"] in eligible and not row["retired_at"]]
+
+    async def templates_for_all():
+        async def read(cluster):
+            try:
+                _, templates = await group_and_templates(cluster)
+                return [
+                    {
+                        **item,
+                        "id": cluster.catalog_id(item["id"]),
+                        "source": str(cluster.profile.id),
+                        "name": f"{cluster.profile.label} · {item['name']}",
+                    }
+                    for item in templates
+                ]
+            except httpx.HTTPError, HTTPException, OSError, TimeoutError:
+                return []
+
+        records = await asyncio.gather(*(read(cluster) for cluster in clusters()))
+        return [{"id": DIRECT, "name": "Independent SSH"}] + [
+            record for entries in records for record in entries
+        ]
 
     @api.get("/groups")
     async def groups():
@@ -177,35 +269,56 @@ def router(runtime):
                     "id": DIRECT,
                     "base_group": "direct",
                     "origin": "built_in",
-                    "compatible_template_ids": [DIRECT],
+                    "compatible_template_ids": [row["id"] for row in await templates_for_all()],
                 }
             ]
         )
 
     @api.get("/templates")
     async def templates():
-        return page([{"id": DIRECT, "name": "Independent SSH"}])
+        return page(await templates_for_all())
 
     @api.get("/harnesses")
     async def harnesses():
-        return page(
-            [
+        items = [
+            {
+                "id": name,
+                "name": "Remote service",
+                "connector": name,
+                "compatible_template_ids": [DIRECT],
+            }
+            for name in TOOLS
+            if any(target.provider == name for target in state.targets.values())
+        ]
+        for cluster, remote in await across_clusters("harnesses"):
+            items.extend(
                 {
-                    "id": name,
-                    "name": "Remote service",
-                    "connector": name,
-                    "compatible_template_ids": [DIRECT],
+                    **item,
+                    "id": cluster.catalog_id(item["id"]),
+                    "compatible_template_ids": [
+                        cluster.catalog_id(id) for id in item["compatible_template_ids"]
+                    ],
                 }
-                for name in TOOLS
-                if any(target.provider == name for target in state.targets.values())
-            ]
-        )
+                for item in remote
+            )
+        return page(items)
+
+    def node_source(node_id: str):
+        prefix, delimiter, _ = node_id.partition(":")
+        id = UUID(prefix)
+        if delimiter and runtime.clusters:
+            profile = runtime.clusters.records.get(id)
+            if profile:
+                return NativeCluster(profile)
+        elif not delimiter and id in state.targets:
+            return state.targets[id]
+        raise HTTPException(404, "The selected node connection is unavailable.")
 
     @api.get("/coding-tools")
-    async def tools(node_id: UUID):
-        target = state.targets.get(node_id)
-        if target is None:
-            raise HTTPException(404, "The SSH target is unavailable.")
+    async def tools(node_id: str):
+        target = node_source(node_id)
+        if isinstance(target, NativeCluster):
+            return await target.get("coding-tools", params={"node_id": target.original(node_id)})
         return [
             {
                 "connector": target.provider,
@@ -220,14 +333,21 @@ def router(runtime):
     async def instances(lifecycle: str = "open", cursor: str | None = None):
         archived = lifecycle == "ended"
         targets = dict(state.targets)
+        cluster_targets = {cluster.profile.id: cluster for cluster in clusters()}
+        targets.update(cluster_targets)
         cursors = json.loads(cursor) if cursor else {str(key): None for key in targets}
         next_cursors = {}
 
         async def read(target):
-            key = str(target.id)
+            key = str(target.profile.id if isinstance(target, NativeCluster) else target.id)
             try:
-                result = await runtime.directory(target, cursors[key], archived=archived)
+                if isinstance(target, NativeCluster):
+                    records, cursor = await target.directory(lifecycle, cursors[key])
+                    result = {"items": records, "next_cursor": cursor}
+                else:
+                    result = await runtime.directory(target, cursors[key], archived=archived)
             except (
+                HTTPException,
                 ssh.SshError,
                 CodexError,
                 OpenCodeError,
@@ -257,9 +377,27 @@ def router(runtime):
 
     @api.post("/instances")
     async def create(body: NewThread, idempotency_key: Annotated[UUID, Header()]):
-        target = state.targets.get(body.node_id)
-        if not target:
-            raise HTTPException(404, "The SSH target is unavailable.")
+        target = node_source(body.node_id)
+        if isinstance(target, NativeCluster):
+            direct, _ = await group_and_templates(target)
+            if not direct:
+                raise HTTPException(409, "The selected cluster has no Direct Coding group.")
+            data = {
+                "actor": {"kind": "commander"},
+                "node_id": target.original(body.node_id),
+                "label": body.label,
+                "workspace": body.workspace,
+                "group_id": direct["id"],
+                "template_id": target.original(body.template_id),
+                "harness_id": target.original(body.harness_id),
+            }
+            if body.model:
+                data["model"] = body.model
+            if body.effort:
+                data["effort"] = body.effort
+            record = target.record(await target.command("POST", "instances", data, idempotency_key))
+            key = next(iter(state.remember_threads([record])))
+            return native_instance(key, target, record)
         if body.harness_id != target.provider:
             raise HTTPException(409, "Choose the coding tool configured for this SSH target.")
         result = await runtime.create(
@@ -281,6 +419,13 @@ def router(runtime):
     @api.get("/instances/{instance_id}")
     async def instance(instance_id: str):
         target, thread = resolve(instance_id)
+        if isinstance(target, NativeCluster):
+            record, etag = await target.instance(thread["id"])
+            state.remember_threads([record])
+            return JSONResponse(
+                native_instance(instance_id, target, record),
+                headers={"ETag": etag} if etag else None,
+            )
         settings = state.settings(target.id, thread["id"])
         return JSONResponse(
             native_instance(instance_id, target, {**thread, **settings}),
@@ -288,9 +433,21 @@ def router(runtime):
         )
 
     @api.patch("/instances/{instance_id}/settings")
-    async def settings(instance_id: str, body: AdjustModel, if_match: Annotated[str, Header()]):
+    async def settings(
+        instance_id: str,
+        body: AdjustModel,
+        if_match: Annotated[str, Header()],
+        idempotency_key: Annotated[UUID, Header()],
+    ):
         target, thread = resolve(instance_id)
         selection = body.model_dump()
+        if isinstance(target, NativeCluster):
+            raw = await target.command(
+                "PATCH", f"instances/{thread['id']}/settings", selection, idempotency_key, if_match
+            )
+            record = target.record(raw)
+            state.remember_threads([record])
+            return native_instance(instance_id, target, record)
         if selection["effort"] == "default":
             selection["effort"] = None
         updated = await runtime.manage(target, thread["id"], selection, int(if_match.strip('"')))
@@ -300,6 +457,12 @@ def router(runtime):
     @api.get("/conversations/{instance_id}/entries")
     async def history(instance_id: str, cursor: str | None = None):
         target, thread = resolve(instance_id)
+        if isinstance(target, NativeCluster):
+            conversation = thread["cluster_instance"].get("conversation_id")
+            if not conversation:
+                raise HTTPException(404, "The cluster has not opened a conversation.")
+            params = {"cursor": cursor} if cursor else {}
+            return await target.get(f"conversations/{conversation}/entries", params=params)
         entries = await runtime.history(target, thread["id"], cursor)
         return {
             "items": [
@@ -321,11 +484,33 @@ def router(runtime):
 
     @api.get("/instances/{instance_id}/coding")
     async def coding(instance_id: str):
-        return reading_state(instance_id, *resolve(instance_id))
+        target, thread = resolve(instance_id)
+        if isinstance(target, NativeCluster):
+            result = await target.get(f"instances/{thread['id']}/coding")
+            return translate_state(instance_id, result)
+        return reading_state(instance_id, target, thread)
 
     @api.get("/instances/{instance_id}/events")
     async def events(instance_id: str):
         target, thread = resolve(instance_id)
+
+        if isinstance(target, NativeCluster):
+
+            async def cluster_events():
+                async with (
+                    target.connect() as remote,
+                    remote.stream("GET", f"instances/{thread['id']}/events") as response,
+                ):
+                    response.raise_for_status()
+                    async for chunk in response.aiter_lines():
+                        if chunk.startswith("data:"):
+                            payload = json.loads(chunk[5:])
+                            if "turn" in payload:
+                                payload = translate_state(instance_id, payload)
+                            chunk = "data: " + json.dumps(payload)
+                        yield chunk + "\n"
+
+            return StreamingResponse(cluster_events(), media_type="text/event-stream")
 
         async def stream():
             previous = None
@@ -343,6 +528,11 @@ def router(runtime):
     @api.post("/instances/{instance_id}/turns", status_code=202)
     async def send(instance_id: str, body: NewTurn, idempotency_key: Annotated[UUID, Header()]):
         target, thread = resolve(instance_id)
+        if isinstance(target, NativeCluster):
+            result = await target.command(
+                "POST", f"instances/{thread['id']}/turns", body.model_dump(), idempotency_key
+            )
+            return translate_turn(instance_id, result)
         if body.attachments or thread["archived"]:
             raise HTTPException(409, "This remote thread does not accept that input.")
         await runtime.send(target, thread["id"], idempotency_key, body.text, None, None)
@@ -351,10 +541,20 @@ def router(runtime):
     @api.get("/instances/{instance_id}/turns/{request_id}")
     async def turn(instance_id: str, request_id: UUID):
         target, thread = resolve(instance_id)
+        if isinstance(target, NativeCluster):
+            result = await target.get(f"instances/{thread['id']}/turns/{request_id}")
+            return translate_turn(instance_id, result)
         command = state.commands.get(str(request_id), {})
         if (command.get("target_id"), command.get("thread_id")) != (str(target.id), thread["id"]):
             raise HTTPException(404, "This turn was not found on the selected thread.")
         return receipt(instance_id, request_id, await runtime.reconcile(request_id, command))
+
+    @api.get("/instances/{instance_id}/turns/{request_id}/work")
+    async def work_report(instance_id: str, request_id: UUID):
+        target, thread = resolve(instance_id)
+        if isinstance(target, NativeCluster):
+            return await target.get(f"instances/{thread['id']}/turns/{request_id}/work")
+        return None
 
     @api.post("/instances/{instance_id}/turns/{request_id}/{action}", status_code=202)
     async def control(
@@ -367,6 +567,14 @@ def router(runtime):
         if action not in ("steer", "interrupt"):
             raise HTTPException(404, "Unknown turn control.")
         target, thread = resolve(instance_id)
+        if isinstance(target, NativeCluster):
+            result = await target.command(
+                "POST",
+                f"instances/{thread['id']}/turns/{request_id}/{action}",
+                body.model_dump(exclude_none=True),
+                idempotency_key,
+            )
+            return {**result, "instance_id": instance_id}
         active = runtime.active_turn(target, thread["id"])
         if active and active["key"] == request_id and active.get("turn_id"):
             outcome = await runtime.control(
@@ -393,6 +601,13 @@ def router(runtime):
         idempotency_key: Annotated[UUID, Header()],
     ):
         target, thread = resolve(instance_id)
+        if isinstance(target, NativeCluster):
+            return await target.command(
+                "POST",
+                f"instances/{thread['id']}/turns/{request_id}/requests/{decision_id}/answer",
+                body.model_dump(exclude_none=True),
+                idempotency_key,
+            )
         active = runtime.active_turn(target, thread["id"])
         if not active or active["key"] != request_id or not active.get("turn_id"):
             raise HTTPException(409, "The selected request is no longer active.")

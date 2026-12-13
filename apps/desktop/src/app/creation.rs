@@ -144,7 +144,7 @@ impl Form {
             pending: RefCell::default(),
             sending: Cell::new(false),
         });
-        form.update_harnesses();
+        form.update_templates();
         let weak = Rc::downgrade(&form);
         form.template.connect_selected_notify(move |_| {
             if let Some(form) = weak.upgrade() {
@@ -154,7 +154,7 @@ impl Form {
         let weak = Rc::downgrade(&form);
         form.node.connect_selected_notify(move |_| {
             if let Some(form) = weak.upgrade() {
-                form.update_harnesses();
+                form.update_templates();
             }
         });
         let weak = Rc::downgrade(&form);
@@ -203,12 +203,25 @@ impl Form {
         form.dialog.present();
     }
 
-    fn update_harnesses(&self) {
-        let Some(template) = self
-            .catalog
+    fn templates(&self) -> impl Iterator<Item = &air_command_client::coding::Template> {
+        let node = self.catalog.nodes.get(self.node.selected() as usize);
+        self.catalog
             .templates
-            .get(self.template.selected() as usize)
-        else {
+            .iter()
+            .filter(move |template| node.is_some_and(|node| template.source == node.source))
+    }
+
+    fn update_templates(&self) {
+        let names: Vec<_> = self
+            .templates()
+            .map(|template| template.name.as_str())
+            .collect();
+        self.template.set_model(Some(&gtk::StringList::new(&names)));
+        self.update_harnesses();
+    }
+
+    fn update_harnesses(&self) {
+        let Some(template) = self.templates().nth(self.template.selected() as usize) else {
             self.create.set_sensitive(false);
             set_status(&self.status, "No compatible templates are available.", true);
             return;
@@ -275,10 +288,7 @@ impl Form {
 
     fn draft(&self) -> Option<InstanceDraft> {
         let node = self.catalog.nodes.get(self.node.selected() as usize)?;
-        let template = self
-            .catalog
-            .templates
-            .get(self.template.selected() as usize)?;
+        let template = self.templates().nth(self.template.selected() as usize)?;
         let harness = self.selected_harness()?;
         let label = self.label.text().trim().to_owned();
         let workspace = self.workspace.text().trim().to_owned();

@@ -334,10 +334,16 @@ impl Desktop {
         let config_path = self.connection.path.clone();
         let profile_name = self.connection.profile.clone();
         let saved_cluster = self
-            .client
+            .selected
             .borrow()
             .as_ref()
-            .and_then(ServiceClient::saved_cluster);
+            .and_then(|item| item.cluster_url.clone())
+            .or_else(|| {
+                self.client
+                    .borrow()
+                    .as_ref()
+                    .and_then(ServiceClient::saved_cluster)
+            });
         let page_cursor = cursor;
         self.start(|app| &app.coding.managed.read, async move {
             let client = match client {

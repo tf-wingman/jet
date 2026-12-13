@@ -289,8 +289,21 @@ impl Creation {
         Ok(creation)
     }
 
+    fn templates(&self) -> impl Iterator<Item = &air_command_client::coding::Template> {
+        self.catalog
+            .templates
+            .iter()
+            .filter(|template| template.source == self.catalog.nodes[self.selected[0]].source)
+    }
+
+    fn selected_template(&self) -> &air_command_client::coding::Template {
+        self.templates()
+            .nth(self.selected[1])
+            .expect("compatible template")
+    }
+
     fn harnesses(&self) -> impl Iterator<Item = &Harness> {
-        let template = &self.catalog.templates[self.selected[1]].id;
+        let template = &self.selected_template().id;
         let connector = self.catalog.nodes[self.selected[0]].connector.as_deref();
         self.catalog.harnesses.iter().filter(move |harness| {
             harness.compatible_template_ids.contains(template)
@@ -332,7 +345,7 @@ impl Creation {
         let node = &self.catalog.nodes[self.selected[0]];
         for (index, name) in [
             format!("{}@{}", node.ssh.user, node.ssh.host),
-            self.catalog.templates[self.selected[1]].name.clone(),
+            self.selected_template().name.clone(),
             self.harness().name_in_picker(),
         ]
         .into_iter()
@@ -350,10 +363,13 @@ impl Creation {
             let index = form.focus - 2;
             let count = match index {
                 0 => self.catalog.nodes.len(),
-                1 => self.catalog.templates.len(),
+                1 => self.templates().count(),
                 _ => self.harnesses().count(),
             };
             self.selected[index] = wrap(self.selected[index], delta, count);
+            if index == 0 {
+                self.selected[1] = 0;
+            }
             if index <= 1 {
                 self.selected[2] = 0;
             }
@@ -377,7 +393,7 @@ impl Creation {
             node_id: self.catalog.nodes[self.selected[0]].id.clone(),
             label: label.into(),
             group_id: self.catalog.group_id.clone(),
-            template_id: self.catalog.templates[self.selected[1]].id.clone(),
+            template_id: self.selected_template().id.clone(),
             harness_id: self.harness().id.clone(),
             workspace: workspace.into(),
             settings,

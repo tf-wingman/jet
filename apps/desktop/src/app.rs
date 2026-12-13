@@ -101,6 +101,7 @@ struct Instance {
     reachability: String,
     project_id: Option<String>,
     conversation_id: Option<String>,
+    cluster_url: Option<String>,
 }
 
 #[derive(Default)]

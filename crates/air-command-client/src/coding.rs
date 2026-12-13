@@ -229,6 +229,7 @@ pub struct Node {
     pub id: String,
     pub ssh: NodeAddress,
     pub connector: Option<String>,
+    pub source: Option<String>,
     pub reachability: String,
     pub retired_at: Option<String>,
 }
@@ -251,6 +252,7 @@ pub struct Group {
 #[derive(Deserialize)]
 pub struct Template {
     pub id: String,
+    pub source: Option<String>,
     pub name: String,
     pub retired_at: Option<String>,
 }
@@ -433,6 +435,11 @@ impl DirectCatalog {
                 && harnesses
                     .iter()
                     .any(|harness| harness.compatible_template_ids.contains(&template.id))
+        });
+        nodes.retain(|node| {
+            templates
+                .iter()
+                .any(|template| template.source == node.source)
         });
         let mut by_node = HashMap::new();
         for node in &nodes {
