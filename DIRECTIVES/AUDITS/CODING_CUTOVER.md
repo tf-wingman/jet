@@ -44,9 +44,11 @@ unmeasured.
 After the successful Endeavour OpenCode tests, its background service stopped
 responding even to HTTP requests originating on Endeavour. Its process was
 blocked in kernel I/O, with sustained system-wide I/O pressure. The saved
-connection remains available for reconnecting once the provider responds.
-The disposable OpenCode service on Endurance remained responsive and passed
-the final form protocol check.
+connections remain available for reconnecting once their providers respond.
+The final installed smoke check opened the Wingman and Endurance Codex
+directories. Both Endeavour targets failed to respond successfully during
+that check. The disposable OpenCode service on Endurance passed the final
+form protocol check.
 
 OpenCode interrupt is session-scoped on the tested API. Air Command leaves
 turn-targeted interrupt and steer unavailable for OpenCode. OpenCode's
