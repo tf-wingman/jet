@@ -7,3 +7,4 @@
 **/__pycache__/
 /service/.pytest_cache/
 /service/.ruff_cache/
+/web/dist-test/

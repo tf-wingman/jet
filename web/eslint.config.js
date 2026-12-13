@@ -20,5 +20,5 @@ export default ts.config(
     plugins: { "react-hooks": hooks },
     rules: hooks.configs.recommended.rules,
   },
-  { ignores: ["**/dist/**", "**/node_modules/**"] },
+  { ignores: ["**/dist/**", "**/dist-test/**", "**/node_modules/**"] },
 );
