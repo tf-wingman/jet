@@ -15,6 +15,7 @@ def test_import_reuses_verified_cluster_and_preserves_user_edits(tmp_path, monke
         "id": "01a24ebf-ca32-76ac-99e1-810c2e608072",
         "identity": "cluster",
         "label": "Existing cluster",
+        "legacy_endpoints": ["https://hangar.example/api/v1"],
     }
     operations = []
 

@@ -69,6 +69,8 @@ class Cluster(ClusterSettings):
     id: UUID
     identity: str
     services: dict[str, str]
+    legacy_endpoints: list[str] = Field(default_factory=list)
+    deployment: str | None = None
 
     def public(self):
         return {
@@ -78,6 +80,8 @@ class Cluster(ClusterSettings):
             "provider": "wingman",
             "formation": self.formation is not None,
             "file_store": self.file_store is not None,
+            "legacy_endpoints": [self.hangar, *self.legacy_endpoints],
+            "deployment": self.deployment,
         }
 
 
@@ -117,13 +121,20 @@ class Clusters:
 
     async def probe(self, settings: ClusterSettings):
         services = {}
+        deployment = None
         for service in _PATTERNS:
             if getattr(settings, service) is not None:
                 async with client(settings, service) as upstream:
                     result = (await upstream.get("meta")).raise_for_status().json()
                     services[service] = identity(service, result)
+                    if service == "hangar":
+                        deployment = result.get("deployment", {}).get("id")
         return Cluster(
-            **settings.model_dump(), id=uuid4(), identity=services["hangar"], services=services
+            **settings.model_dump(),
+            id=uuid4(),
+            identity=services["hangar"],
+            services=services,
+            deployment=deployment,
         )
 
     async def add(self, settings: ClusterSettings):
@@ -227,6 +238,35 @@ def router(clusters: Clusters):
     @api.post("/probe")
     async def probe(settings: ClusterSettings):
         return (await clusters.probe(settings)).public()
+
+    @api.post("/{cluster_id}/legacy-endpoints")
+    async def verify_legacy_endpoint(cluster_id: UUID, settings: ClusterSettings):
+        existing = clusters.records.get(cluster_id)
+        if existing is None:
+            raise HTTPException(404, "The saved cluster is unavailable.")
+        observed = await clusters.probe(settings)
+        if observed.identity != existing.identity:
+            raise Conflict("The legacy endpoint belongs to another cluster.")
+        async with clusters.lock:
+            existing = clusters.records[cluster_id]
+            aliases = [
+                endpoint for endpoint in existing.legacy_endpoints if endpoint != observed.hangar
+            ]
+            if observed.hangar != existing.hangar:
+                aliases.append(observed.hangar)
+            updated = existing.model_copy(
+                update={
+                    "legacy_endpoints": aliases,
+                    "deployment": observed.deployment or existing.deployment,
+                }
+            )
+            records = {**clusters.records, cluster_id: updated}
+            State.save(
+                clusters.config,
+                {str(key): value.model_dump(mode="json") for key, value in records.items()},
+            )
+            clusters.records = records
+        return updated.public()
 
     @api.api_route("/{cluster_id}/{service}/{path:path}", methods=["GET", "POST", "PATCH", "PUT"])
     async def forward(cluster_id: UUID, service: str, path: str, request: Request):

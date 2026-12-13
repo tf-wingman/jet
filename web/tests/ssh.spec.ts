@@ -117,3 +117,65 @@ test("isolates identical native IDs, drafts, and writes between SSH sources", as
     "One draft",
   );
 });
+
+test("imports an old browser draft into the verified cluster without replaying it", async ({
+  page,
+}) => {
+  const endpoint = "https://legacy.example/api/v1";
+  const thread = "018fffff-0000-7000-a000-000000000001";
+  const saved = JSON.stringify({
+    text: "Draft from old installation",
+    attachments: [],
+  });
+  await page.addInitScript(
+    ({ endpoint, thread, saved }) => {
+      localStorage.setItem("wingman-coding-endpoint", endpoint);
+      localStorage.setItem("wingman-coding-theme", "solarized-dark");
+      sessionStorage.setItem(
+        `wingman-coding-draft:${endpoint}/${thread}`,
+        saved,
+      );
+    },
+    { endpoint, thread, saved },
+  );
+  let writes = 0;
+  await page.route("**/api/v1/**", (route) => {
+    if (route.request().method() !== "GET") writes++;
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname === "/api/v1/clusters") {
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: "cluster",
+              label: "Verified source",
+              provider: "wingman",
+              legacy_endpoints: [endpoint],
+            },
+          ],
+        },
+      });
+    }
+    return route.fulfill({ json: { items: [] } });
+  });
+  await page.goto("./");
+  await page.getByRole("button", { name: "Preferences" }).click();
+  await page
+    .getByRole("button", {
+      name: "Import Wingman browser drafts and preferences",
+    })
+    .click();
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-theme",
+    "solarized-dark",
+  );
+  const migrated = await page.evaluate(
+    (thread) =>
+      sessionStorage.getItem(
+        `air-command-draft:${location.origin}/api/v1/clusters/cluster/hangar/${thread}`,
+      ),
+    thread,
+  );
+  expect(migrated).toBe(saved);
+  expect(writes).toBe(0);
+});

@@ -57,6 +57,12 @@ def import_profile(client: httpx.Client, config: Path, profile: str, *, preview=
     if preview:
         return {"verified": probe["label"], "saved_as": match and match["label"]}
     saved = match or client.post("/api/v1/clusters", json=request).raise_for_status().json()
+    if match and request["hangar"].rstrip("/") not in match.get("legacy_endpoints", ()):
+        saved = (
+            client.post(f"/api/v1/clusters/{match['id']}/legacy-endpoints", json=request)
+            .raise_for_status()
+            .json()
+        )
     public = f"cluster:{saved['id']}"
     preferences_path = data_directory("XDG_CONFIG_HOME", ".config")
     grouped = "[profiles.default.hangar]\nurl = " + json.dumps(public) + "\n"

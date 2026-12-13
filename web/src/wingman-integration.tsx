@@ -19,6 +19,8 @@ export type Cluster = {
   provider: "wingman";
   formation: boolean;
   file_store: boolean;
+  legacy_endpoints?: string[];
+  deployment?: string | null;
 };
 export const clusterKey = ["clusters"];
 

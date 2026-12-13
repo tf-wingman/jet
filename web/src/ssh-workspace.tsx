@@ -34,6 +34,11 @@ import {
   clusterUrl,
   type Cluster,
 } from "./wingman-integration";
+import {
+  hasLegacyState,
+  importLegacyBrowser,
+  matchingCluster,
+} from "./legacy-import";
 import "./transcript.css";
 import "./ssh-workspace.css";
 
@@ -52,6 +57,7 @@ export function SshWorkspace() {
     | "preferences"
   >();
   const [destination, setDestination] = useState("");
+  const [importStatus, setImportStatus] = useState("");
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState("");
   const [archived, setArchived] = useState(false);
@@ -70,6 +76,7 @@ export function SshWorkspace() {
   const currentCluster = clusterItems.find(
     (cluster) => cluster.id === clusterId,
   );
+  const legacyCluster = matchingCluster(clusterItems);
   const destinationCluster = clusterItems.find(
     (cluster) => cluster.id === destination,
   );
@@ -287,6 +294,26 @@ export function SshWorkspace() {
           <Dialog title="Preferences" close={() => showDialog(undefined)}>
             <ThemePicker />
             <Link to="/cluster">Connect directly to an existing cluster</Link>
+            {legacyCluster && hasLegacyState() && (
+              <button
+                type="button"
+                onClick={() => {
+                  const result = importLegacyBrowser(legacyCluster);
+                  setImportStatus(
+                    `Copied ${result.imported} settings and drafts.`,
+                  );
+                  if (result.previousThread) {
+                    showDialog(undefined);
+                    void navigate(
+                      clusterUrl(legacyCluster.id, result.previousThread),
+                    );
+                  }
+                }}
+              >
+                Import Wingman browser drafts and preferences
+              </button>
+            )}
+            {importStatus && <p role="status">{importStatus}</p>}
           </Dialog>
         )}
       </main>

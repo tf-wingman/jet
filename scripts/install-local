@@ -27,6 +27,9 @@ def main():
     parser.add_argument(
         "--start", action="store_true", help="Enable and start the user service."
     )
+    parser.add_argument(
+        "--legacy-port", type=int, help="Also serve the previous Coding origin."
+    )
     args = parser.parse_args()
 
     bin_path = Path.home() / ".local/bin"
@@ -61,6 +64,8 @@ def main():
     command = [str(service), "serve", "--web", str(ROOT / "web/dist")]
     if args.without_wingman:
         command.append("--without-wingman")
+    if args.legacy_port:
+        command.extend(["--legacy-port", str(args.legacy_port)])
     start = " ".join(json.dumps(value).replace("%", "%%") for value in command)
     unit.write_text(
         "[Unit]\nDescription=Air Command connections and web app\n"

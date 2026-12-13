@@ -55,7 +55,13 @@ class ControlTurn(BaseModel):
 
 
 def application(
-    state: State, assets: Path | None, port: int, socket_path: Path, *, wingman_enabled=True
+    state: State,
+    assets: Path | None,
+    port: int,
+    socket_path: Path,
+    *,
+    wingman_enabled=True,
+    legacy_port: int | None = None,
 ):
     clusters = (
         wingman.Clusters(state.connections_file.parent, state.journal_file.parent)
@@ -64,6 +70,12 @@ def application(
     )
     runtime = Runtime(state, clusters)
     origin = f"http://127.0.0.1:{port}"
+    hosts = {
+        f"{name}:{listen_port}"
+        for name in ("127.0.0.1", "localhost")
+        for listen_port in (port, legacy_port)
+        if listen_port
+    }
     native_server = str(socket_path)
     pending_login = {}
     sessions = {}
@@ -88,7 +100,8 @@ def application(
         if not is_native:
             if request.url.path.startswith("/native/"):
                 return JSONResponse({"message": "This API requires the local socket."}, 403)
-            if request.headers.get("host") != f"127.0.0.1:{port}":
+            host = request.headers.get("host")
+            if host not in hosts:
                 return JSONResponse({"message": "Use the local Air Command address."}, 403)
             if request.url.path.startswith("/api/"):
                 deadline = sessions.get(request.cookies.get("air_command_session"), 0)
@@ -96,7 +109,7 @@ def application(
                     return JSONResponse({"message": "Sign in to Air Command first."}, 401)
                 if (
                     request.method not in ("GET", "HEAD")
-                    and request.headers.get("origin") != origin
+                    and request.headers.get("origin") != f"http://{host}"
                 ):
                     return JSONResponse({"message": "The command origin was rejected."}, 403)
         response = await call_next(request)
@@ -292,6 +305,7 @@ def main():
     parser.add_argument("--preview", action="store_true")
     parser.add_argument("--web", type=Path, help="Directory containing the Air Command web build.")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--legacy-port", type=int, help="Also serve the previous Coding origin.")
     parser.add_argument("--socket", type=Path)
     parser.add_argument("--without-wingman", action="store_true")
     args = parser.parse_args()

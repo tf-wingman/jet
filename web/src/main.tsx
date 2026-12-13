@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 import {
   Link,
+  Navigate,
   createBrowserRouter,
   RouterProvider,
   useNavigate,
@@ -39,6 +40,9 @@ import { type Instance, provider, words } from "./models";
 import { NewThread } from "./new-thread";
 import { Thread } from "./thread";
 import { SshWorkspace } from "./ssh-workspace";
+import { matchingCluster } from "./legacy-import";
+import { clusterKey, clusterUrl, type Cluster } from "./wingman-integration";
+import { sshApi } from "./ssh-api";
 import "./coding.css";
 
 function CodingApp() {
@@ -624,6 +628,23 @@ function Entry() {
   return endpoint ? <CodingApp /> : <SshWorkspace />;
 }
 
+function LegacyThread() {
+  const { endpoint } = useConnection();
+  const { instanceId } = useParams();
+  const clusters = useQuery({
+    queryKey: clusterKey,
+    enabled: !endpoint,
+    queryFn: ({ signal }) =>
+      sshApi.get<{ items: Cluster[] }>("clusters", signal),
+  });
+  if (endpoint) return <CodingApp />;
+  const cluster = matchingCluster(clusters.data?.items ?? []);
+  if (cluster && instanceId && /^[0-9a-f-]{36}$/i.test(instanceId)) {
+    return <Navigate to={clusterUrl(cluster.id, instanceId)} replace />;
+  }
+  return <SshWorkspace />;
+}
+
 const router = createBrowserRouter(
   [
     { path: "/", element: <Entry /> },
@@ -634,7 +655,7 @@ const router = createBrowserRouter(
       path: "/clusters/:clusterId/threads/:clusterThread",
       element: <SshWorkspace />,
     },
-    { path: "/:instanceId", element: <CodingApp /> },
+    { path: "/:instanceId", element: <LegacyThread /> },
     { path: "*", element: <Link to="/">Open Coding workspace</Link> },
   ],
   { basename: import.meta.env.BASE_URL },
