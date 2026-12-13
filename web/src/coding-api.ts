@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { Api, ApiError, type Meta } from "@air-command/ui";
+import { Api, ApiError, type Meta, useConnection } from "@air-command/ui";
 import { draftChange } from "./draft-ids";
 import type { Attachment } from "./models";
 
@@ -74,6 +74,7 @@ export function useConfiguredService(
   serviceName: "file_store" | "formation",
   enabled = true,
 ) {
+  const { secondary } = useConnection();
   const config = window.AIR_COMMAND_CONFIG as
     | (NonNullable<typeof window.AIR_COMMAND_CONFIG> & {
         fileStoreApiBase?: string;
@@ -81,7 +82,11 @@ export function useConfiguredService(
       })
     | undefined;
   const fileStore = serviceName === "file_store";
-  const base = fileStore ? config?.fileStoreApiBase : config?.formationApiBase;
+  const base = secondary
+    ? secondary[serviceName]
+    : fileStore
+      ? config?.fileStoreApiBase
+      : config?.formationApiBase;
   const label = fileStore ? "File Store" : "Formation";
   const service = useQuery({
     queryKey: ["coding-service", serviceName, base],
@@ -90,7 +95,10 @@ export function useConfiguredService(
       const url = new URL(base!);
       if (
         (url.protocol !== "https:" &&
-          !(config?.allowInsecureHttp && url.protocol === "http:")) ||
+          !(
+            (secondary || config?.allowInsecureHttp) &&
+            url.protocol === "http:"
+          )) ||
         url.username ||
         url.password ||
         url.search ||

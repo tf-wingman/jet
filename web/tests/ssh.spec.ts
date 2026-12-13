@@ -40,6 +40,25 @@ test("isolates identical native IDs, drafts, and writes between SSH sources", as
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     const [, , , resource, target, threads, id, action] = path.split("/");
+    if (resource === "clusters" && !target)
+      return route.fulfill({
+        json: {
+          items: [{ id: "cluster", label: "Fleet", provider: "wingman" }],
+        },
+      });
+    if (resource === "clusters" && path.endsWith("/instances"))
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: "managed-id",
+              label: "Managed thread",
+              workspace: "/cluster",
+              node: { id: "cluster-node", label: "Cluster node" },
+            },
+          ],
+        },
+      });
     if (resource === "targets" && !target)
       return route.fulfill({ json: { items: targets } });
     if (threads === "threads" && !id)
@@ -67,6 +86,17 @@ test("isolates identical native IDs, drafts, and writes between SSH sources", as
     });
   });
   await page.goto("./");
+  await expect(
+    page.getByRole("link", { name: /Managed thread/ }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "New thread", exact: true }).click();
+  await expect(
+    page.getByRole("option", { name: "Fleet · Wingman" }).last(),
+  ).toBeAttached();
+  await expect(
+    page.getByRole("option", { name: "Alpha · Codex" }).last(),
+  ).toBeAttached();
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
   const row = (name: string) =>
     page
       .getByRole("region", { name, exact: true })

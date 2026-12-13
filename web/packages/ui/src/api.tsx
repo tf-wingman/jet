@@ -92,6 +92,7 @@ type Connection = {
   error: Error | null;
   connecting: boolean;
   connect: (endpoint: string) => void;
+  secondary?: { formation?: string; file_store?: string };
 };
 const ConnectionContext = createContext<Connection | null>(null);
 
@@ -99,6 +100,38 @@ export function useConnection(): Connection {
   const connection = useContext(ConnectionContext);
   if (!connection) throw new Error("Missing service connection provider");
   return connection;
+}
+
+export function ConnectionScope({
+  endpoint,
+  secondary,
+  children,
+}: {
+  endpoint: string;
+  secondary: NonNullable<Connection["secondary"]>;
+  children: ReactNode;
+}) {
+  const parent = useConnection();
+  const api = useMemo(() => new Api(endpoint), [endpoint]);
+  const meta = useQuery({
+    queryKey: ["scoped-meta", endpoint],
+    queryFn: ({ signal }) => api.get<Meta>("meta", signal),
+  });
+  return (
+    <ConnectionContext.Provider
+      value={{
+        ...parent,
+        endpoint,
+        api,
+        meta: meta.data,
+        error: meta.error,
+        connecting: meta.isFetching,
+        secondary,
+      }}
+    >
+      {children}
+    </ConnectionContext.Provider>
+  );
 }
 
 export function useServiceQuery<T>(path: string, enabled = true) {

@@ -630,6 +630,10 @@ const router = createBrowserRouter(
     { path: "/cluster", element: <CodingApp /> },
     { path: "/threads/:targetId/:nativeId", element: <SshWorkspace /> },
     { path: "/connections", element: <SshWorkspace /> },
+    {
+      path: "/clusters/:clusterId/threads/:clusterThread",
+      element: <SshWorkspace />,
+    },
     { path: "/:instanceId", element: <CodingApp /> },
     { path: "*", element: <Link to="/">Open Coding workspace</Link> },
   ],

@@ -25,16 +25,33 @@ import {
   write,
 } from "./ssh-api";
 import { AddHost, CreateRemoteThread } from "./ssh-connections";
+import {
+  AddCluster,
+  ClusterConversation,
+  ClusterThreads,
+  NewClusterThread,
+  clusterKey,
+  clusterUrl,
+  type Cluster,
+} from "./wingman-integration";
 import "./transcript.css";
 import "./ssh-workspace.css";
 
 const targetsKey = ["ssh", "targets"];
 
 export function SshWorkspace() {
-  const { targetId, nativeId } = useParams();
+  const { targetId, nativeId, clusterId, clusterThread } = useParams();
   const navigate = useNavigate();
   const cache = useQueryClient();
-  const [dialog, showDialog] = useState<"connection" | "new" | "preferences">();
+  const [dialog, showDialog] = useState<
+    | "connection"
+    | "add-cluster"
+    | "new"
+    | "create-ssh"
+    | "create-cluster"
+    | "preferences"
+  >();
+  const [destination, setDestination] = useState("");
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState("");
   const [archived, setArchived] = useState(false);
@@ -44,6 +61,22 @@ export function SshWorkspace() {
   });
   const items = targets.data?.items ?? [];
   const current = items.find((item) => item.id === targetId);
+  const clusters = useQuery({
+    queryKey: clusterKey,
+    queryFn: ({ signal }) =>
+      sshApi.get<{ items: Cluster[] }>("clusters", signal),
+  });
+  const clusterItems = clusters.data?.items ?? [];
+  const currentCluster = clusterItems.find(
+    (cluster) => cluster.id === clusterId,
+  );
+  const destinationCluster = clusterItems.find(
+    (cluster) => cluster.id === destination,
+  );
+  function newThread() {
+    setDestination(currentCluster?.id ?? current?.id ?? selected);
+    showDialog(clusterItems.length ? "new" : "create-ssh");
+  }
   return (
     <div className="coding-app">
       <main className="coding-workspace ssh-workspace">
@@ -53,13 +86,17 @@ export function SshWorkspace() {
           </header>
           <div className="coding-inbox-content">
             <nav className="coding-inbox-actions" aria-label="Connections">
-              <button type="button" onClick={() => showDialog("new")}>
+              <button type="button" onClick={newThread}>
                 New thread
               </button>
               <button type="button" onClick={() => showDialog("connection")}>
                 Add SSH connection
               </button>
-              <Link to="/cluster">Wingman cluster</Link>
+              {clusters.data && (
+                <button type="button" onClick={() => showDialog("add-cluster")}>
+                  Add Wingman cluster
+                </button>
+              )}
               <button type="button" onClick={() => showDialog("preferences")}>
                 Preferences
               </button>
@@ -74,6 +111,11 @@ export function SshWorkspace() {
                 {items.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.label} · {tool(item)}
+                  </option>
+                ))}
+                {clusterItems.map((cluster) => (
+                  <option key={cluster.id} value={cluster.id}>
+                    {cluster.label} · Wingman
                   </option>
                 ))}
               </select>
@@ -104,6 +146,16 @@ export function SshWorkspace() {
                   archived={archived}
                 />
               ))}
+            {clusterItems
+              .filter((cluster) => !selected || selected === cluster.id)
+              .map((cluster) => (
+                <ClusterThreads
+                  key={cluster.id}
+                  cluster={cluster}
+                  filter={filter}
+                  archived={archived}
+                />
+              ))}
             <ErrorNotice
               error={targets.error}
               retry={() => targets.refetch()}
@@ -111,7 +163,13 @@ export function SshWorkspace() {
           </div>
         </aside>
         <section className="coding-detail" aria-label="Conversation">
-          {current && nativeId ? (
+          {currentCluster && clusterThread ? (
+            <ClusterConversation
+              key={clusterUrl(currentCluster.id, clusterThread)}
+              cluster={currentCluster}
+              id={clusterThread}
+            />
+          ) : current && nativeId ? (
             <Conversation
               key={threadPath(current.id, nativeId)}
               target={current}
@@ -121,9 +179,9 @@ export function SshWorkspace() {
             <p className="coding-note">
               {targets.error instanceof ApiError && targets.error.status === 401
                 ? "Open the sign-in link from air-command-service login-url."
-                : targetId && targets.data
+                : (targetId && targets.data) || (clusterId && clusters.data)
                   ? "The selected connection is unavailable."
-                  : items.length
+                  : items.length || clusterItems.length
                     ? "Select a thread"
                     : "Add a connection to get started."}
             </p>
@@ -139,9 +197,81 @@ export function SshWorkspace() {
           />
         )}
         {dialog === "new" && (
+          <Dialog title="New thread" close={() => showDialog(undefined)}>
+            <label>
+              Destination
+              <select
+                value={destination}
+                onChange={(event) => setDestination(event.target.value)}
+              >
+                <option value="">Select a connection</option>
+                {items.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label} · {tool(item)}
+                  </option>
+                ))}
+                {clusterItems.map((cluster) => (
+                  <option key={cluster.id} value={cluster.id}>
+                    {cluster.label} · Wingman
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="dialog-actions">
+              <button type="button" onClick={() => showDialog(undefined)}>
+                Close
+              </button>
+              <button type="button" onClick={() => showDialog("connection")}>
+                Add SSH connection
+              </button>
+              <button type="button" onClick={() => showDialog("add-cluster")}>
+                Add Wingman cluster
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={!destination}
+                onClick={() =>
+                  showDialog(
+                    destinationCluster ? "create-cluster" : "create-ssh",
+                  )
+                }
+              >
+                Continue
+              </button>
+            </div>
+          </Dialog>
+        )}
+        {dialog === "add-cluster" && (
+          <AddCluster
+            close={() => showDialog(undefined)}
+            saved={() => {
+              void cache.invalidateQueries({ queryKey: clusterKey });
+              showDialog(undefined);
+            }}
+          />
+        )}
+        {dialog === "create-cluster" && destinationCluster && (
+          <NewClusterThread
+            cluster={destinationCluster}
+            close={() => showDialog(undefined)}
+            opened={(id) => {
+              void cache.invalidateQueries({
+                queryKey: ["cluster-inbox", destinationCluster.id],
+              });
+              showDialog(undefined);
+              void navigate(clusterUrl(destinationCluster.id, id));
+            }}
+          />
+        )}
+        {dialog === "create-ssh" && (
           <CreateRemoteThread
             targets={items}
-            selected={current?.id || selected || undefined}
+            selected={
+              items.some((item) => item.id === destination)
+                ? destination
+                : undefined
+            }
             add={() => showDialog("connection")}
             close={() => showDialog(undefined)}
             opened={(thread) => {
@@ -156,6 +286,7 @@ export function SshWorkspace() {
         {dialog === "preferences" && (
           <Dialog title="Preferences" close={() => showDialog(undefined)}>
             <ThemePicker />
+            <Link to="/cluster">Connect directly to an existing cluster</Link>
           </Dialog>
         )}
       </main>
