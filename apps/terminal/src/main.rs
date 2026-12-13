@@ -8,7 +8,7 @@ mod timeline;
 mod view;
 
 use air_command_client::{
-    api::{ApiFailure, Meta, Page, ServiceClient},
+    api::{ApiFailure, Meta, Page, ServiceClient, ThreadSelection},
     coding::{Attachment, CodingState, TurnReceipt, upload},
     profile::{self, ConnectionSettings, Service},
 };
@@ -152,7 +152,7 @@ struct App {
     form: Option<Form>,
     menu: Option<usize>,
     theme_picker: Option<ThemePicker>,
-    explicit_thread: Option<Uuid>,
+    explicit_thread: Option<ThreadSelection>,
     starting: bool,
     help: bool,
     history: bool,
@@ -179,8 +179,10 @@ impl App {
     fn new(options: Options) -> Result<Self> {
         let Options {
             connection: args,
+            target,
             thread,
         } = options;
+        let thread = ThreadSelection::from_arguments(target, thread)?;
         let path = args.config.map_or_else(profile::default_path, Ok)?;
         let baseline = profile::load(&path, &args.profile, Service::Hangar)?;
         let mut file_store = profile::load(&path, &args.profile, Service::FileStore)?;
@@ -209,6 +211,9 @@ impl App {
                 .as_deref(),
             saved.url.as_deref().or(baseline.url.as_deref()),
         );
+        if matches!(thread, Some(ThreadSelection::Source { .. })) {
+            settings.url = None;
+        }
         settings.ca_file = args.ca_file.or(settings.ca_file).or(baseline.ca_file);
         settings.mouse &= !args.no_mouse;
         if !THEMES.contains(&settings.theme.as_str()) {
@@ -446,7 +451,7 @@ impl App {
                         self.open_thread(instance)
                     }
                     other => {
-                        if let Some(instance) = fallback {
+                        if !explicit && let Some(instance) = fallback {
                             self.open_thread(instance);
                         }
                         if explicit && let Err(error) = other {
@@ -530,28 +535,39 @@ impl App {
             .as_ref()
             .and_then(|page| page.items.first())
             .cloned();
-        if let Some(id) = explicit.or(saved) {
-            let id = id.to_string();
-            if let Some(instance) = self
-                .fleet
-                .as_ref()
-                .and_then(|page| page.items.iter().find(|instance| instance.id == id))
-                .cloned()
+        let was_explicit = explicit.is_some();
+        if let Some(selection) = explicit.or(saved.map(ThreadSelection::Saved)) {
+            if let ThreadSelection::Saved(id) = &selection
+                && let Some(instance) = self
+                    .fleet
+                    .as_ref()
+                    .and_then(|page| {
+                        page.items
+                            .iter()
+                            .find(|instance| instance.id == id.to_string())
+                    })
+                    .cloned()
             {
                 self.open_thread(instance);
             } else if let Some(client) = self.client.clone() {
                 self.job = Some(tokio::spawn(async move {
-                    let result = client
-                        .get::<Instance>(&format!("instances/{id}"))
-                        .await
-                        .and_then(|instance| {
-                            anyhow::ensure!(instance.id == id, "Hangar returned another thread");
-                            Ok(instance)
-                        });
+                    let result =
+                        client
+                            .get::<Instance>(&selection.path())
+                            .await
+                            .and_then(|instance| {
+                                if let ThreadSelection::Saved(id) = selection {
+                                    anyhow::ensure!(
+                                        instance.id == id.to_string(),
+                                        "The source returned another thread"
+                                    );
+                                }
+                                Ok(instance)
+                            });
                     Ok(Reply::Initial(Box::new(InitialThread {
                         result,
                         fallback,
-                        explicit: explicit.is_some(),
+                        explicit: was_explicit,
                     })))
                 }));
             }

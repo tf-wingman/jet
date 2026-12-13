@@ -405,7 +405,7 @@ impl Desktop {
         {
             return;
         }
-        let explicit = self.connection.thread;
+        let explicit = self.connection.thread.clone();
         let saved = self
             .thread_path()
             .and_then(|path| std::fs::read_to_string(path).ok())
@@ -414,7 +414,7 @@ impl Desktop {
         let Some(client) = self.client.borrow().clone() else {
             return;
         };
-        if explicit.or(saved).is_none() {
+        if explicit.is_none() && saved.is_none() {
             if let Some(instance) = fallback {
                 self.open_instance(instance);
             }
@@ -423,21 +423,36 @@ impl Desktop {
         self.start(
             |app| &app.restore_request,
             async move {
-                for id in [explicit, saved].into_iter().flatten() {
-                    if let Ok(instance) = client.get::<Instance>(&format!("instances/{id}")).await
-                        && (Some(id) == explicit || instance.status != "ended")
-                        && instance.id == id.to_string()
-                    {
-                        return Ok(Some(instance));
+                if let Some(selection) = explicit {
+                    let selected = client.get::<Instance>(&selection.path()).await?;
+                    if let ThreadSelection::Saved(id) = selection {
+                        anyhow::ensure!(
+                            selected.id == id.to_string(),
+                            "The source returned another thread"
+                        );
                     }
+                    return Ok(Some(selected));
+                }
+                if let Some(id) = saved
+                    && let Ok(instance) = client.get::<Instance>(&format!("instances/{id}")).await
+                    && instance.status != "ended"
+                    && instance.id == id.to_string()
+                {
+                    return Ok(Some(instance));
                 }
                 Ok(fallback)
             },
             |app, result| {
-                if app.selected.borrow().is_none()
-                    && let Ok(Some(instance)) = result
-                {
-                    app.open_instance(instance);
+                if app.selected.borrow().is_none() {
+                    match result {
+                        Ok(Some(instance)) => app.open_instance(instance),
+                        Ok(None) => {}
+                        Err(error) => set_status(
+                            &app.fleet_status,
+                            &format!("Open requested thread · {error}"),
+                            true,
+                        ),
+                    }
                 }
             },
         );

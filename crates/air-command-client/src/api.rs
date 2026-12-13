@@ -10,6 +10,43 @@ use std::fmt;
 use std::path::Path;
 use std::time::Duration;
 use url::Url;
+use uuid::Uuid;
+
+#[derive(Clone)]
+pub enum ThreadSelection {
+    Saved(Uuid),
+    Source { target: Uuid, thread: String },
+}
+
+impl ThreadSelection {
+    pub fn from_arguments(target: Option<Uuid>, thread: Option<String>) -> Result<Option<Self>> {
+        match (target, thread) {
+            (Some(target), Some(thread)) if !thread.is_empty() => {
+                Ok(Some(Self::Source { target, thread }))
+            }
+            (Some(_), _) => bail!("Specify the provider thread ID with --thread"),
+            (None, Some(thread)) => Ok(Some(Self::Saved(
+                thread
+                    .parse()
+                    .context("A native thread ID requires --target")?,
+            ))),
+            (None, None) => Ok(None),
+        }
+    }
+
+    pub fn path(&self) -> String {
+        match self {
+            Self::Saved(id) => format!("instances/{id}"),
+            Self::Source { target, thread } => {
+                let query = url::form_urlencoded::Serializer::new(String::new())
+                    .append_pair("target_id", &target.to_string())
+                    .append_pair("thread_id", thread)
+                    .finish();
+                format!("thread-reference?{query}")
+            }
+        }
+    }
+}
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Reference {

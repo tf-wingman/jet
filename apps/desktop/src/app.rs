@@ -7,7 +7,7 @@ mod work;
 
 use crate::theme;
 use air_command_client::{
-    api::{Meta, Page, Reference, ServiceClient, web_link},
+    api::{Meta, Page, Reference, ServiceClient, ThreadSelection, web_link},
     coding::{
         tool_name,
         transcript::{Entry, Transcript},
@@ -43,9 +43,12 @@ pub struct Arguments {
     config: Option<PathBuf>,
     #[arg(long)]
     ca_file: Option<PathBuf>,
-    /// Open a specific Air Command thread.
+    /// Choose a saved source for a provider-native thread ID.
+    #[arg(long, requires = "thread", conflicts_with = "url")]
+    target: Option<uuid::Uuid>,
+    /// Open a saved reference or, with --target, the provider's thread ID.
     #[arg(long)]
-    thread: Option<uuid::Uuid>,
+    thread: Option<String>,
 }
 
 struct Connection {
@@ -54,7 +57,7 @@ struct Connection {
     saved: ConnectionSettings,
     endpoint: String,
     ca_file: Option<PathBuf>,
-    thread: Option<uuid::Uuid>,
+    thread: Option<ThreadSelection>,
 }
 
 impl Connection {
@@ -64,7 +67,8 @@ impl Connection {
             None => profile::default_path()?,
         };
         let saved = profile::load(&path, &args.profile, Service::Hangar)?;
-        let endpoint = profile::resolve_endpoint(
+        let thread = ThreadSelection::from_arguments(args.target, args.thread)?;
+        let mut endpoint = profile::resolve_endpoint(
             args.url.as_deref(),
             std::env::var(Service::Hangar.environment_key())
                 .ok()
@@ -72,6 +76,9 @@ impl Connection {
             saved.url.as_deref(),
         )
         .unwrap_or_default();
+        if matches!(thread, Some(ThreadSelection::Source { .. })) {
+            endpoint.clear();
+        }
         let ca_file = args.ca_file.or_else(|| saved.ca_file.clone());
         Ok(Self {
             path,
@@ -79,7 +86,7 @@ impl Connection {
             saved,
             endpoint,
             ca_file,
-            thread: args.thread,
+            thread,
         })
     }
 }

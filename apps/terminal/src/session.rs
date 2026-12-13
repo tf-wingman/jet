@@ -22,9 +22,12 @@ use uuid::Uuid;
 pub struct Options {
     #[command(flatten)]
     pub connection: Arguments,
-    /// Open this thread by its saved reference.
+    /// Choose a saved source for a provider-native thread ID.
+    #[arg(long, requires = "thread", conflicts_with = "url")]
+    pub target: Option<Uuid>,
+    /// Open a saved reference or, with --target, the provider's thread ID.
     #[arg(long)]
-    pub thread: Option<Uuid>,
+    pub thread: Option<String>,
 }
 
 pub struct LastThread(PathBuf);

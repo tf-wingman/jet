@@ -65,6 +65,8 @@ same cluster identity. It writes an independent native profile and preserves any
 existing edits. The command prints the path for use with `--config`.
 Use `~/.local/bin/air-command-service connections` to look up a saved ID.
 Both native clients accept `--url cluster:ID` for a saved cluster.
+To open a particular native session from a saved connection, use
+`--target ID --thread NATIVE_ID` with either native client.
 
 Use **Preferences** in the browser to rename, reconnect, disable, or detach a
 saved connection. Native clients also share changes made with

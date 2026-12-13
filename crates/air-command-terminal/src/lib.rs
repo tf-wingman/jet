@@ -15,7 +15,7 @@ pub mod theme;
 pub use air_command_client::{api, profile};
 
 #[derive(Debug, Parser)]
-#[command(version, about = "Inspect a Wingman service from the terminal")]
+#[command(version, about = "Open Air Command from the terminal")]
 pub struct Arguments {
     /// HTTPS API base, including any path prefix.
     #[arg(long)]

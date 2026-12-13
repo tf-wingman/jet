@@ -433,6 +433,20 @@ def router(runtime):
             headers={"ETag": f'"{settings.get("revision", 0)}"'},
         )
 
+    @api.get("/thread-reference")
+    async def source_thread(target_id: UUID, thread_id: str):
+        target = state.active_targets.get(target_id)
+        if target is not None:
+            history = await runtime.history(target, thread_id)
+            thread = history["thread"]
+        elif runtime.clusters and (profile := runtime.clusters.active.get(target_id)):
+            target = NativeCluster(profile)
+            thread, _ = await target.instance(str(UUID(thread_id)))
+        else:
+            raise HTTPException(404, "The requested thread connection is unavailable.")
+        key = next(iter(state.remember_threads([thread])))
+        return native_instance(key, target, thread)
+
     @api.patch("/instances/{instance_id}/settings")
     async def settings(
         instance_id: str,
