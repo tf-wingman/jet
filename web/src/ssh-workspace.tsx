@@ -1,0 +1,377 @@
+import { ApiError, Dialog, ErrorNotice, ThemePicker } from "@air-command/ui";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import Markdown from "react-markdown";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import remarkGfm from "remark-gfm";
+import { commandKey, useStoredSubmission } from "./coding-api";
+import {
+  type Activity,
+  type History,
+  type Operation,
+  type Target,
+  type ThreadPage,
+  pageQuery,
+  sshApi,
+  targetPath,
+  threadPath,
+  threadUrl,
+  tool,
+  write,
+} from "./ssh-api";
+import { AddHost, CreateRemoteThread } from "./ssh-connections";
+import "./transcript.css";
+import "./ssh-workspace.css";
+
+const targetsKey = ["ssh", "targets"];
+
+export function SshWorkspace() {
+  const { targetId, nativeId } = useParams();
+  const navigate = useNavigate();
+  const cache = useQueryClient();
+  const [dialog, showDialog] = useState<"connection" | "new" | "preferences">();
+  const [filter, setFilter] = useState("");
+  const [selected, setSelected] = useState("");
+  const [archived, setArchived] = useState(false);
+  const targets = useQuery({
+    queryKey: targetsKey,
+    queryFn: ({ signal }) => sshApi.get<{ items: Target[] }>("targets", signal),
+  });
+  const items = targets.data?.items ?? [];
+  const current = items.find((item) => item.id === targetId);
+  return (
+    <div className="coding-app">
+      <main className="coding-workspace ssh-workspace">
+        <aside className="coding-fleet" aria-label="Threads">
+          <header className="coding-fleet-heading">
+            <strong>Air Command</strong>
+          </header>
+          <div className="coding-inbox-content">
+            <nav className="coding-inbox-actions" aria-label="Connections">
+              <button type="button" onClick={() => showDialog("new")}>
+                New thread
+              </button>
+              <button type="button" onClick={() => showDialog("connection")}>
+                Add SSH connection
+              </button>
+              <Link to="/cluster">Wingman cluster</Link>
+              <button type="button" onClick={() => showDialog("preferences")}>
+                Preferences
+              </button>
+            </nav>
+            <label>
+              Connection
+              <select
+                value={selected}
+                onChange={(event) => setSelected(event.target.value)}
+              >
+                <option value="">All connections</option>
+                {items.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label} · {tool(item)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Find thread
+              <input
+                type="search"
+                value={filter}
+                onChange={(event) => setFilter(event.target.value)}
+              />
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={archived}
+                onChange={(event) => setArchived(event.target.checked)}
+              />{" "}
+              Archived threads
+            </label>
+            {items
+              .filter((item) => !selected || selected === item.id)
+              .map((item) => (
+                <RemoteDirectory
+                  key={item.id}
+                  target={item}
+                  filter={filter}
+                  archived={archived}
+                />
+              ))}
+            <ErrorNotice
+              error={targets.error}
+              retry={() => targets.refetch()}
+            />
+          </div>
+        </aside>
+        <section className="coding-detail" aria-label="Conversation">
+          {current && nativeId ? (
+            <Conversation
+              key={threadPath(current.id, nativeId)}
+              target={current}
+              id={nativeId}
+            />
+          ) : (
+            <p className="coding-note">
+              {targets.error instanceof ApiError && targets.error.status === 401
+                ? "Open the sign-in link from air-command-service login-url."
+                : targetId && targets.data
+                  ? "The selected connection is unavailable."
+                  : items.length
+                    ? "Select a thread"
+                    : "Add a connection to get started."}
+            </p>
+          )}
+        </section>
+        {dialog === "connection" && (
+          <AddHost
+            close={() => showDialog(undefined)}
+            saved={() => {
+              void cache.invalidateQueries({ queryKey: targetsKey });
+              showDialog(undefined);
+            }}
+          />
+        )}
+        {dialog === "new" && (
+          <CreateRemoteThread
+            targets={items}
+            selected={current?.id || selected || undefined}
+            add={() => showDialog("connection")}
+            close={() => showDialog(undefined)}
+            opened={(thread) => {
+              void cache.invalidateQueries({
+                queryKey: ["ssh", "directory", thread.target],
+              });
+              showDialog(undefined);
+              void navigate(threadUrl(thread.target, thread.id));
+            }}
+          />
+        )}
+        {dialog === "preferences" && (
+          <Dialog title="Preferences" close={() => showDialog(undefined)}>
+            <ThemePicker />
+          </Dialog>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function RemoteDirectory({
+  target,
+  filter,
+  archived,
+}: {
+  target: Target;
+  filter: string;
+  archived: boolean;
+}) {
+  const query = useInfiniteQuery({
+    queryKey: ["ssh", "directory", target.id, archived],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) =>
+      sshApi.get<ThreadPage>(
+        targetPath(target.id) + pageQuery(pageParam, archived),
+        signal,
+      ),
+    getNextPageParam: (page) => page.next_cursor,
+  });
+  const threads = query.data?.pages.flatMap((page) => page.items) ?? [];
+  const matches = threads.filter((thread) =>
+    `${target.label} ${tool(target)} ${thread.title} ${thread.workspace}`
+      .toLowerCase()
+      .includes(filter.toLowerCase().trim()),
+  );
+  return (
+    <section className="coding-inbox-group" aria-label={target.label}>
+      <h2>
+        {target.label} · {tool(target)}
+      </h2>
+      <ul className="coding-inbox-threads">
+        {matches.map((thread) => (
+          <li key={thread.id}>
+            <Link to={threadUrl(target.id, thread.id)}>
+              <strong>{thread.title}</strong>
+              <span>{thread.workspace}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {query.isPending && <p className="coding-note">Loading threads…</p>}
+      {query.data && !matches.length && !query.hasNextPage && (
+        <p className="coding-note">No matching threads</p>
+      )}
+      <ErrorNotice error={query.error} retry={() => query.refetch()} />
+      {query.hasNextPage && (
+        <button
+          type="button"
+          disabled={query.isFetchingNextPage}
+          onClick={() => void query.fetchNextPage()}
+        >
+          {filter ? "Search next page" : "More threads"}
+        </button>
+      )}
+    </section>
+  );
+}
+
+type Draft = { text: string };
+type Submission = Draft & { key: string };
+
+function Conversation({ target, id }: { target: Target; id: string }) {
+  const path = threadPath(target.id, id);
+  const cache = useQueryClient();
+  const [draft, saveDraft] = useStoredSubmission<Draft>(
+    `air-command-ssh-draft:${path}`,
+  );
+  const [pending, savePending] = useStoredSubmission<Submission>(
+    `air-command-ssh-send:${path}`,
+  );
+  const [latest, setLatest] = useState<string>();
+  const [queued, setQueued] = useState(false);
+  const queryKey = ["ssh", "history", target.id, id];
+  const history = useInfiniteQuery({
+    queryKey,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) =>
+      sshApi.get<History>(path + pageQuery(pageParam), signal),
+    getNextPageParam: (page) => page.next_cursor,
+    refetchInterval: queued ? 2000 : false,
+  });
+  const status = useQuery({
+    queryKey: ["ssh", "activity", target.id, id],
+    queryFn: ({ signal }) => sshApi.get<Activity>(`${path}/activity`, signal),
+    refetchInterval: 1500,
+  });
+  const operation = useQuery({
+    queryKey: ["ssh", "operation", latest],
+    enabled: !!latest,
+    queryFn: ({ signal }) =>
+      sshApi.get<Operation>(`operations/${latest}`, signal),
+    refetchInterval: (query) => {
+      const state = query.state.data?.state;
+      return !state || state === "pending" || state === "running"
+        ? 1000
+        : false;
+    },
+  });
+  const complete = operation.data?.state;
+  useEffect(() => {
+    if (complete && ["completed", "interrupted", "failed"].includes(complete))
+      void cache.invalidateQueries({
+        queryKey: ["ssh", "history", target.id, id],
+      });
+  }, [cache, target.id, id, complete]);
+  const send = useMutation({
+    mutationFn: (input: Submission) => write<Operation>(`${path}/turns`, input),
+    onSuccess: (result, input) => {
+      if (result.state === "uncertain") return;
+      savePending(null);
+      if (result.state === "rejected") return;
+      saveDraft(null);
+      setLatest(input.key);
+      if (result.state === "queued") setQueued(true);
+    },
+  });
+  const thread = history.data?.pages[0]?.thread;
+  const text = pending?.text ?? draft?.text ?? "";
+  const running = ["running", "active", "pending"].includes(
+    status.data?.state ?? "",
+  );
+  const messages = (history.data?.pages ?? [])
+    .slice()
+    .reverse()
+    .flatMap((page) => page.items);
+  return (
+    <>
+      <header className="coding-thread-heading">
+        <div className="coding-thread-title">
+          <span className="coding-location">
+            {target.label} · {tool(target)}
+          </span>
+          <h2>{thread?.title ?? "Conversation"}</h2>
+        </div>
+      </header>
+      <div className="coding-transcript">
+        <div className="coding-history" tabIndex={0}>
+          <ErrorNotice error={history.error} retry={() => history.refetch()} />
+          {history.hasNextPage && (
+            <button
+              type="button"
+              disabled={history.isFetchingNextPage}
+              onClick={() => void history.fetchNextPage()}
+            >
+              Earlier messages
+            </button>
+          )}
+          <div className="coding-messages">
+            {messages.map((message) => (
+              <article
+                key={message.id}
+                className="coding-message"
+                data-role={message.role === "user" ? "prompt" : "reply"}
+              >
+                {message.role === "user" ? (
+                  <div className="coding-message-text">{message.text}</div>
+                ) : (
+                  <div className="coding-markdown">
+                    <Markdown remarkPlugins={[remarkGfm]}>
+                      {message.text}
+                    </Markdown>
+                  </div>
+                )}
+              </article>
+            ))}
+            {running && (
+              <article className="coding-message" aria-label="Live reply">
+                <Markdown remarkPlugins={[remarkGfm]}>
+                  {status.data?.reply || "Working…"}
+                </Markdown>
+              </article>
+            )}
+          </div>
+        </div>
+      </div>
+      {thread && (
+        <form
+          className="coding-composer coding-session-composer"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!text.trim() || send.isPending || (running && !pending)) return;
+            const submission = pending ?? { text, key: commandKey() };
+            savePending(submission);
+            send.mutate(submission);
+          }}
+        >
+          <textarea
+            aria-label="Message"
+            placeholder="Send a message…"
+            value={text}
+            readOnly={!!pending}
+            onChange={(event) => saveDraft({ text: event.target.value })}
+          />
+          <div className="coding-composer-actions">
+            <span className="coding-role">{thread.workspace}</span>
+            <button
+              className="primary"
+              type="submit"
+              disabled={!text.trim() || send.isPending || (running && !pending)}
+            >
+              {pending && !send.isPending ? "Check send" : "Send"}
+            </button>
+          </div>
+          {send.error && <p role="alert">{send.error.message}</p>}
+          {(operation.data?.message ?? send.data?.message) && (
+            <p role="status">{operation.data?.message ?? send.data?.message}</p>
+          )}
+        </form>
+      )}
+    </>
+  );
+}

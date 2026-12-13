@@ -38,6 +38,7 @@ import { Menu } from "./menu";
 import { type Instance, provider, words } from "./models";
 import { NewThread } from "./new-thread";
 import { Thread } from "./thread";
+import { SshWorkspace } from "./ssh-workspace";
 import "./coding.css";
 
 function CodingApp() {
@@ -194,10 +195,7 @@ function Fleet({ deployment }: { deployment: string }) {
 
   function toggleInbox() {
     if (desktop) {
-      sessionStorage.setItem(
-        "air-command-rail",
-        railOpen ? "closed" : "open",
-      );
+      sessionStorage.setItem("air-command-rail", railOpen ? "closed" : "open");
       setRailOpen(!railOpen);
       requestAnimationFrame(() => {
         if (railOpen) drawerTrigger.current?.focus();
@@ -353,6 +351,10 @@ function Fleet({ deployment }: { deployment: string }) {
             icon={<MenuIcon size={16} aria-hidden="true" />}
             items={[
               { label: "Preferences", run: () => showDialog("preferences") },
+              {
+                label: "SSH connections",
+                run: () => void navigate("/connections"),
+              },
               {
                 label: lifecycle === "ended" ? "Open threads" : "Ended threads",
                 run: () => changeView(lifecycle === "ended" ? "open" : "ended"),
@@ -617,9 +619,18 @@ function InstanceDetail({
   );
 }
 
+function Entry() {
+  const { endpoint } = useConnection();
+  return endpoint ? <CodingApp /> : <SshWorkspace />;
+}
+
 const router = createBrowserRouter(
   [
-    { path: "/:instanceId?", element: <CodingApp /> },
+    { path: "/", element: <Entry /> },
+    { path: "/cluster", element: <CodingApp /> },
+    { path: "/threads/:targetId/:nativeId", element: <SshWorkspace /> },
+    { path: "/connections", element: <SshWorkspace /> },
+    { path: "/:instanceId", element: <CodingApp /> },
     { path: "*", element: <Link to="/">Open Coding workspace</Link> },
   ],
   { basename: import.meta.env.BASE_URL },

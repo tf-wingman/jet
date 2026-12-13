@@ -1,0 +1,86 @@
+import { Api } from "@air-command/ui";
+
+export type Target = {
+  id: string;
+  label: string;
+  alias: string;
+  provider: "codex" | "opencode";
+  port: number;
+  account: string;
+  hostname: string;
+  version: string;
+};
+
+export type TargetForm = Pick<
+  Target,
+  "label" | "alias" | "provider" | "port"
+> & {
+  password_file?: string;
+};
+
+export type RemoteThread = {
+  target: string;
+  id: string;
+  title: string;
+  workspace: string;
+  updated: number | null;
+  activity: string | null;
+  archived: boolean;
+};
+
+export type ThreadPage = { items: RemoteThread[]; next_cursor: string | null };
+export type Message = { id: string; role: "user" | "assistant"; text: string };
+export type History = {
+  thread: RemoteThread;
+  items: Message[];
+  next_cursor: string | null;
+};
+export type Operation = {
+  state: string;
+  message?: string;
+  thread?: RemoteThread;
+  turn_id?: string;
+  message_id?: string;
+};
+export type Activity = {
+  state: string;
+  turn_id?: string;
+  reply: string;
+  decisions: string[];
+};
+
+export const sshApi = new Api("/api/v1");
+
+export function write<T>(path: string, data: unknown) {
+  return sshApi
+    .request<T>(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    })
+    .then((response) => response.data);
+}
+
+export function targetPath(target: string) {
+  return `targets/${encodeURIComponent(target)}/threads`;
+}
+
+export function threadPath(target: string, id: string) {
+  return `${targetPath(target)}/${encodeURIComponent(id)}`;
+}
+
+export function threadUrl(target: string, id: string) {
+  return `/threads/${encodeURIComponent(target)}/${encodeURIComponent(id)}`;
+}
+
+export function pageQuery(cursor: string | null, archived?: boolean) {
+  const params = new URLSearchParams();
+  if (cursor) params.set("cursor", cursor);
+  if (archived) params.set("archived", "true");
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
+export function tool(target: Target) {
+  return target.provider === "codex" ? "Codex" : "OpenCode";
+}
