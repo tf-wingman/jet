@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import json
 import os
 import secrets
 import socket
@@ -22,6 +23,7 @@ from . import cluster as wingman
 from . import native as native_routes
 from . import ssh
 from .codex import CodexDisconnected, CodexError
+from .migration import import_profile
 from .opencode import OpenCodeError
 from .runtime import Runtime
 from .state import Conflict, SshSettings, State, data_directory
@@ -279,7 +281,15 @@ def listen(path: Path, listener: socket.socket, address):
 
 def main():
     parser = argparse.ArgumentParser(description="Serve Air Command connections for this user.")
-    parser.add_argument("action", nargs="?", choices=("serve", "login-url"), default="serve")
+    parser.add_argument(
+        "action",
+        nargs="?",
+        choices=("serve", "login-url", "connections", "import-wingman"),
+        default="serve",
+    )
+    parser.add_argument("--legacy-config", type=Path)
+    parser.add_argument("--profile", default="default")
+    parser.add_argument("--preview", action="store_true")
     parser.add_argument("--web", type=Path, help="Directory containing the Air Command web build.")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--socket", type=Path)
@@ -289,12 +299,32 @@ def main():
     state_path = data_directory("XDG_STATE_HOME", ".local/state")
     runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR", state_path)) / "air-command"
     path = (args.socket or runtime_dir / "service.sock").absolute()
-    if args.action == "login-url":
+    if args.action != "serve":
         transport = httpx.HTTPTransport(uds=str(path))
-        with httpx.Client(transport=transport) as client:
-            response = client.post("http://localhost/api/v1/login")
-            response.raise_for_status()
-            print(response.json()["url"])
+        with httpx.Client(transport=transport, timeout=45) as client:
+            client.base_url = "http://localhost"
+            if args.action == "login-url":
+                response = client.post("/api/v1/login")
+                response.raise_for_status()
+                print(response.json()["url"])
+            elif args.action == "connections":
+                for endpoint in ("targets", "clusters"):
+                    result = client.get(f"/api/v1/{endpoint}")
+                    if endpoint == "clusters" and result.status_code == 404:
+                        continue
+                    for item in result.raise_for_status().json()["items"]:
+                        print(item["id"], item["provider"], item["label"])
+            else:
+                legacy = (
+                    args.legacy_config
+                    or data_directory("XDG_CONFIG_HOME", ".config").with_name("wingman")
+                    / "clients.toml"
+                )
+                print(
+                    json.dumps(
+                        import_profile(client, legacy, args.profile, preview=args.preview), indent=2
+                    )
+                )
         return
     with ExitStack() as resources:
         state = resources.enter_context(State.open(config, state_path))

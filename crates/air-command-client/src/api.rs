@@ -113,6 +113,16 @@ pub struct ServiceClient {
 
 impl ServiceClient {
     pub fn new(base: &str, expected: Service, ca_file: Option<&Path>) -> Result<Self> {
+        #[cfg(unix)]
+        if let Some(saved) = base.strip_prefix("cluster:") {
+            let id = uuid::Uuid::parse_str(saved).context("Invalid saved cluster ID")?;
+            let mut client = Self::local_with_base(&format!(
+                "http://localhost/api/v1/clusters/{id}/{}/",
+                expected.code()
+            ))?;
+            client.expected = expected;
+            return Ok(client);
+        }
         let mut base = Url::parse(base).context("Invalid API URL")?;
         if base.scheme() != "https" {
             bail!("The service endpoint requires HTTPS");
@@ -181,6 +191,17 @@ impl ServiceClient {
         return Self::local();
         #[cfg(not(unix))]
         bail!("SSH connections require a Unix socket on this platform")
+    }
+
+    pub fn saved_cluster(&self) -> Option<String> {
+        if self.base.host_str() != Some("localhost") || self.base.scheme() != "http" {
+            return None;
+        }
+        let path = self.base.path().strip_prefix("/api/v1/clusters/")?;
+        let id = path.split('/').next()?;
+        uuid::Uuid::parse_str(id)
+            .ok()
+            .map(|id| format!("cluster:{id}"))
     }
 
     pub fn endpoint(&self, path: &str) -> Result<Url> {

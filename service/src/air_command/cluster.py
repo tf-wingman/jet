@@ -73,6 +73,7 @@ class Cluster(ClusterSettings):
     def public(self):
         return {
             "id": str(self.id),
+            "identity": self.identity,
             "label": self.label,
             "provider": "wingman",
             "formation": self.formation is not None,

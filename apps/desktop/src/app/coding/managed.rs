@@ -333,6 +333,11 @@ impl Desktop {
         let client = ui.client.borrow().clone();
         let config_path = self.connection.path.clone();
         let profile_name = self.connection.profile.clone();
+        let saved_cluster = self
+            .client
+            .borrow()
+            .as_ref()
+            .and_then(ServiceClient::saved_cluster);
         let page_cursor = cursor;
         self.start(|app| &app.coding.managed.read, async move {
             let client = match client {
@@ -340,7 +345,7 @@ impl Desktop {
                 None => {
                     let service = Service::Formation;
                     let settings = profile::load(&config_path, &profile_name, service)?;
-                    let endpoint = profile::resolve_endpoint(None, std::env::var(service.environment_key()).ok().as_deref(), settings.url.as_deref()).context("Add the Formation API endpoint to your Wingman profile to work on Projects and Tasks")?;
+                    let endpoint = profile::resolve_endpoint(saved_cluster.as_deref(), std::env::var(service.environment_key()).ok().as_deref(), settings.url.as_deref()).context("Add the Formation API endpoint to your Wingman profile to work on Projects and Tasks")?;
                     let client = ServiceClient::new(&endpoint, service, settings.ca_file.as_deref())?;
                     client.connect().await?;
                     client

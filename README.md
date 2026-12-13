@@ -52,3 +52,16 @@ Run `cargo test --workspace --locked` from this repository, the lint,
 type-check and browser suites from `web/`, and
 `uv run --project service --locked pytest service/tests` from the repository.
 The migration plan records the original client revision and cutover checks.
+
+### Import a Wingman profile
+
+```sh
+~/.local/bin/air-command-service import-wingman --preview
+~/.local/bin/air-command-service import-wingman
+```
+
+Air Command verifies the old connection and reuses a saved connection with the
+same cluster identity. It writes an independent native profile and preserves any
+existing edits. The command prints the path for use with `--config`.
+Use `~/.local/bin/air-command-service connections` to look up a saved ID.
+Both native clients accept `--url cluster:ID` for a saved cluster.

@@ -669,6 +669,11 @@ impl Desktop {
     fn upload_attachment(self: &Rc<Self>, target: Target, path: PathBuf) {
         let config_path = self.connection.path.clone();
         let profile_name = self.connection.profile.clone();
+        let saved_cluster = self
+            .client
+            .borrow()
+            .as_ref()
+            .and_then(ServiceClient::saved_cluster);
         self.save_draft();
         let mut drafts = self.coding.drafts.borrow_mut();
         let draft = drafts.entry(target.clone()).or_default();
@@ -683,7 +688,7 @@ impl Desktop {
             let service = Service::FileStore;
             let config = profile::load(&config_path, &profile_name, service)?;
             let endpoint = profile::resolve_endpoint(
-                None,
+                saved_cluster.as_deref(),
                 std::env::var(service.environment_key()).ok().as_deref(),
                 config.url.as_deref(),
             )

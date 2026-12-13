@@ -228,7 +228,10 @@ impl Desktop {
         let form = column(6);
         let connection_label = text("Connect to local SSH sessions or enter a cluster API URL.");
         form.append(&connection_label);
-        form.append(&field_label("Cluster API URL (optional)", &endpoint));
+        form.append(&field_label(
+            "Cluster API URL or cluster:ID (optional)",
+            &endpoint,
+        ));
         form.append(&endpoint);
         form.append(&field_label("Cluster CA file", &ca_file));
         form.append(&ca_file);

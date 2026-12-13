@@ -139,7 +139,9 @@ struct App {
     composing: bool,
     prepared: bool,
     file_store: ConnectionSettings,
+    configured_file_store: ConnectionSettings,
     formation_settings: ConnectionSettings,
+    configured_formation: ConnectionSettings,
     managed: Managed,
     pending_managed: HashMap<Scope, ManagedCommand>,
     form_mode: FormMode,
@@ -231,7 +233,9 @@ impl App {
             drafts: HashMap::new(),
             composing: false,
             prepared: false,
+            configured_file_store: file_store.clone(),
             file_store,
+            configured_formation: formation_settings.clone(),
             formation_settings,
             managed: Managed::default(),
             pending_managed: HashMap::new(),
@@ -394,6 +398,12 @@ impl App {
                 self.endpoint_identity = format!("{}#{identity}", client.base);
                 self.coding_enabled = meta.capabilities.iter().any(|item| item == "coding_turns");
                 self.deployment = model::label(&meta.deployment).into();
+                self.file_store = self.configured_file_store.clone();
+                self.formation_settings = self.configured_formation.clone();
+                if let Some(cluster) = client.saved_cluster() {
+                    self.file_store.url = Some(cluster.clone());
+                    self.formation_settings.url = Some(cluster);
+                }
                 self.client = Some(client);
                 self.meta = Some(meta);
                 self.fleet(Direction::First);
@@ -660,7 +670,7 @@ impl App {
             "Connection",
             [
                 (
-                    "Cluster API base (empty for local SSH)".into(),
+                    "Cluster URL or cluster:ID (empty for SSH)".into(),
                     self.settings.url.clone().unwrap_or_default(),
                 ),
                 (
