@@ -1,4 +1,4 @@
-import { ApiError, Dialog, ErrorNotice, ThemePicker } from "@air-command/ui";
+import { Api, ApiError, Dialog, ErrorNotice, ThemePicker } from "@air-command/ui";
 import {
   useInfiniteQuery,
   useMutation,
@@ -9,7 +9,9 @@ import { useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import remarkGfm from "remark-gfm";
-import { commandKey, useStoredSubmission } from "./coding-api";
+import { commandKey, useAttachmentUpload, useStoredSubmission } from "./coding-api";
+import { AttachmentList, AttachmentPicker } from "./attachment-fields";
+import type { Attachment } from "./models";
 import {
   type Activity,
   type History,
@@ -380,7 +382,7 @@ function RemoteDirectory({
   );
 }
 
-type Draft = { text: string };
+type Draft = { text: string; attachments?: Attachment[] };
 type Submission = Draft & { key: string };
 
 function Conversation({ target, id }: { target: Target; id: string }) {
@@ -392,6 +394,12 @@ function Conversation({ target, id }: { target: Target; id: string }) {
   const [pending, savePending] = useStoredSubmission<Submission>(
     `air-command-ssh-send:${path}`,
   );
+  const upload = useAttachmentUpload(new Api(`/api/v1/${path}`), (file) => {
+    saveDraft((previous) => ({
+      text: previous?.text ?? "",
+      attachments: [...(previous?.attachments ?? []), file],
+    }));
+  });
   const [latest, setLatest] = useState(pending?.key);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const queryKey = ["ssh", "history", target.id, id];
@@ -453,6 +461,7 @@ function Conversation({ target, id }: { target: Target; id: string }) {
   });
   const thread = history.data?.pages[0]?.thread;
   const text = pending?.text ?? draft?.text ?? "";
+  const attachments = (pending ?? draft)?.attachments ?? [];
   const running = ["running", "active", "pending", "queued"].includes(
     status.data?.state ?? "",
   );
@@ -546,8 +555,8 @@ function Conversation({ target, id }: { target: Target; id: string }) {
           className="coding-composer coding-session-composer"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!text.trim() || send.isPending || (running && !pending)) return;
-            const submission = pending ?? { text, key: commandKey() };
+            if ((!text.trim() && !attachments.length) || send.isPending || upload.isPending || (running && !pending)) return;
+            const submission = pending ?? { text, attachments, key: commandKey() };
             savePending(submission);
             send.mutate(submission);
           }}
@@ -557,17 +566,24 @@ function Conversation({ target, id }: { target: Target; id: string }) {
             placeholder="Send a message…"
             value={text}
             readOnly={!!pending || thread.archived}
-            onChange={(event) => saveDraft({ text: event.target.value })}
+            onChange={(event) => saveDraft({ text: event.target.value, attachments })}
+          />
+          <AttachmentList
+            attachments={attachments}
+            disabled={!!pending || thread.archived}
+            remove={(index) => saveDraft({ text, attachments: attachments.filter((_, i) => i !== index) })}
           />
           <div className="coding-composer-actions">
+            <AttachmentPicker compact upload={upload} disabled={!!pending || thread.archived || attachments.length >= 32} />
             <span className="coding-role">{thread.workspace}</span>
             <button
               className="primary"
               type="submit"
               disabled={
                 thread.archived ||
-                !text.trim() ||
+                (!text.trim() && !attachments.length) ||
                 send.isPending ||
+                upload.isPending ||
                 (running && !pending)
               }
             >
@@ -575,6 +591,7 @@ function Conversation({ target, id }: { target: Target; id: string }) {
             </button>
           </div>
           {send.error && <p role="alert">{send.error.message}</p>}
+          {upload.error && <p role="alert">{upload.error.message}</p>}
           {(operation.data?.message ?? send.data?.message) && (
             <p role="status">{operation.data?.message ?? send.data?.message}</p>
           )}

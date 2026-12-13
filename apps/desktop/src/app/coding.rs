@@ -679,6 +679,13 @@ impl Desktop {
                     .borrow()
                     .as_ref()
                     .and_then(ServiceClient::saved_cluster)
+            })
+            .or_else(|| {
+                self.client
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(ServiceClient::is_local_inbox)
+                    .then(|| format!("ssh-files:{}", target.instance))
             });
         self.save_draft();
         let mut drafts = self.coding.drafts.borrow_mut();
@@ -698,7 +705,7 @@ impl Desktop {
                 std::env::var(service.environment_key()).ok().as_deref(),
                 config.url.as_deref(),
             )
-            .context("Configure File Store in the Wingman profile")?;
+            .context("Configure an attachment endpoint for the selected connection")?;
             let client = ServiceClient::new(&endpoint, service, config.ca_file.as_deref())?;
             client.connect().await?;
             upload(&client, &path).await

@@ -8,6 +8,7 @@ from uuid import UUID
 import httpx
 
 from . import ssh
+from .attachments import describe_attachments
 
 
 class OpenCodeError(RuntimeError):
@@ -106,8 +107,13 @@ class OpenCode:
             raise OpenCodeError(409, "OpenCode returned a different session or workspace.")
         return session
 
-    async def prompt(self, session_id: str, text: str, key: UUID, *, resume=True):
+    async def prompt(self, session_id: str, text: str, key: UUID, *, resume=True, attachments=()):
         body = {"id": "msg_" + key.hex, "text": text, "resume": resume}
+        if attachments:
+            body["text"] = "\n\n".join(
+                part for part in (text, describe_attachments(attachments)) if part
+            )
+            body["files"] = [{"uri": path.as_uri(), "name": name} for path, name in attachments]
         receipt = (
             await self.request("POST", f"{self.session_path(session_id)}/prompt", json=body)
         )["data"]

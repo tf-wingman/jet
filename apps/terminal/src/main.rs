@@ -911,7 +911,7 @@ impl App {
             .as_ref()
             .is_some_and(|meta| meta.service == Service::AirCommand)
         {
-            self.file_store.url = None;
+            self.file_store.url = Some(format!("ssh-files:{id}"));
             self.formation_settings.url = None;
         }
         self.inspected = Some(instance);

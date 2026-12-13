@@ -9,6 +9,7 @@ from websockets.asyncio.client import unix_connect
 from websockets.exceptions import ConnectionClosed
 
 from . import ssh
+from .attachments import describe_attachments
 
 _THREAD_SOURCES = ["cli", "vscode", "appServer"]
 
@@ -150,10 +151,21 @@ class Codex:
         result = await self.call("thread/resume", {"threadId": thread_id, "excludeTurns": True})
         return self.check_thread(result, thread_id, cwd)
 
-    async def start(self, thread_id: str, text: str, key: str, *, model=None, effort=None):
+    async def start(
+        self, thread_id: str, text: str, key: str, *, model=None, effort=None, attachments=()
+    ):
+        items = [{"type": "text", "text": text, "text_elements": []}] if text else []
+        if attachments:
+            items.append(
+                {
+                    "type": "text",
+                    "text": describe_attachments(attachments),
+                    "text_elements": [],
+                }
+            )
         params = {
             "threadId": thread_id,
-            "input": [{"type": "text", "text": text, "text_elements": []}],
+            "input": items,
             "clientUserMessageId": key,
         }
         if model:

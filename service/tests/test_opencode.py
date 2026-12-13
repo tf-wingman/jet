@@ -53,3 +53,29 @@ async def test_open_code_v2_active_response_is_keyed_by_native_session_id():
         runtime = OpenCode(client, "2.5.0")
         assert await runtime.active("ses_running")
         assert not await runtime.active("ses_idle")
+
+
+@pytest.mark.asyncio
+async def test_open_code_stream_keeps_deltas_bound_to_the_delivered_prompt():
+    from asyncio import Event
+
+    from air_command.runtime import follow_opencode
+
+    class Stream:
+        async def events(self):
+            yield {"type": "server.connected"}
+            for kind, session, fields in (
+                ("text.delta", "wanted", {"delta": "old text"}),
+                ("inbox.delivered", "wanted", {"inboxID": "msg_wanted"}),
+                ("text.delta", "other", {"delta": "other thread"}),
+                ("text.delta", "wanted", {"delta": "wanted text"}),
+                ("execution.succeeded", "wanted", {}),
+                ("text.delta", "wanted", {"delta": "next turn"}),
+            ):
+                yield {"type": f"session.{kind}", "data": {"sessionID": session, **fields}}
+
+    turn = {"reply": ""}
+    ready = Event()
+    await follow_opencode(Stream(), "wanted", "msg_wanted", turn, ready)
+    assert ready.is_set()
+    assert turn["reply"] == "wanted text"

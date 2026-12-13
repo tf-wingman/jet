@@ -22,6 +22,7 @@ from starlette.staticfiles import StaticFiles
 from . import cluster as wingman
 from . import native as native_routes
 from . import ssh
+from .attachments import Attachment
 from .codex import CodexDisconnected, CodexError
 from .migration import import_profile
 from .opencode import OpenCodeError
@@ -41,9 +42,10 @@ class CreateThread(BaseModel):
 
 class SendPrompt(BaseModel):
     key: UUID
-    text: str = Field(min_length=1, max_length=131072)
+    text: str = Field(max_length=131072)
     model: str | None = None
     effort: str | None = None
+    attachments: list[Attachment] = Field(default_factory=list, max_length=32)
 
 
 class ControlTurn(BaseModel):
@@ -237,8 +239,27 @@ def application(
     @app.post("/api/v1/targets/{target_id}/threads/{thread_id}/turns", status_code=202)
     async def send(target_id: UUID, thread_id: str, body: SendPrompt):
         return await runtime.send(
-            target(target_id), thread_id, body.key, body.text, body.model, body.effort
+            target(target_id),
+            thread_id,
+            body.key,
+            body.text,
+            body.model,
+            body.effort,
+            body.attachments,
         )
+
+    @app.put("/api/v1/targets/{target_id}/threads/{thread_id}/files/{digest}/content")
+    async def upload(target_id: UUID, thread_id: str, digest: str, request: Request):
+        source = target(target_id)
+        if clusters:
+            await clusters.require_independent(source, thread_id)
+        async with runtime.remote(source) as remote:
+            if source.provider == "codex":
+                await remote.read_thread(thread_id)
+            else:
+                await remote.read_session(thread_id)
+        await runtime.files.put(source, thread_id, digest, request.stream())
+        return {"hash": digest}
 
     @app.get("/api/v1/targets/{target_id}/threads/{thread_id}/activity")
     async def activity(target_id: UUID, thread_id: str):

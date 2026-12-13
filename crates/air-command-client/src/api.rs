@@ -114,6 +114,14 @@ pub struct ServiceClient {
 impl ServiceClient {
     pub fn new(base: &str, expected: Service, ca_file: Option<&Path>) -> Result<Self> {
         #[cfg(unix)]
+        if let Some(fragment) = base.strip_prefix("ssh-files:") {
+            let id = uuid::Uuid::parse_str(fragment).context("Invalid attachment thread ID")?;
+            let mut client =
+                Self::local_with_base(&format!("http://localhost/native/v1/uploads/{id}/"))?;
+            client.expected = Service::FileStore;
+            return Ok(client);
+        }
+        #[cfg(unix)]
         if let Some(saved) = base.strip_prefix("cluster:") {
             let id = uuid::Uuid::parse_str(saved).context("Invalid saved cluster ID")?;
             let mut client = Self::local_with_base(&format!(
@@ -202,6 +210,10 @@ impl ServiceClient {
         uuid::Uuid::parse_str(id)
             .ok()
             .map(|id| format!("cluster:{id}"))
+    }
+
+    pub fn is_local_inbox(&self) -> bool {
+        self.expected == Service::AirCommand
     }
 
     pub fn endpoint(&self, path: &str) -> Result<Url> {

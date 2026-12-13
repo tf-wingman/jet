@@ -7,11 +7,12 @@ from typing import Annotated
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import ssh
+from .attachments import Attachment
 from .codex import CodexError
 from .native_cluster import NativeCluster
 from .opencode import OpenCodeError
@@ -67,8 +68,8 @@ class NewThread(BaseModel):
 
 
 class NewTurn(BaseModel):
-    text: str = Field(min_length=1, max_length=131072)
-    attachments: list[dict] = Field(default_factory=list)
+    text: str = Field(max_length=131072)
+    attachments: list[Attachment] = Field(default_factory=list, max_length=32)
 
 
 class Control(BaseModel):
@@ -533,10 +534,29 @@ def router(runtime):
                 "POST", f"instances/{thread['id']}/turns", body.model_dump(), idempotency_key
             )
             return translate_turn(instance_id, result)
-        if body.attachments or thread["archived"]:
+        if thread["archived"]:
             raise HTTPException(409, "This remote thread does not accept that input.")
-        await runtime.send(target, thread["id"], idempotency_key, body.text, None, None)
+        await runtime.send(
+            target, thread["id"], idempotency_key, body.text, None, None, body.attachments
+        )
         return receipt(instance_id, idempotency_key, state.commands[str(idempotency_key)])
+
+    @api.get("/uploads/{instance_id}/meta")
+    async def upload_meta(instance_id: str):
+        target, _ = resolve(instance_id)
+        if isinstance(target, NativeCluster):
+            raise HTTPException(409, "Upload cluster attachments through its File Store.")
+        return {**await meta(), "service": "file_store"}
+
+    @api.put("/uploads/{instance_id}/files/{digest}/content")
+    async def upload(instance_id: str, digest: str, request: Request):
+        target, thread = resolve(instance_id)
+        if isinstance(target, NativeCluster):
+            raise HTTPException(409, "Upload cluster attachments through its File Store.")
+        if runtime.clusters:
+            await runtime.clusters.require_independent(target, thread["id"])
+        await runtime.files.put(target, thread["id"], digest, request.stream())
+        return {"hash": digest}
 
     @api.get("/instances/{instance_id}/turns/{request_id}")
     async def turn(instance_id: str, request_id: UUID):

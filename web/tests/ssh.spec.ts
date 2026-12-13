@@ -36,7 +36,8 @@ const summary = (target: string) => ({
 test("isolates identical native IDs, drafts, and writes between SSH sources", async ({
   page,
 }) => {
-  const sends: { target: string; text: string }[] = [];
+  const sends: { target: string; text: string; filenames: string[] }[] = [];
+  const uploads: string[] = [];
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     const [, , , resource, target, threads, id, action] = path.split("/");
@@ -70,8 +71,16 @@ test("isolates identical native IDs, drafts, and writes between SSH sources", as
         json: { state: "idle", reply: "", decisions: [] },
       });
     if (action === "turns") {
-      sends.push({ target, text: route.request().postDataJSON().text });
+      const payload = route.request().postDataJSON() as {
+        text: string;
+        attachments: { filename: string }[];
+      };
+      sends.push({ target, text: payload.text, filenames: payload.attachments.map((file) => file.filename) });
       return route.fulfill({ json: { state: "completed" } });
+    }
+    if (action === "files") {
+      uploads.push(target);
+      return route.fulfill({ json: {} });
     }
     if (resource === "operations")
       return route.fulfill({ json: { state: "completed" } });
@@ -107,11 +116,18 @@ test("isolates identical native IDs, drafts, and writes between SSH sources", as
   await row("Beta").click();
   await expect(page.getByText("History from two")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("target-scoped attachment"),
+  });
+  await expect(page.getByRole("button", { name: "Remove notes.txt" })).toBeVisible();
   await page.getByRole("textbox", { name: "Message" }).fill("Send to Beta");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect
     .poll(() => sends)
-    .toEqual([{ target: "two", text: "Send to Beta" }]);
+    .toEqual([{ target: "two", text: "Send to Beta", filenames: ["notes.txt"] }]);
+  expect(uploads).toEqual(["two"]);
   await row("Alpha").click();
   await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(
     "One draft",

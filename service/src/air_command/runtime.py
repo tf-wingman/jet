@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4, uuid5
@@ -11,6 +11,7 @@ from weakref import WeakValueDictionary
 import httpx
 
 from . import ssh
+from .attachments import Files
 from .codex import Codex, CodexDisconnected, CodexError
 from .opencode import OpenCode, OpenCodeError, model_reference
 from .state import Conflict, SshSettings, State, Target
@@ -39,6 +40,7 @@ async def connect(target: SshSettings):
 class Runtime:
     def __init__(self, state: State, clusters: Clusters | None = None):
         self.state = state
+        self.files = Files(state.journal_file.parent)
         self.clusters = clusters
         self.turns = {}
         self.jobs = set()
@@ -218,21 +220,33 @@ class Runtime:
             }
         return record
 
-    async def send(self, target: Target, thread: str, key: UUID, text: str, model, effort):
+    async def send(
+        self, target: Target, thread: str, key: UUID, text: str, model, effort, attachments=()
+    ):
+        if not text.strip() and not attachments:
+            raise ValueError("Enter a message or attach a file.")
         if self.clusters:
             await self.clusters.require_independent(target, thread)
         settings = self.state.settings(target.id, thread)
         model = model or settings.get("model")
         effort = effort or settings.get("effort")
+        payload = [thread, text, model, effort]
+        if attachments:
+            payload.append([attachment.model_dump() for attachment in attachments])
         scope = (target.id, thread)
         active = self.turns.get(scope)
         if active is not None:
             if active["key"] == key and active["text"] == text:
+                self.state.reserve(target.id, key, "send", payload)
                 return {"state": active["state"], "turn_id": active.get("turn_id")}
             raise Conflict("This thread already has an unsettled turn.")
-        previous, fresh = self.state.reserve(target.id, key, "send", [thread, text, model, effort])
+        previous, fresh = self.state.reserve(target.id, key, "send", payload)
         if not fresh:
             return await self.reconcile(key, previous)
+        try:
+            inputs = self.files.bind(target, thread, attachments)
+        except ValueError as error:
+            return self.state.settle(key, "rejected", message=str(error))
         turn = self.turns[scope] = {
             "key": key,
             "text": text,
@@ -241,9 +255,9 @@ class Runtime:
             "decisions": {},
         }
         run = (
-            self.run_codex(target, thread, turn, model, effort)
+            self.run_codex(target, thread, turn, model, effort, inputs)
             if target.provider == "codex"
-            else self.run_opencode(target, thread, turn, model)
+            else self.run_opencode(target, thread, turn, model, inputs)
         )
         job = asyncio.create_task(run)
         self.jobs.add(job)
@@ -337,16 +351,22 @@ class Runtime:
             return "running", {"message_id": message_id}
         return None
 
-    async def run_codex(self, target: Target, thread: str, turn, model, effort):
+    async def run_codex(self, target: Target, thread: str, turn, model, effort, inputs):
         key = turn["key"]
         try:
             async with self.remote(target) as remote:
                 native = await remote.read_thread(thread)
                 if native.get("status", {}).get("type") == "active":
                     raise Conflict("Codex already has active work on this thread.")
+                attachments = await self.files.remote(target, inputs)
                 await remote.resume(thread, native["cwd"])
                 result = await remote.start(
-                    thread, turn["text"], str(key), model=model, effort=effort
+                    thread,
+                    turn["text"],
+                    str(key),
+                    model=model,
+                    effort=effort,
+                    attachments=attachments,
                 )
                 turn["turn_id"] = result["turn"]["id"]
                 turn["state"] = "running"
@@ -432,14 +452,23 @@ class Runtime:
             )
         return self.state.settle(key, "delivered")
 
-    async def run_opencode(self, target: Target, thread: str, turn: dict, model=None):
+    async def run_opencode(self, target: Target, thread: str, turn: dict, model, inputs):
         key = turn["key"]
+        events = None
         try:
             async with self.remote(target) as remote:
                 await remote.read_session(thread)
                 if model and not await remote.active(thread):
                     await remote.switch_model(thread, model)
-                result = await remote.prompt(thread, turn["text"], key)
+                attachments = await self.files.remote(target, inputs)
+                ready = asyncio.Event()
+                events = asyncio.create_task(
+                    follow_opencode(remote, thread, "msg_" + key.hex, turn, ready)
+                )
+                with suppress(TimeoutError):
+                    async with asyncio.timeout(3):
+                        await ready.wait()
+                result = await remote.prompt(thread, turn["text"], key, attachments=attachments)
                 message_id = result["id"]
                 turn.update(state="queued", turn_id=message_id, remote=remote)
                 self.state.settle(key, "queued", message_id=message_id)
@@ -490,6 +519,9 @@ class Runtime:
                 key, "uncertain", message="OpenCode did not confirm the turn outcome."
             )
         finally:
+            if events is not None:
+                events.cancel()
+                await asyncio.gather(events, return_exceptions=True)
             self.turns.pop((target.id, thread), None)
 
 
@@ -512,6 +544,38 @@ def open_turn_result(messages, message_id):
         "completed" if completion["outcome"] == "succeeded" else "failed",
         {"message_id": message_id, "output_entry_id": final},
     )
+
+
+async def follow_opencode(remote: OpenCode, thread: str, message_id: str, turn: dict, ready):
+    """Read live deltas only after OpenCode delivers this exact inbox item."""
+    delivered = False
+    try:
+        async for event in remote.events():
+            kind, data = event.get("type"), event.get("data", {})
+            if kind == "server.connected":
+                ready.set()
+                continue
+            if data.get("sessionID") != thread:
+                continue
+            if kind == "session.inbox.delivered":
+                if delivered and data.get("inboxID") != message_id:
+                    break
+                delivered = data.get("inboxID") == message_id
+            if not delivered:
+                continue
+            if kind == "session.text.delta":
+                turn["reply"] = (turn["reply"] + data.get("delta", ""))[-131072:]
+            elif kind in (
+                "session.execution.succeeded",
+                "session.execution.failed",
+                "session.execution.interrupted",
+            ):
+                break
+    except httpx.TransportError, OpenCodeError, ValueError:
+        # The durable message window determines the result even when live events are lost.
+        pass
+    finally:
+        ready.set()
 
 
 async def follow_codex(remote: Codex, native_id: str, turn: dict):
