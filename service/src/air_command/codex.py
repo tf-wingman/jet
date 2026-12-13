@@ -1,0 +1,184 @@
+"""Codex app-server over SSH, with independent read and write lifecycles."""
+
+import asyncio
+import json
+from contextlib import asynccontextmanager, suppress
+from itertools import count
+
+from websockets.asyncio.client import unix_connect
+from websockets.exceptions import ConnectionClosed
+
+from . import ssh
+
+_THREAD_SOURCES = ["cli", "vscode", "appServer"]
+
+
+class CodexError(RuntimeError):
+    """A request was explicitly rejected by app-server."""
+
+    def __init__(self, error: dict):
+        self.code = error.get("code")
+        super().__init__(error.get("message", "Codex rejected the request."))
+
+
+class CodexDisconnected(RuntimeError):
+    """A remote effect may have occurred before the connection failed."""
+
+
+class Codex:
+    def __init__(self, socket):
+        self.socket = socket
+        self.ids = count(1)
+        self.pending = {}
+        self.notifications = asyncio.Queue(maxsize=1024)
+        self.closed = asyncio.Event()
+
+    @classmethod
+    @asynccontextmanager
+    async def connect(cls, alias: str):
+        daemon = json.loads(await ssh.command(alias, "codex app-server daemon version"))
+        path = daemon.get("socketPath")
+        if daemon.get("status") != "running" or not path:
+            raise ssh.SshError("The selected host's Codex app-server daemon is stopped.")
+        async with (
+            ssh.forward(alias, path) as local,
+            unix_connect(
+                local,
+                uri="ws://localhost",
+                open_timeout=8,
+                max_size=16 * 1024 * 1024,
+                proxy=None,
+            ) as socket,
+        ):
+            client = cls(socket)
+            reader = asyncio.create_task(client.receive())
+            try:
+                await client.call(
+                    "initialize",
+                    {"clientInfo": {"name": "air-command", "version": "0.1.0"}},
+                )
+                await client.send({"method": "initialized"})
+                yield client
+            finally:
+                reader.cancel()
+                with suppress(asyncio.CancelledError):
+                    await reader
+
+    async def receive(self):
+        try:
+            async for data in self.socket:
+                frame = json.loads(data)
+                if "method" in frame:
+                    if self.notifications.full():
+                        await self.socket.close(code=1013, reason="Event buffer overflow")
+                        break
+                    self.notifications.put_nowait(frame)
+                else:
+                    future = self.pending.get(frame.get("id"))
+                    if future is not None and not future.done():
+                        if "error" in frame:
+                            future.set_exception(CodexError(frame["error"]))
+                        else:
+                            future.set_result(frame.get("result"))
+        finally:
+            self.closed.set()
+            for future in self.pending.values():
+                if not future.done():
+                    future.set_exception(CodexDisconnected("The Codex connection closed."))
+
+    async def send(self, frame: dict):
+        try:
+            await self.socket.send(json.dumps(frame))
+        except ConnectionClosed as error:
+            raise CodexDisconnected("The Codex connection closed.") from error
+
+    async def call(self, method: str, params: dict, *, timeout: float = 20):
+        request_id = next(self.ids)
+        future = self.pending[request_id] = asyncio.get_running_loop().create_future()
+        try:
+            async with asyncio.timeout(timeout):
+                await self.send({"id": request_id, "method": method, "params": params})
+                return await future
+        except TimeoutError as error:
+            raise CodexDisconnected(f"Codex did not confirm {method}.") from error
+        finally:
+            self.pending.pop(request_id, None)
+            future.cancel()
+
+    async def list_threads(self, cursor=None, *, archived=False, limit=50):
+        return await self.call(
+            "thread/list",
+            {
+                "sourceKinds": _THREAD_SOURCES,
+                "cursor": cursor,
+                "archived": archived,
+                "limit": limit,
+            },
+        )
+
+    async def read_thread(self, thread_id: str):
+        result = await self.call("thread/read", {"threadId": thread_id, "includeTurns": False})
+        return self.check_thread(result, thread_id)
+
+    async def list_turns(self, thread_id: str, cursor=None, *, limit=25):
+        return await self.call(
+            "thread/turns/list",
+            {"threadId": thread_id, "cursor": cursor, "itemsView": "full", "limit": limit},
+        )
+
+    async def create(self, cwd: str, label: str, model: str | None):
+        params = {"cwd": cwd, "ephemeral": False}
+        if model:
+            params["model"] = model
+        result = await self.call("thread/start", params)
+        thread = result["thread"]
+        if thread["cwd"] != cwd:
+            raise CodexDisconnected("Codex created a thread in a different directory.")
+        if label:
+            try:
+                await self.rename(thread["id"], label)
+            except CodexError, CodexDisconnected:
+                # The thread already exists. Return its ID so a title failure cannot duplicate it.
+                return thread
+            thread["name"] = label
+        return thread
+
+    async def rename(self, thread_id: str, label: str):
+        return await self.call("thread/name/set", {"threadId": thread_id, "name": label})
+
+    async def resume(self, thread_id: str, cwd: str):
+        result = await self.call("thread/resume", {"threadId": thread_id, "excludeTurns": True})
+        return self.check_thread(result, thread_id, cwd)
+
+    async def start(self, thread_id: str, text: str, key: str, *, model=None, effort=None):
+        params = {
+            "threadId": thread_id,
+            "input": [{"type": "text", "text": text, "text_elements": []}],
+            "clientUserMessageId": key,
+        }
+        if model:
+            params["model"] = model
+        if effort:
+            params["effort"] = effort
+        return await self.call("turn/start", params)
+
+    async def interrupt(self, thread_id: str, turn_id: str):
+        return await self.call("turn/interrupt", {"threadId": thread_id, "turnId": turn_id})
+
+    async def steer(self, thread_id: str, turn_id: str, text: str, key: str):
+        return await self.call(
+            "turn/steer",
+            {
+                "threadId": thread_id,
+                "expectedTurnId": turn_id,
+                "input": [{"type": "text", "text": text, "text_elements": []}],
+                "clientUserMessageId": key,
+            },
+        )
+
+    @staticmethod
+    def check_thread(result: dict, thread_id: str, cwd: str | None = None):
+        thread = result["thread"]
+        if thread.get("id") != thread_id or (cwd is not None and thread.get("cwd") != cwd):
+            raise CodexDisconnected("Codex returned a different thread or workspace.")
+        return thread

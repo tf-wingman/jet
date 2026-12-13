@@ -1,0 +1,168 @@
+"""OpenSSH transports using the operator's verified hosts and account."""
+
+import asyncio
+import re
+import shlex
+from contextlib import asynccontextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+_ALIAS = re.compile(r"(?:(?:[a-zA-Z0-9_.][a-zA-Z0-9_.-]*)@)?[a-zA-Z0-9][a-zA-Z0-9_.-]*")
+_OPTIONS = (
+    "-T",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "StrictHostKeyChecking=yes",
+    "-o",
+    "ConnectTimeout=8",
+    "-o",
+    "ServerAliveInterval=15",
+    "-o",
+    "ServerAliveCountMax=2",
+    "-o",
+    "ClearAllForwardings=yes",
+    "-o",
+    "ControlMaster=no",
+    "-o",
+    "ControlPath=none",
+    "-o",
+    "ForwardAgent=no",
+    "-o",
+    "PermitLocalCommand=no",
+    "-o",
+    "RemoteCommand=none",
+)
+
+
+class SshError(RuntimeError):
+    pass
+
+
+def validate_alias(alias: str) -> str:
+    if not _ALIAS.fullmatch(alias):
+        raise ValueError("Enter a host or user@host from OpenSSH configuration.")
+    return alias
+
+
+async def terminate(process: asyncio.subprocess.Process) -> None:
+    if process.returncode is not None:
+        return
+    try:
+        process.terminate()
+        async with asyncio.timeout(2):
+            await process.wait()
+    except ProcessLookupError:
+        await process.wait()
+    except TimeoutError:
+        process.kill()
+        await process.wait()
+
+
+async def command(alias: str, fixed_command: str) -> str:
+    """Run a fixed probe or a command assembled from separately shell-quoted arguments."""
+    process = await asyncio.create_subprocess_exec(
+        "ssh",
+        *_OPTIONS,
+        "--",
+        validate_alias(alias),
+        fixed_command,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        async with asyncio.timeout(15):
+            stdout, stderr = await process.communicate()
+        if process.returncode:
+            detail = stderr.decode(errors="replace").strip()[-500:]
+            raise SshError(detail or f"SSH command exited with code {process.returncode}")
+        return stdout.decode()
+    except TimeoutError as error:
+        raise SshError("The SSH command did not respond.") from error
+    finally:
+        await terminate(process)
+
+
+async def workspace(alias: str, path: str) -> str:
+    if not path.startswith("/") or any(ord(char) < 32 for char in path):
+        raise ValueError("Enter an absolute directory on the selected SSH host.")
+    resolved = await command(alias, f"cd {shlex.quote(path)} && pwd -P")
+    directory = resolved.rstrip("\n")
+    if not directory.startswith("/") or "\n" in directory:
+        raise SshError("The SSH host returned an invalid workspace.")
+    return directory
+
+
+@asynccontextmanager
+async def forward(alias: str, destination: str):
+    """Forward a private local Unix socket to a verified remote socket or loopback port."""
+    if not (
+        destination.startswith("/")
+        and ":" not in destination
+        and "\n" not in destination
+        or re.fullmatch(r"127\.0\.0\.1:[1-9][0-9]{0,4}", destination)
+    ):
+        raise ValueError("A remote Unix socket or loopback port is required.")
+    validate_alias(alias)
+    with TemporaryDirectory(prefix="air-command-") as directory:
+        path = Path(directory) / "ssh.sock"
+        control = Path(directory) / "master.sock"
+        options = tuple(
+            f"ControlPath={control}"
+            if item == "ControlPath=none"
+            else "ControlMaster=yes"
+            if item == "ControlMaster=no"
+            else item
+            for item in _OPTIONS
+        )
+        process = await asyncio.create_subprocess_exec(
+            "ssh",
+            *options,
+            "-N",
+            "-o",
+            "ControlPersist=no",
+            "--",
+            alias,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            try:
+                async with asyncio.timeout(10):
+                    while not control.exists():
+                        if process.returncode is not None:
+                            stderr = await process.stderr.read()
+                            raise SshError(stderr.decode(errors="replace").strip()[-500:])
+                        await asyncio.sleep(0.04)
+                    await add_forward(alias, control, path, destination)
+            except TimeoutError as error:
+                raise SshError("The SSH forwarding socket did not become available.") from error
+            yield path
+        finally:
+            await terminate(process)
+
+
+async def add_forward(alias: str, control: Path, path: Path, destination: str):
+    process = await asyncio.create_subprocess_exec(
+        "ssh",
+        "-S",
+        str(control),
+        "-O",
+        "forward",
+        "-L",
+        f"{path}:{destination}",
+        "--",
+        alias,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        _, stderr = await process.communicate()
+        if process.returncode or not path.is_socket():
+            detail = stderr.decode(errors="replace").strip()[-500:]
+            raise SshError(detail or "OpenSSH could not set up the private forward.")
+    finally:
+        await terminate(process)
