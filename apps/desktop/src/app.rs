@@ -30,7 +30,10 @@ use tokio::{runtime::Handle, task::AbortHandle};
 const APP_ID: &str = "org.aircommand.AirCommand";
 
 #[derive(Parser)]
-#[command(version, about = "Browse the Wingman fleet and its Conversations")]
+#[command(
+    version,
+    about = "Open coding threads from saved local and remote connections"
+)]
 pub struct Arguments {
     #[arg(long)]
     url: Option<String>,
@@ -40,7 +43,7 @@ pub struct Arguments {
     config: Option<PathBuf>,
     #[arg(long)]
     ca_file: Option<PathBuf>,
-    /// Open a specific Wingman thread.
+    /// Open a specific Air Command thread.
     #[arg(long)]
     thread: Option<uuid::Uuid>,
 }
