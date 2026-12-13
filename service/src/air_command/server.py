@@ -278,7 +278,8 @@ def application(
         record = state.commands.get(str(key))
         if record is None:
             raise HTTPException(404, "Operation reference was not found.")
-        return {name: value for name, value in record.items() if name != "fingerprint"}
+        resolved = await runtime.reconcile(key, record)
+        return {name: value for name, value in resolved.items() if name != "fingerprint"}
 
     app.include_router(native_routes.router(runtime))
     if clusters is not None:

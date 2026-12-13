@@ -392,7 +392,7 @@ function Conversation({ target, id }: { target: Target; id: string }) {
   const [pending, savePending] = useStoredSubmission<Submission>(
     `air-command-ssh-send:${path}`,
   );
-  const [latest, setLatest] = useState<string>();
+  const [latest, setLatest] = useState(pending?.key);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const queryKey = ["ssh", "history", target.id, id];
   const history = useInfiniteQuery({

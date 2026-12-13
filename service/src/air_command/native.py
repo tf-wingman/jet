@@ -354,7 +354,7 @@ def router(runtime):
         command = state.commands.get(str(request_id), {})
         if (command.get("target_id"), command.get("thread_id")) != (str(target.id), thread["id"]):
             raise HTTPException(404, "This turn was not found on the selected thread.")
-        return receipt(instance_id, request_id, command)
+        return receipt(instance_id, request_id, await runtime.reconcile(request_id, command))
 
     @api.post("/instances/{instance_id}/turns/{request_id}/{action}", status_code=202)
     async def control(

@@ -185,7 +185,9 @@ class Runtime:
     ):
         payload = [workspace, label, model, effort]
         previous, fresh = self.state.reserve(target.id, key, "create", payload)
-        if not fresh and (previous["state"] != "pending" or target.provider == "codex"):
+        if not fresh and (
+            previous["state"] not in ("pending", "uncertain") or target.provider == "codex"
+        ):
             return self.recover(key, previous)
         try:
             canonical = await ssh.workspace(target.alias, workspace)
@@ -230,30 +232,7 @@ class Runtime:
             raise Conflict("This thread already has an unsettled turn.")
         previous, fresh = self.state.reserve(target.id, key, "send", [thread, text, model, effort])
         if not fresh:
-            if previous["state"] not in ("pending", "uncertain"):
-                return previous
-            if target.provider == "codex":
-                async with self.remote(target) as remote:
-                    cursor = None
-                    for _ in range(20):
-                        page = await remote.list_turns(thread, cursor)
-                        matches = [
-                            turn
-                            for turn in page["data"]
-                            if any(
-                                item.get("type") == "userMessage"
-                                and item.get("clientId") == str(key)
-                                for item in turn.get("items", ())
-                            )
-                        ]
-                        if len(matches) == 1:
-                            return self.state.settle(
-                                key, matches[0]["status"], turn_id=matches[0]["id"]
-                            )
-                        cursor = page["nextCursor"]
-                        if not cursor or matches:
-                            break
-                return self.recover(key, previous)
+            return await self.reconcile(key, previous)
         turn = self.turns[scope] = {
             "key": key,
             "text": text,
@@ -270,6 +249,93 @@ class Runtime:
         self.jobs.add(job)
         job.add_done_callback(self.jobs.discard)
         return {"state": "pending"}
+
+    async def reconcile(self, key: UUID, record: dict):
+        if record.get("operation") != "send" or record["state"] not in (
+            "pending",
+            "queued",
+            "running",
+            "inProgress",
+            "uncertain",
+        ):
+            return record
+        target = self.state.targets.get(UUID(record["target_id"]))
+        thread = record["thread_id"]
+        if target is None:
+            return self.state.settle(
+                key, "uncertain", message="Reconnect the original target to check this turn."
+            )
+        if self.active_turn(target, thread):
+            return record
+        try:
+            async with self.remote(target) as remote:
+                if target.provider == "codex":
+                    outcome = await self.find_codex_turn(remote, thread, key)
+                else:
+                    outcome = await self.find_opencode_turn(remote, thread, key)
+        except (
+            ssh.SshError,
+            CodexDisconnected,
+            CodexError,
+            OpenCodeError,
+            httpx.TransportError,
+            OSError,
+            TimeoutError,
+        ):
+            outcome = None
+        if outcome is None:
+            return self.state.settle(
+                key,
+                "uncertain",
+                message="The remote history does not confirm the original submission.",
+            )
+        status, references = outcome
+        return self.state.settle(key, status, message=None, **references)
+
+    @staticmethod
+    async def find_codex_turn(remote, thread, key):
+        matches = {}
+        cursor = None
+        for _ in range(20):
+            page = await remote.list_turns(thread, cursor)
+            for turn in page["data"]:
+                if any(
+                    item.get("type") == "userMessage" and item.get("clientId") == str(key)
+                    for item in turn.get("items", ())
+                ):
+                    matches[turn["id"]] = turn
+            cursor = page["nextCursor"]
+            if not cursor or len(matches) > 1:
+                break
+        if len(matches) != 1 or cursor:
+            return None
+        result = next(iter(matches.values()))
+        status = "running" if result["status"] == "inProgress" else result["status"]
+        return status, {
+            "turn_id": result["id"],
+            "output_entry_id": next(
+                (
+                    item["id"]
+                    for item in reversed(result.get("items", ()))
+                    if item.get("type") == "agentMessage"
+                ),
+                None,
+            ),
+        }
+
+    @staticmethod
+    async def find_opencode_turn(remote, thread, key):
+        message_id = "msg_" + key.hex
+        if any(item["id"] == message_id for item in await remote.inbox(thread)):
+            return "queued", {"message_id": message_id}
+        page = await remote.list_messages(thread)
+        found = open_turn_result(page["data"], message_id)
+        if found is not None:
+            return found
+        newest_prompt = next((item for item in page["data"] if item.get("type") == "user"), None)
+        if newest_prompt and newest_prompt["id"] == message_id and await remote.active(thread):
+            return "running", {"message_id": message_id}
+        return None
 
     async def run_codex(self, target: Target, thread: str, turn, model, effort):
         key = turn["key"]
@@ -381,14 +447,6 @@ class Runtime:
                     while True:
                         page = await remote.list_messages(thread)
                         messages = page["data"]
-                        prompt_index = next(
-                            (
-                                index
-                                for index, item in enumerate(messages)
-                                if item["id"] == message_id
-                            ),
-                            None,
-                        )
                         is_active = await remote.active(thread)
                         if is_active and turn["state"] == "queued":
                             turn["state"] = "running"
@@ -415,32 +473,10 @@ class Runtime:
                                     },
                                 )
                             turn["decisions"] = decisions
-                        if prompt_index is not None and not is_active:
-                            newer = []
-                            for item in reversed(messages[:prompt_index]):
-                                if item.get("type") == "user":
-                                    break
-                                newer.append(item)
-                            output_id = next(
-                                (
-                                    item["id"]
-                                    for item in reversed(newer)
-                                    if item["type"] == "assistant"
-                                ),
-                                None,
-                            )
-                            idle = next(
-                                (item for item in reversed(newer) if item["type"] == "idle"),
-                                None,
-                            )
-                            if idle is not None:
-                                self.state.settle(
-                                    key,
-                                    "completed" if idle["outcome"] == "succeeded" else "failed",
-                                    message_id=message_id,
-                                    output_entry_id=output_id,
-                                )
-                                break
+                        if not is_active and (resolved := open_turn_result(messages, message_id)):
+                            status, references = resolved
+                            self.state.settle(key, status, **references)
+                            break
                         await asyncio.sleep(1.5)
         except (OpenCodeError, ssh.SshError) as error:
             state = (
@@ -455,6 +491,27 @@ class Runtime:
             )
         finally:
             self.turns.pop((target.id, thread), None)
+
+
+def open_turn_result(messages, message_id):
+    prompt_index = next(
+        (index for index, item in enumerate(messages) if item["id"] == message_id), None
+    )
+    if prompt_index is None:
+        return None
+    result = []
+    for item in reversed(messages[:prompt_index]):
+        if item.get("type") == "user":
+            break
+        result.append(item)
+    completion = next((item for item in result if item["type"] == "idle"), None)
+    if completion is None:
+        return None
+    final = next((item["id"] for item in reversed(result) if item["type"] == "assistant"), None)
+    return (
+        "completed" if completion["outcome"] == "succeeded" else "failed",
+        {"message_id": message_id, "output_entry_id": final},
+    )
 
 
 async def follow_codex(remote: Codex, native_id: str, turn: dict):
