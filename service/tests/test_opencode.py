@@ -40,3 +40,16 @@ async def test_open_code_refuses_creation_receipt_from_another_workspace():
     ) as client:
         with pytest.raises(OpenCodeError, match="different session or workspace"):
             await OpenCode(client, "2.5.0").create("/expected", "Hello", key)
+
+
+@pytest.mark.asyncio
+async def test_open_code_v2_active_response_is_keyed_by_native_session_id():
+    def serve(_):
+        return httpx.Response(200, json={"data": {"ses_running": {"type": "running"}}})
+
+    async with httpx.AsyncClient(
+        base_url="http://localhost", transport=httpx.MockTransport(serve)
+    ) as client:
+        runtime = OpenCode(client, "2.5.0")
+        assert await runtime.active("ses_running")
+        assert not await runtime.active("ses_idle")

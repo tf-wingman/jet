@@ -220,7 +220,7 @@ class Runtime:
                 self.state.settle(key, terminal, turn_id=turn["turn_id"], output_entry_id=output_id)
         except (CodexError, Conflict, ssh.SshError) as error:
             self.state.settle(key, "rejected", message=str(error))
-        except CodexDisconnected, OSError, TimeoutError:
+        except CodexDisconnected, OSError, TimeoutError, KeyError, TypeError, ValueError:
             self.state.settle(key, "uncertain", message="The Codex connection was interrupted.")
         finally:
             self.turns.pop((target.id, thread), None)
@@ -346,10 +346,14 @@ class Runtime:
                                 ),
                                 None,
                             )
-                            if output_id or any(item["type"] == "idle" for item in newer):
+                            idle = next(
+                                (item for item in reversed(newer) if item["type"] == "idle"),
+                                None,
+                            )
+                            if idle is not None:
                                 self.state.settle(
                                     key,
-                                    "completed" if output_id else "failed",
+                                    "completed" if idle["outcome"] == "succeeded" else "failed",
                                     message_id=message_id,
                                     output_entry_id=output_id,
                                 )
@@ -362,7 +366,7 @@ class Runtime:
                 else "uncertain"
             )
             self.state.settle(key, state, message=str(error))
-        except httpx.TransportError, OSError, TimeoutError, KeyError:
+        except httpx.TransportError, OSError, TimeoutError, KeyError, TypeError, ValueError:
             self.state.settle(
                 key, "uncertain", message="OpenCode did not confirm the turn outcome."
             )
