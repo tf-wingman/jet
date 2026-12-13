@@ -48,4 +48,12 @@ async def test_managed_refs_and_unavailable_owner_are_scoped(tmp_path, monkeypat
         await integration.require_independent(shared, "managed")
     with pytest.raises(Conflict, match="ownership"):
         await integration.require_independent(shared, "unknown")
+    await integration.require_independent(independent, "managed")
+    integration.bindings[str(cluster.id)]["codex:managed"] = {
+        "instance-id": {"host": "shared", "user": "dev"}
+    }
+    other_account = shared.model_copy(update={"account": "other-dev"})
+    assert integration.owned(shared, "managed")
+    assert not integration.owned(other_account, "managed")
+    assert not integration.owned(independent, "managed")
     await integration.require_independent(independent, "unknown")

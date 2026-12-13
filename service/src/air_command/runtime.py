@@ -83,7 +83,7 @@ class Runtime:
             owned = self.clusters.owned if self.clusters else lambda *_: False
             items = []
             for item in page["data"]:
-                if owned(target.provider, item["id"]):
+                if owned(target, item["id"]):
                     continue
                 chosen = self.state.settings(target.id, item["id"])
                 hidden = chosen.get("archived", False)

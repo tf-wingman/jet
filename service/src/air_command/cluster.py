@@ -94,6 +94,14 @@ def identity(service: str, metadata: dict):
     return result
 
 
+def same_account(target: Target, member: dict):
+    names = (target.hostname, target.alias.rsplit("@", 1)[-1])
+    short = member["host"].lower().split(".")[0]
+    return member["user"] == target.account and any(
+        short == name.lower().split(".")[0] for name in names
+    )
+
+
 @asynccontextmanager
 async def client(settings: ClusterSettings, service: str):
     base = getattr(settings, service)
@@ -155,17 +163,20 @@ class Clusters:
     async def refresh(self, cluster: Cluster):
         known = self.bindings.get(str(cluster.id), {})
         updated = dict(known)
+        observed = {}
         async with client(cluster, "hangar") as upstream:
             metadata = (await upstream.get("meta")).raise_for_status().json()
             if identity("hangar", metadata) != cluster.identity:
                 raise Conflict("The cluster endpoint reported a different identity.")
             members = []
+            node_accounts = {}
             cursor = None
             while True:
                 params = {"limit": 100}
                 if cursor:
                     params["cursor"] = cursor
                 nodes = (await upstream.get("nodes", params=params)).raise_for_status().json()
+                node_accounts.update((node["id"], node["ssh"]) for node in nodes["items"])
                 members.extend(node["ssh"] for node in nodes["items"])
                 cursor = nodes.get("next_cursor")
                 if not cursor:
@@ -182,10 +193,18 @@ class Clusters:
                     for row in page["items"]:
                         native = row.get("thread_ref")
                         if native:
-                            updated[f"{row['connector']}:{native}"] = row["id"]
+                            account = node_accounts.get(row["node"]["id"])
+                            if account:
+                                key = f"{row['connector']}:{native}"
+                                observed.setdefault(key, {})[row["id"]] = account
                     cursor = page.get("next_cursor")
                     if not cursor:
                         break
+        for key, instances in observed.items():
+            prior = updated.get(key)
+            if isinstance(prior, dict):
+                instances = {**prior, **instances}
+            updated[key] = instances
         if updated != known or str(cluster.id) not in self.bindings:
             records = {**self.bindings, str(cluster.id): updated}
             State.save(self.ownership_file, records)
@@ -195,24 +214,26 @@ class Clusters:
             State.save(self.membership_file, records)
             self.members = records
 
-    def owned(self, provider: str, native_id: str):
-        return any(f"{provider}:{native_id}" in cluster for cluster in self.bindings.values())
+    def owned(self, target: Target, native_id: str):
+        key = f"{target.provider}:{native_id}"
+        for cluster, records in self.bindings.items():
+            binding = records.get(key)
+            if binding:
+                # Older records know only the instance ID. Narrow them by known membership.
+                accounts = (
+                    binding.values() if isinstance(binding, dict) else self.members.get(cluster)
+                )
+                if accounts is None or any(same_account(target, account) for account in accounts):
+                    return True
+        return False
 
     async def require_independent(self, target: Target, native_id: str):
-        if self.owned(target.provider, native_id):
+        if self.owned(target, native_id):
             raise Conflict("Open this managed thread through its Wingman cluster.")
-        names = {
-            target.hostname.lower().split(".")[0],
-            target.alias.rsplit("@", 1)[-1].lower().split(".")[0],
-        }
         async with self.lock:
             for record in self.records.values():
                 members = self.members.get(str(record.id), [])
-                shared_host = any(
-                    member["host"].lower().split(".")[0] in names
-                    and member["user"] == target.account
-                    for member in members
-                )
+                shared_host = any(same_account(target, member) for member in members)
                 if shared_host:
                     try:
                         await self.refresh(record)
@@ -220,7 +241,7 @@ class Clusters:
                         raise Conflict(
                             "Cluster ownership could not be verified. Try again after reconnecting."
                         ) from error
-            if self.owned(target.provider, native_id):
+            if self.owned(target, native_id):
                 raise Conflict("Open this managed thread through its Wingman cluster.")
 
 
