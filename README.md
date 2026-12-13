@@ -1,0 +1,54 @@
+# Air Command
+
+Air Command opens coding sessions from Codex and OpenCode on your SSH hosts.
+You can add a Wingman cluster to use its managed threads and history.
+
+## Run locally
+
+On Linux, install OpenSSH, uv, Node.js from the version in `web/.nvmrc` and the
+Rust toolchain selected by this repository. The desktop build uses GTK 4.10 and
+libadwaita 1.4 or later. Run the installer as your desktop user.
+
+```sh
+scripts/install-local --start
+~/.local/bin/air-command-service login-url
+```
+
+Open the one-time address printed by the second command. The service binds to
+http://127.0.0.1:58426. Run `air-command` in a terminal or start **Air Command**
+from the application menu for the native desktop. Use `--without-desktop` on
+a machine without GTK. Use `--without-wingman` when you only want SSH targets.
+
+## Connect to a host
+
+Add the host using its existing OpenSSH alias or `user@host`. Verify the host
+key using OpenSSH first. Air Command uses the account and credentials already
+configured on that machine.
+
+- **Codex** uses the remote user's Codex app-server daemon. Sign in with Codex on
+  the host and start the daemon with `codex app-server daemon start`.
+- **OpenCode** uses the remote user's OpenCode 2.x background server. Start it
+  with `opencode service start`. Enter its loopback port and the path to a
+  private file containing the service password on the Air Command computer.
+  The password file must be owned by your user and readable only by that user.
+
+Use **New thread** to choose the connection and its remote working directory.
+Air Command uses the provider's native history. SSH hosts, provider accounts,
+and thread IDs stay bound to that connection when you switch threads.
+
+## Connect to a cluster
+
+From the web Inbox, add a Wingman cluster using its Hangar API base. Add
+Formation and File Store API bases to enable their actions on cluster threads.
+Provide the cluster CA as a local file if the service uses private certificates.
+
+The native connection dialog also accepts an existing Hangar HTTPS API base.
+Clear that field to return to the Air Command SSH service. Native clients
+share the local service's SSH connection list.
+
+## Develop
+
+Run `cargo test --workspace --locked` from this repository, the lint,
+type-check and browser suites from `web/`, and
+`uv run --project service --locked pytest service/tests` from the repository.
+The migration plan records the original client revision and cutover checks.

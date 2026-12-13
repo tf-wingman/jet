@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Install Air Command for this Linux login."""
+
+import argparse
+import json
+import os
+import shlex
+import shutil
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run(*args, directory=ROOT):
+    subprocess.run(args, cwd=directory, check=True)
+
+
+def config_path(variable, fallback):
+    return Path(os.environ.get(variable) or Path.home() / fallback)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--without-desktop", action="store_true")
+    parser.add_argument("--without-wingman", action="store_true")
+    parser.add_argument(
+        "--start", action="store_true", help="Enable and start the user service."
+    )
+    args = parser.parse_args()
+
+    bin_path = Path.home() / ".local/bin"
+    bin_path.mkdir(parents=True, exist_ok=True)
+    run("uv", "sync", "--locked", "--no-dev", "--project", "service")
+    run("npm", "ci", directory=ROOT / "web")
+    run("npm", "run", "build", "--", "--base=/", directory=ROOT / "web")
+    packages = ["-p", "air-command"]
+    if not args.without_desktop:
+        packages.extend(["-p", "air-command-desktop"])
+    run("cargo", "build", "--locked", "--release", *packages)
+    run("install", "-m", "755", "target/release/air-command", str(bin_path))
+    if not args.without_desktop:
+        run("install", "-m", "755", "target/release/air-command-desktop", str(bin_path))
+        applications = config_path("XDG_DATA_HOME", ".local/share") / "applications"
+        launcher = "org.aircommand.AirCommand.desktop"
+        applications.mkdir(parents=True, exist_ok=True)
+        source = ROOT / "apps/desktop" / launcher
+        exec_path = json.dumps(str(bin_path / "air-command-desktop")).replace("%", "%%")
+        (applications / launcher).write_text(
+            source.read_text().replace("Exec=air-command-desktop", f"Exec={exec_path}")
+        )
+
+    service = ROOT / "service/.venv/bin/air-command-service"
+    wrapper = bin_path / "air-command-service"
+    contents = f'#!/bin/sh\nexec {shlex.quote(str(service))} "$@"\n'
+    wrapper.write_text(contents)
+    wrapper.chmod(0o755)
+    unit_directory = config_path("XDG_CONFIG_HOME", ".config") / "systemd/user"
+    unit_directory.mkdir(parents=True, exist_ok=True)
+    unit = unit_directory / "air-command.service"
+    command = [str(service), "serve", "--web", str(ROOT / "web/dist")]
+    if args.without_wingman:
+        command.append("--without-wingman")
+    start = " ".join(json.dumps(value).replace("%", "%%") for value in command)
+    unit.write_text(
+        "[Unit]\nDescription=Air Command connections and web app\n"
+        "After=network-online.target\n\n"
+        f"[Service]\nExecStart={start}\nRestart=on-failure\n"
+        "RestartSec=3\nUMask=0077\n"
+        "\n[Install]\nWantedBy=default.target\n"
+    )
+    run("systemctl", "--user", "daemon-reload")
+    if args.start:
+        run("systemctl", "--user", "enable", "--now", "air-command.service")
+    print(f"Installed Air Command clients in {bin_path}.")
+    if shutil.which("air-command-service") is None:
+        print(f"Use {wrapper} login-url to open the web app.")
+
+
+if __name__ == "__main__":
+    main()
