@@ -8,6 +8,7 @@ import socket
 import time
 from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
+from typing import Literal
 from uuid import UUID
 
 import httpx
@@ -40,6 +41,15 @@ class SendPrompt(BaseModel):
     text: str = Field(min_length=1, max_length=131072)
     model: str | None = None
     effort: str | None = None
+
+
+class ControlTurn(BaseModel):
+    key: UUID
+    turn_id: str
+    action: Literal["steer", "interrupt", "answer"]
+    text: str | None = Field(default=None, max_length=131072)
+    request_id: str | None = None
+    choice: str | None = None
 
 
 def application(
@@ -197,16 +207,36 @@ def application(
 
     @app.get("/api/v1/targets/{target_id}/threads/{thread_id}/activity")
     async def activity(target_id: UUID, thread_id: str):
-        target(target_id)
-        turn = runtime.turns.get((target_id, thread_id))
+        source = target(target_id)
+        turn = runtime.active_turn(source, thread_id)
         if turn is None:
             return {"state": "idle", "reply": "", "decisions": []}
         return {
             "state": turn["state"],
             "turn_id": turn.get("turn_id"),
             "reply": turn["reply"],
-            "decisions": list(turn["decisions"]),
+            "actions": ["interrupt", "steer"]
+            if source.provider == "codex" and turn.get("turn_id")
+            else [],
+            "decisions": [
+                {"id": decision["id"], "prompt": decision["prompt"]}
+                for decision in turn["decisions"].values()
+                if not decision.get("submitting")
+            ],
         }
+
+    @app.post("/api/v1/targets/{target_id}/threads/{thread_id}/controls")
+    async def controls(target_id: UUID, thread_id: str, body: ControlTurn):
+        return await runtime.control(
+            target(target_id),
+            thread_id,
+            body.turn_id,
+            body.key,
+            body.action,
+            text=body.text,
+            request_id=body.request_id,
+            choice=body.choice,
+        )
 
     @app.get("/api/v1/operations/{key}")
     async def operation(key: UUID):

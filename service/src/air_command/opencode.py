@@ -57,7 +57,7 @@ class OpenCode:
     async def request(self, method: str, path: str, **options):
         response = await self.client.request(method, path, **options)
         self.check(response)
-        return response.json()
+        return response.json() if response.content else None
 
     @staticmethod
     def session_path(session_id: str):

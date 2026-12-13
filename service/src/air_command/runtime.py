@@ -5,7 +5,7 @@ import json
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 import httpx
 
@@ -225,6 +225,66 @@ class Runtime:
         finally:
             self.turns.pop((target.id, thread), None)
 
+    def active_turn(self, target: Target, thread: str):
+        return self.turns.get((target.id, thread))
+
+    async def control(
+        self,
+        target: Target,
+        thread: str,
+        turn_id: str,
+        key: UUID,
+        action: str,
+        *,
+        text: str | None = None,
+        request_id: str | None = None,
+        choice: str | None = None,
+    ):
+        if self.clusters:
+            await self.clusters.require_independent(target, thread)
+        previous, fresh = self.state.reserve(
+            target.id, key, action, [thread, turn_id, text, request_id, choice]
+        )
+        if not fresh:
+            return self.recover(key, previous)
+        active = self.active_turn(target, thread)
+        if not active or active.get("turn_id") != turn_id:
+            return self.state.settle(key, "target_finished")
+        remote = active.get("remote")
+        decision = None
+        try:
+            if action == "answer":
+                decision = active["decisions"].get(request_id)
+                if not decision or decision.get("submitting"):
+                    return self.state.settle(key, "target_finished")
+                if choice not in {item["id"] for item in decision["prompt"]["choices"]}:
+                    return self.state.settle(key, "rejected", message="Choose an offered response.")
+                decision["submitting"] = True
+                if target.provider == "codex":
+                    await remote.send({"id": decision["native_id"], "result": {"decision": choice}})
+                else:
+                    await remote.answer(
+                        thread, "permission", decision["native_id"], {"decision": choice}
+                    )
+                active["decisions"].pop(request_id, None)
+            elif target.provider != "codex":
+                return self.state.settle(key, "unsupported")
+            elif action == "interrupt":
+                await remote.interrupt(thread, turn_id)
+            elif action == "steer" and text and text.strip():
+                await remote.steer(thread, turn_id, text, str(key))
+            else:
+                return self.state.settle(key, "unsupported")
+        except (CodexError, OpenCodeError) as error:
+            if decision is not None:
+                decision["submitting"] = False
+            return self.state.settle(key, "rejected", message=str(error))
+        except CodexDisconnected, httpx.TransportError, OSError, TimeoutError:
+            return self.state.settle(
+                key, "uncertain", message="The remote control outcome is unknown."
+            )
+        return self.state.settle(key, "delivered")
+
     async def run_opencode(self, target: Target, thread: str, turn: dict):
         key = turn["key"]
         try:
@@ -250,6 +310,28 @@ class Runtime:
                         if is_active and turn["state"] == "queued":
                             turn["state"] = "running"
                             self.state.settle(key, "running", message_id=message_id)
+                        if is_active:
+                            requests = await remote.decisions(thread, "permission")
+                            decisions = {}
+                            for request in requests:
+                                native_id = request["id"]
+                                decision_id = str(uuid5(key, native_id))
+                                decisions[decision_id] = turn["decisions"].get(
+                                    decision_id,
+                                    {
+                                        "id": decision_id,
+                                        "native_id": native_id,
+                                        "prompt": {
+                                            "title": request.get("permission", "Permission"),
+                                            "detail": "\n".join(request.get("patterns", ())),
+                                            "choices": [
+                                                {"id": "once", "label": "Approve once"},
+                                                {"id": "reject", "label": "Reject"},
+                                            ],
+                                        },
+                                    },
+                                )
+                            turn["decisions"] = decisions
                         if prompt_index is not None and not is_active:
                             newer = []
                             for item in reversed(messages[:prompt_index]):
@@ -309,9 +391,37 @@ async def follow_codex(remote: Codex, native_id: str, turn: dict):
         elif method == "turn/completed":
             return params["turn"]["status"]
         elif method == "serverRequest/resolved":
-            turn["decisions"].pop(str(params["requestId"]), None)
-        elif "id" in frame:
-            turn["decisions"][str(frame["id"])] = frame
+            decision_id = str(uuid5(turn["key"], str(params["requestId"])))
+            turn["decisions"].pop(decision_id, None)
+        elif "id" in frame and method in (
+            "item/commandExecution/requestApproval",
+            "item/fileChange/requestApproval",
+        ):
+            decision_id = str(uuid5(turn["key"], str(frame["id"])))
+            options = {
+                "accept": "Approve once",
+                "acceptForSession": "Approve for session",
+                "decline": "Decline",
+                "cancel": "Cancel",
+            }
+            supported = params.get("availableDecisions") or options
+            choices = [
+                {"id": name, "label": options[name]}
+                for name in supported
+                if isinstance(name, str) and name in options
+            ]
+            if choices:
+                turn["decisions"][decision_id] = {
+                    "id": decision_id,
+                    "native_id": frame["id"],
+                    "prompt": {
+                        "title": "Codex approval",
+                        "detail": params.get("command")
+                        or params.get("reason")
+                        or "Review the proposed change.",
+                        "choices": choices,
+                    },
+                }
 
 
 def thread_summary(target: Target, native: dict, archived=False):

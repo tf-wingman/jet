@@ -365,7 +365,6 @@ function Conversation({ target, id }: { target: Target; id: string }) {
     `air-command-ssh-send:${path}`,
   );
   const [latest, setLatest] = useState<string>();
-  const [queued, setQueued] = useState(false);
   const queryKey = ["ssh", "history", target.id, id];
   const history = useInfiniteQuery({
     queryKey,
@@ -373,7 +372,6 @@ function Conversation({ target, id }: { target: Target; id: string }) {
     queryFn: ({ pageParam, signal }) =>
       sshApi.get<History>(path + pageQuery(pageParam), signal),
     getNextPageParam: (page) => page.next_cursor,
-    refetchInterval: queued ? 2000 : false,
   });
   const status = useQuery({
     queryKey: ["ssh", "activity", target.id, id],
@@ -387,7 +385,7 @@ function Conversation({ target, id }: { target: Target; id: string }) {
       sshApi.get<Operation>(`operations/${latest}`, signal),
     refetchInterval: (query) => {
       const state = query.state.data?.state;
-      return !state || state === "pending" || state === "running"
+      return !state || ["pending", "queued", "running"].includes(state)
         ? 1000
         : false;
     },
@@ -399,20 +397,34 @@ function Conversation({ target, id }: { target: Target; id: string }) {
         queryKey: ["ssh", "history", target.id, id],
       });
   }, [cache, target.id, id, complete]);
+  useEffect(() => {
+    if (!pending || pending.key !== latest) return;
+    if (
+      complete &&
+      ["rejected", "completed", "interrupted", "failed"].includes(complete)
+    ) {
+      savePending(null);
+      if (complete !== "rejected") saveDraft(null);
+    }
+  }, [complete, latest, pending, saveDraft, savePending]);
   const send = useMutation({
     mutationFn: (input: Submission) => write<Operation>(`${path}/turns`, input),
     onSuccess: (result, input) => {
       if (result.state === "uncertain") return;
-      savePending(null);
-      if (result.state === "rejected") return;
-      saveDraft(null);
+      if (result.state === "rejected") {
+        savePending(null);
+        return;
+      }
       setLatest(input.key);
-      if (result.state === "queued") setQueued(true);
+      if (result.state === "completed") {
+        savePending(null);
+        saveDraft(null);
+      }
     },
   });
   const thread = history.data?.pages[0]?.thread;
   const text = pending?.text ?? draft?.text ?? "";
-  const running = ["running", "active", "pending"].includes(
+  const running = ["running", "active", "pending", "queued"].includes(
     status.data?.state ?? "",
   );
   const messages = (history.data?.pages ?? [])
@@ -470,6 +482,13 @@ function Conversation({ target, id }: { target: Target; id: string }) {
         </div>
       </div>
       {thread && (
+        <LiveControls
+          activity={status.data}
+          path={path}
+          refresh={() => void status.refetch()}
+        />
+      )}
+      {thread && (
         <form
           className="coding-composer coding-session-composer"
           onSubmit={(event) => {
@@ -504,5 +523,102 @@ function Conversation({ target, id }: { target: Target; id: string }) {
         </form>
       )}
     </>
+  );
+}
+
+type TurnControl = {
+  key: string;
+  turn_id: string;
+  action: "steer" | "interrupt" | "answer";
+  text?: string;
+  request_id?: string;
+  choice?: string;
+};
+
+function LiveControls({
+  activity,
+  path,
+  refresh,
+}: {
+  activity: Activity | undefined;
+  path: string;
+  refresh: () => void;
+}) {
+  const [steer, setSteer] = useState("");
+  const [retry, setRetry] = useState<TurnControl>();
+  const execute = useMutation({
+    mutationFn: (command: TurnControl) =>
+      write<Operation>(`${path}/controls`, command),
+    onSuccess: (result) => {
+      if (result.state !== "uncertain") setRetry(undefined);
+      if (result.state === "delivered") setSteer("");
+      refresh();
+    },
+  });
+  const id = activity?.turn_id;
+  if (!id || !activity) return null;
+  const disabled = execute.isPending || retry?.turn_id === id;
+  const actions = activity.actions ?? [];
+  function send(body: Omit<TurnControl, "key" | "turn_id">) {
+    if (!id) return;
+    const request = { ...body, key: commandKey(), turn_id: id };
+    setRetry(request);
+    execute.mutate(request);
+  }
+  return (
+    <div className="coding-thread-actions" aria-label="Active turn controls">
+      {activity.decisions.map(({ id, prompt }) => (
+        <section key={id}>
+          <h3>{prompt.title}</h3>
+          <p>{prompt.detail}</p>
+          {prompt.choices.map((choice) => (
+            <button
+              type="button"
+              disabled={disabled}
+              key={choice.id}
+              onClick={() =>
+                send({ action: "answer", request_id: id, choice: choice.id })
+              }
+            >
+              {choice.label}
+            </button>
+          ))}
+        </section>
+      ))}
+      {actions.includes("steer") && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!disabled && steer.trim())
+              send({ action: "steer", text: steer });
+          }}
+        >
+          <input
+            aria-label="Steer message"
+            value={steer}
+            onChange={(event) => setSteer(event.target.value)}
+          />
+          <button type="submit" disabled={disabled || !steer.trim()}>
+            Steer
+          </button>
+        </form>
+      )}
+      {actions.includes("interrupt") && (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => send({ action: "interrupt" })}
+        >
+          Interrupt
+        </button>
+      )}
+      {retry && retry.turn_id === id && !execute.isPending && (
+        <button type="button" onClick={() => execute.mutate(retry)}>
+          Check control
+        </button>
+      )}
+      {execute.error && <p role="alert">{execute.error.message}</p>}
+      {execute.data?.message && <p role="status">{execute.data.message}</p>}
+    </div>
   );
 }

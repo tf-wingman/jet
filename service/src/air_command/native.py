@@ -58,6 +58,11 @@ class NewTurn(BaseModel):
     attachments: list[dict] = Field(default_factory=list)
 
 
+class Control(BaseModel):
+    text: str | None = Field(default=None, max_length=131072)
+    choice: str | None = None
+
+
 def router(runtime):
     api = APIRouter(prefix="/native/v1")
     state = runtime.state
@@ -98,11 +103,33 @@ def router(runtime):
             ):
                 latest = receipt(instance_id, key, operation)
                 break
+        actions = [] if current or thread["archived"] else ["send"]
+        decisions = []
+        if current and current.get("turn_id"):
+            if target.provider == "codex":
+                actions.extend(("steer", "interrupt"))
+            decisions = [
+                decision_view(decision, current["key"])
+                for decision in current["decisions"].values()
+                if not decision.get("submitting")
+            ]
+            if decisions:
+                actions.append("answer")
         return {
-            "actions": [] if current or thread["archived"] else ["send"],
+            "actions": actions,
             "turn": latest,
-            "requests": [],
+            "requests": decisions,
             "text": current["reply"] if current else "",
+        }
+
+    def decision_view(decision, key, choice=None):
+        return {
+            "id": decision["id"],
+            "request_id": str(key),
+            "question_entry_id": decision["id"],
+            "prompt": decision["prompt"],
+            "closed": choice is not None,
+            "choice": choice,
         }
 
     @api.get("/meta")
@@ -291,5 +318,63 @@ def router(runtime):
         if (command.get("target_id"), command.get("thread_id")) != (str(target.id), thread["id"]):
             raise HTTPException(404, "This turn was not found on the selected thread.")
         return receipt(instance_id, request_id, command)
+
+    @api.post("/instances/{instance_id}/turns/{request_id}/{action}", status_code=202)
+    async def control(
+        instance_id: str,
+        request_id: UUID,
+        action: str,
+        body: Control,
+        idempotency_key: Annotated[UUID, Header()],
+    ):
+        if action not in ("steer", "interrupt"):
+            raise HTTPException(404, "Unknown turn control.")
+        target, thread = resolve(instance_id)
+        active = runtime.active_turn(target, thread["id"])
+        if active and active["key"] == request_id and active.get("turn_id"):
+            outcome = await runtime.control(
+                target, thread["id"], active["turn_id"], idempotency_key, action, text=body.text
+            )
+            status = outcome["state"]
+        else:
+            status = "target_finished"
+        if status == "rejected":
+            raise HTTPException(409, "The remote runtime rejected the control.")
+        return {
+            "instance_id": instance_id,
+            "request_id": str(request_id),
+            "action": action,
+            "state": status,
+        }
+
+    @api.post("/instances/{instance_id}/turns/{request_id}/requests/{decision_id}/answer")
+    async def answer(
+        instance_id: str,
+        request_id: UUID,
+        decision_id: str,
+        body: Control,
+        idempotency_key: Annotated[UUID, Header()],
+    ):
+        target, thread = resolve(instance_id)
+        active = runtime.active_turn(target, thread["id"])
+        if not active or active["key"] != request_id or not active.get("turn_id"):
+            raise HTTPException(409, "The selected request is no longer active.")
+        decision = active["decisions"].get(decision_id)
+        if not decision:
+            raise HTTPException(409, "The selected request is no longer active.")
+        outcome = await runtime.control(
+            target,
+            thread["id"],
+            active["turn_id"],
+            idempotency_key,
+            "answer",
+            request_id=decision_id,
+            choice=body.choice,
+        )
+        if outcome["state"] != "delivered":
+            raise HTTPException(
+                409, outcome.get("message", "The request did not accept an answer.")
+            )
+        return decision_view(decision, request_id, body.choice)
 
     return api

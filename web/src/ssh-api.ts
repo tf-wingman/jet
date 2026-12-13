@@ -46,7 +46,15 @@ export type Activity = {
   state: string;
   turn_id?: string;
   reply: string;
-  decisions: string[];
+  actions?: ("interrupt" | "steer")[];
+  decisions: {
+    id: string;
+    prompt: {
+      title: string;
+      detail: string;
+      choices: { id: string; label: string }[];
+    };
+  }[];
 };
 
 export const sshApi = new Api("/api/v1");
