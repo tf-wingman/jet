@@ -11,6 +11,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import remarkGfm from "remark-gfm";
 import { commandKey, useAttachmentUpload, useStoredSubmission } from "./coding-api";
 import { AttachmentList, AttachmentPicker } from "./attachment-fields";
+import { ConnectionSettings } from "./connection-settings";
 import { previousThread, rememberThread } from "./inbox-selection";
 import { WorkEvidencePanel } from "./work-evidence";
 import { readingPosition, restorePosition, savedReadingPosition } from "./reading-position";
@@ -41,9 +42,11 @@ import {
   type Cluster,
 } from "./wingman-integration";
 import {
+  downloadLegacyBrowserState,
   hasLegacyState,
   importLegacyBrowser,
   matchingCluster,
+  readLegacyBrowserState,
 } from "./legacy-import";
 import "./transcript.css";
 import "./ssh-workspace.css";
@@ -98,6 +101,16 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
   function newThread() {
     setDestination(currentCluster?.id ?? current?.id ?? selected);
     showDialog(clusterItems.length ? "new" : "create-ssh");
+  }
+  function finishImport(result: ReturnType<typeof importLegacyBrowser>, cluster: Cluster) {
+    setImportStatus(
+      `Copied ${result.imported} settings and drafts.` +
+        (result.unmatched ? ` ${result.unmatched} records had an unverified endpoint.` : ""),
+    );
+    if (result.previousThread && !result.unmatched) {
+      showDialog(undefined);
+      void navigate(clusterUrl(cluster.id, result.previousThread));
+    }
   }
   return (
     <div className="coding-app">
@@ -308,25 +321,50 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
         {dialog === "preferences" && (
           <Dialog title="Preferences" close={() => showDialog(undefined)}>
             <ThemePicker />
-            <Link to="/cluster">Connect directly to an existing cluster</Link>
+            <ConnectionSettings saved={(id) => {
+              if (id === selected) setSelected("");
+              void cache.invalidateQueries({ queryKey: targetsKey });
+              void cache.invalidateQueries({ queryKey: clusterKey });
+              void cache.invalidateQueries({ queryKey: ["ssh", "directory", id] });
+              void cache.invalidateQueries({ queryKey: ["cluster-inbox", id] });
+            }} />
+            {clusters.data && <Link to="/cluster">Connect directly to an existing cluster</Link>}
             {legacyCluster && hasLegacyState() && (
               <button
                 type="button"
                 onClick={() => {
-                  const result = importLegacyBrowser(legacyCluster);
-                  setImportStatus(
-                    `Copied ${result.imported} settings and drafts.`,
-                  );
-                  if (result.previousThread) {
-                    showDialog(undefined);
-                    void navigate(
-                      clusterUrl(legacyCluster.id, result.previousThread),
-                    );
-                  }
+                  finishImport(importLegacyBrowser(legacyCluster), legacyCluster);
                 }}
               >
                 Import Wingman browser drafts and preferences
               </button>
+            )}
+            {hasLegacyState() && (
+              <button type="button" onClick={downloadLegacyBrowserState}>
+                Export Wingman browser drafts and preferences
+              </button>
+            )}
+            {!!clusterItems.length && (
+              <label>
+                Import Wingman browser export
+                <input
+                  type="file"
+                  accept="application/json,.json"
+                  onChange={(event) => {
+                    const input = event.currentTarget;
+                    const file = input.files?.[0];
+                    input.value = "";
+                    if (!file) return;
+                    void readLegacyBrowserState(file).then((state) => {
+                      const cluster = matchingCluster(clusterItems, state);
+                      if (!cluster) throw new Error("Add and verify the cluster from the browser export first.");
+                      finishImport(importLegacyBrowser(cluster, state), cluster);
+                    }).catch((error: unknown) => {
+                      setImportStatus(error instanceof Error ? error.message : "The browser export could not be read.");
+                    });
+                  }}
+                />
+              </label>
             )}
             {importStatus && <p role="status">{importStatus}</p>}
           </Dialog>

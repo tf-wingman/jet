@@ -20,6 +20,15 @@ class Conflict(RuntimeError):
     pass
 
 
+Registration = Literal["enabled", "disabled", "detached"]
+
+
+class ConnectionUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    label: str | None = Field(default=None, min_length=1, max_length=100)
+    registration: Registration | None = None
+
+
 class SshSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     label: str = Field(min_length=1, max_length=100)
@@ -51,6 +60,7 @@ class Target(SshSettings):
     account: str
     hostname: str
     version: str
+    registration: Registration = "enabled"
 
     def public(self):
         return self.model_dump(mode="json", exclude={"password_file"})
@@ -122,13 +132,25 @@ class State:
                 and target.provider == existing.provider
             )
             if same_account and (target.provider == "codex" or target.port == existing.port):
+                if existing.registration == "detached":
+                    return self.save_target(target.model_copy(update={"id": existing.id}))
                 raise Conflict(f"The selected remote runtime is already saved as {existing.label}.")
+        return self.save_target(target)
+
+    @property
+    def active_targets(self):
+        return {
+            key: value for key, value in self.targets.items() if value.registration == "enabled"
+        }
+
+    def save_target(self, target: Target):
         records = {**self.targets, target.id: target}
         self.save(
             self.connections_file,
             {str(key): value.model_dump(mode="json") for key, value in records.items()},
         )
         self.targets = records
+        return target
 
     def remember_threads(self, items):
         observed = {str(uuid5(UUID(item["target"]), item["id"])): item for item in items}

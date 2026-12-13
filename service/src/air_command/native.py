@@ -89,7 +89,7 @@ def router(runtime):
     def clusters():
         return [
             NativeCluster(profile)
-            for profile in (runtime.clusters.records.values() if runtime.clusters else ())
+            for profile in (runtime.clusters.active.values() if runtime.clusters else ())
         ]
 
     def translate_turn(instance_id, receipt):
@@ -115,10 +115,10 @@ def router(runtime):
             raise HTTPException(404, "The saved thread reference is unavailable.")
         target_id = UUID(thread["target"])
         if thread.get("cluster_instance") and runtime.clusters:
-            profile = runtime.clusters.records.get(target_id)
+            profile = runtime.clusters.active.get(target_id)
             if profile:
                 return NativeCluster(profile), thread
-        target = state.targets.get(target_id)
+        target = state.active_targets.get(target_id)
         if not target:
             raise HTTPException(404, "The original connection is unavailable.")
         return target, thread
@@ -205,7 +205,7 @@ def router(runtime):
                 "connector": target.provider,
                 "reachability": "reachable",
             }
-            for target in state.targets.values()
+            for target in state.active_targets.values()
         ]
         for cluster, items in await across_clusters("nodes"):
             for item in items:
@@ -289,7 +289,7 @@ def router(runtime):
                 "compatible_template_ids": [DIRECT],
             }
             for name in TOOLS
-            if any(target.provider == name for target in state.targets.values())
+            if any(target.provider == name for target in state.active_targets.values())
         ]
         for cluster, remote in await across_clusters("harnesses"):
             items.extend(
@@ -308,11 +308,11 @@ def router(runtime):
         prefix, delimiter, _ = node_id.partition(":")
         id = UUID(prefix)
         if delimiter and runtime.clusters:
-            profile = runtime.clusters.records.get(id)
+            profile = runtime.clusters.active.get(id)
             if profile:
                 return NativeCluster(profile)
-        elif not delimiter and id in state.targets:
-            return state.targets[id]
+        elif not delimiter and id in state.active_targets:
+            return state.active_targets[id]
         raise HTTPException(404, "The selected node connection is unavailable.")
 
     @api.get("/coding-tools")
@@ -333,7 +333,7 @@ def router(runtime):
     @api.get("/instances")
     async def instances(lifecycle: str = "open", cursor: str | None = None):
         archived = lifecycle == "ended"
-        targets = dict(state.targets)
+        targets = state.active_targets
         cluster_targets = {cluster.profile.id: cluster for cluster in clusters()}
         targets.update(cluster_targets)
         cursors = json.loads(cursor) if cursor else {str(key): None for key in targets}

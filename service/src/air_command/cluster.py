@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .state import Conflict, State, Target
+from .state import Conflict, ConnectionUpdate, Registration, State, Target
 
 _UUID = r"[0-9a-fA-F-]{36}"
 _INSTANCE = rf"instances/{_UUID}"
@@ -71,6 +71,7 @@ class Cluster(ClusterSettings):
     services: dict[str, str]
     legacy_endpoints: list[str] = Field(default_factory=list)
     deployment: str | None = None
+    registration: Registration = "enabled"
 
     def public(self):
         return {
@@ -82,6 +83,7 @@ class Cluster(ClusterSettings):
             "file_store": self.file_store is not None,
             "legacy_endpoints": [self.hangar, *self.legacy_endpoints],
             "deployment": self.deployment,
+            "registration": self.registration,
         }
 
 
@@ -127,6 +129,21 @@ class Clusters:
         self.members = State.read(self.membership_file)
         self.lock = asyncio.Lock()
 
+    @property
+    def active(self):
+        return {
+            key: value for key, value in self.records.items() if value.registration == "enabled"
+        }
+
+    def save_cluster(self, cluster: Cluster):
+        records = {**self.records, cluster.id: cluster}
+        State.save(
+            self.config,
+            {str(key): record.model_dump(mode="json") for key, record in records.items()},
+        )
+        self.records = records
+        return cluster
+
     async def probe(self, settings: ClusterSettings):
         services = {}
         deployment = None
@@ -148,17 +165,18 @@ class Clusters:
     async def add(self, settings: ClusterSettings):
         cluster = await self.probe(settings)
         async with self.lock:
-            if any(existing.identity == cluster.identity for existing in self.records.values()):
-                raise Conflict("This Wingman cluster is already connected.")
+            for existing in self.records.values():
+                if existing.identity != cluster.identity:
+                    continue
+                if existing.registration != "detached":
+                    raise Conflict("This Wingman cluster is already connected.")
+                cluster = cluster.model_copy(
+                    update={"id": existing.id, "legacy_endpoints": existing.legacy_endpoints}
+                )
+                break
             # Set the ownership index before the connection becomes selectable.
             await self.refresh(cluster)
-            records = {**self.records, cluster.id: cluster}
-            State.save(
-                self.config,
-                {str(key): record.model_dump(mode="json") for key, record in records.items()},
-            )
-            self.records = records
-        return cluster
+            return self.save_cluster(cluster)
 
     async def refresh(self, cluster: Cluster):
         known = self.bindings.get(str(cluster.id), {})
@@ -231,7 +249,7 @@ class Clusters:
         if self.owned(target, native_id):
             raise Conflict("Open this managed thread through its Wingman cluster.")
         async with self.lock:
-            for record in self.records.values():
+            for record in self.active.values():
                 members = self.members.get(str(record.id), [])
                 shared_host = any(same_account(target, member) for member in members)
                 if shared_host:
@@ -249,8 +267,9 @@ def router(clusters: Clusters):
     api = APIRouter(prefix="/api/v1/clusters")
 
     @api.get("")
-    async def directory():
-        return {"items": [cluster.public() for cluster in clusters.records.values()]}
+    async def directory(include_inactive: bool = False):
+        records = clusters.records if include_inactive else clusters.active
+        return {"items": [cluster.public() for cluster in records.values()]}
 
     @api.post("", status_code=201)
     async def add(settings: ClusterSettings):
@@ -259,6 +278,18 @@ def router(clusters: Clusters):
     @api.post("/probe")
     async def probe(settings: ClusterSettings):
         return (await clusters.probe(settings)).public()
+
+    @api.patch("/{cluster_id}")
+    async def change_cluster(cluster_id: UUID, update: ConnectionUpdate):
+        async with clusters.lock:
+            current = clusters.records.get(cluster_id)
+            if current is None:
+                raise HTTPException(404, "The saved cluster is unavailable.")
+            if update.registration == "enabled":
+                await clusters.refresh(current)
+            return clusters.save_cluster(
+                current.model_copy(update=update.model_dump(exclude_none=True))
+            ).public()
 
     @api.post("/{cluster_id}/legacy-endpoints")
     async def verify_legacy_endpoint(cluster_id: UUID, settings: ClusterSettings):
@@ -281,17 +312,12 @@ def router(clusters: Clusters):
                     "deployment": observed.deployment or existing.deployment,
                 }
             )
-            records = {**clusters.records, cluster_id: updated}
-            State.save(
-                clusters.config,
-                {str(key): value.model_dump(mode="json") for key, value in records.items()},
-            )
-            clusters.records = records
+            clusters.save_cluster(updated)
         return updated.public()
 
     @api.api_route("/{cluster_id}/{service}/{path:path}", methods=["GET", "POST", "PATCH", "PUT"])
     async def forward(cluster_id: UUID, service: str, path: str, request: Request):
-        cluster = clusters.records.get(cluster_id)
+        cluster = clusters.active.get(cluster_id)
         if cluster is None:
             raise HTTPException(404, "The saved cluster is unavailable.")
         pattern = _PATTERNS.get(service, {}).get(request.method)

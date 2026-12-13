@@ -200,5 +200,25 @@ test("imports an old browser draft into the verified cluster without replaying i
     thread,
   );
   expect(migrated).toBe(saved);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", {
+    name: "Export Wingman browser drafts and preferences",
+  }).click();
+  const file = await download;
+  const filename = await file.path();
+  expect(filename).toBeTruthy();
+  await page.evaluate(() => {
+    sessionStorage.clear();
+    localStorage.clear();
+  });
+  await page.getByLabel("Import Wingman browser export").setInputFiles(filename!);
+  await expect(page.getByRole("status").filter({ hasText: /Copied 2/ })).toBeVisible();
+  const restored = await page.evaluate(
+    (thread) => sessionStorage.getItem(
+      `air-command-draft:${location.origin}/api/v1/clusters/cluster/hangar/${thread}`,
+    ),
+    thread,
+  );
+  expect(restored).toBe(saved);
   expect(writes).toBe(0);
 });

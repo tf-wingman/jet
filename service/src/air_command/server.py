@@ -27,7 +27,7 @@ from .codex import CodexDisconnected, CodexError
 from .migration import import_profile
 from .opencode import OpenCodeError
 from .runtime import Runtime
-from .state import Conflict, SshSettings, State, data_directory
+from .state import Conflict, ConnectionUpdate, SshSettings, State, data_directory
 
 DEFAULT_PORT = 58426
 
@@ -160,10 +160,12 @@ def application(
             status = 400
         return JSONResponse({"message": str(error)}, status)
 
-    def target(target_id: UUID):
+    def target(target_id: UUID, *, include_inactive=False):
         record = state.targets.get(target_id)
         if record is None:
             raise HTTPException(404, "This connection is unavailable.")
+        if not include_inactive and record.registration != "enabled":
+            raise Conflict("Reconnect this SSH connection from Preferences.")
         return record
 
     @app.post("/api/v1/login")
@@ -198,8 +200,9 @@ def application(
         return {"service": "air_command", "api_major": 1}
 
     @app.get("/api/v1/targets")
-    async def targets():
-        return {"items": [record.public() for record in state.targets.values()]}
+    async def targets(include_inactive: bool = False):
+        records = state.targets if include_inactive else state.active_targets
+        return {"items": [record.public() for record in records.values()]}
 
     @app.post("/api/v1/targets/probe")
     async def probe(settings: SshSettings):
@@ -208,8 +211,25 @@ def application(
     @app.post("/api/v1/targets", status_code=201)
     async def add_target(settings: SshSettings):
         remote = await runtime.probe(settings)
-        state.add(remote)
-        return remote.public()
+        return state.add(remote).public()
+
+    @app.patch("/api/v1/targets/{target_id}")
+    async def change_target(target_id: UUID, update: ConnectionUpdate):
+        current = target(target_id, include_inactive=True)
+        changes = update.model_dump(exclude_none=True)
+        if update.registration in ("disabled", "detached"):
+            if any(owner == target_id for owner, _ in runtime.turns):
+                raise Conflict("Finish the active turns on this connection before disconnecting.")
+        elif update.registration == "enabled":
+            settings = SshSettings.model_validate(
+                current.model_dump(include=set(SshSettings.model_fields))
+            )
+            observed = await runtime.probe(settings)
+            if (observed.account, observed.hostname) != (current.account, current.hostname):
+                raise Conflict("This SSH alias now resolves to a different account or host.")
+            changes["version"] = observed.version
+            current = target(target_id, include_inactive=True)
+        return state.save_target(current.model_copy(update=changes)).public()
 
     @app.get("/api/v1/targets/{target_id}/threads")
     async def threads(target_id: UUID, cursor: str | None = None, archived: bool = False):
@@ -343,7 +363,7 @@ def main():
     parser.add_argument(
         "action",
         nargs="?",
-        choices=("serve", "login-url", "connections", "import-wingman"),
+        choices=("serve", "login-url", "connections", "configure-connection", "import-wingman"),
         default="serve",
     )
     parser.add_argument("--legacy-config", type=Path)
@@ -354,6 +374,9 @@ def main():
     parser.add_argument("--legacy-port", type=int, help="Also serve the previous Coding origin.")
     parser.add_argument("--socket", type=Path)
     parser.add_argument("--without-wingman", action="store_true")
+    parser.add_argument("--connection", type=UUID)
+    parser.add_argument("--label")
+    parser.add_argument("--registration", choices=("enabled", "disabled", "detached"))
     args = parser.parse_args()
     config = data_directory("XDG_CONFIG_HOME", ".config")
     state_path = data_directory("XDG_STATE_HOME", ".local/state")
@@ -369,11 +392,31 @@ def main():
                 print(response.json()["url"])
             elif args.action == "connections":
                 for endpoint in ("targets", "clusters"):
-                    result = client.get(f"/api/v1/{endpoint}")
+                    result = client.get(f"/api/v1/{endpoint}?include_inactive=true")
                     if endpoint == "clusters" and result.status_code == 404:
                         continue
                     for item in result.raise_for_status().json()["items"]:
-                        print(item["id"], item["provider"], item["label"])
+                        print(item["id"], item["provider"], item["registration"], item["label"])
+            elif args.action == "configure-connection":
+                changes = ConnectionUpdate(label=args.label, registration=args.registration)
+                if args.connection is None or not changes.model_dump(exclude_none=True):
+                    parser.error("Supply --connection and either --label or --registration.")
+                for endpoint in ("targets", "clusters"):
+                    response = client.patch(
+                        f"/api/v1/{endpoint}/{args.connection}",
+                        json=changes.model_dump(exclude_none=True),
+                    )
+                    if response.status_code != 404:
+                        if response.is_error:
+                            parser.exit(
+                                1,
+                                response.json().get("message", "Connection update failed.") + "\n",
+                            )
+                        record = response.json()
+                        print(record["id"], record["registration"], record["label"])
+                        break
+                else:
+                    parser.error("The saved connection was not found.")
             else:
                 legacy = (
                     args.legacy_config

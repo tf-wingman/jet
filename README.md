@@ -65,3 +65,9 @@ same cluster identity. It writes an independent native profile and preserves any
 existing edits. The command prints the path for use with `--config`.
 Use `~/.local/bin/air-command-service connections` to look up a saved ID.
 Both native clients accept `--url cluster:ID` for a saved cluster.
+
+Use **Preferences** in the browser to rename, reconnect, disable, or detach a
+saved connection. Native clients also share changes made with
+`air-command-service configure-connection --connection ID --registration disabled`.
+Choose `enabled` to verify the original provider and reconnect. A detached
+connection keeps its identity for recovery if you add the same provider again.

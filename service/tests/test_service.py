@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from air_command.server import application
-from air_command.state import Conflict, State
+from air_command.state import Conflict, State, Target
 
 
 def test_command_key_survives_restart_and_preserves_target(tmp_path):
@@ -46,6 +46,32 @@ def test_native_reader_keys_include_the_ssh_target(tmp_path):
     assert reopened.threads == refs
     reordered = reopened.remember_threads(list(reversed(list(refs.values()))))
     assert reordered == refs
+
+
+def test_detached_ssh_connection_restores_the_same_identity(tmp_path):
+    config = tmp_path / "config"
+    data = tmp_path / "state"
+    state = State(config, data)
+    record = state.add(
+        Target(
+            id=uuid4(),
+            label="Build host",
+            alias="build",
+            provider="codex",
+            account="dev",
+            hostname="build",
+            version="1",
+        )
+    )
+    key = uuid4()
+    state.reserve(record.id, key, "send", ["thread", "Prompt"])
+    state.save_target(record.model_copy(update={"registration": "detached"}))
+    state = State(config, data)
+    assert not state.active_targets
+    assert state.commands[str(key)]["target_id"] == str(record.id)
+    reconnected = state.add(record.model_copy(update={"id": uuid4(), "label": "Renamed"}))
+    assert reconnected.id == record.id
+    assert state.active_targets[record.id].label == "Renamed"
 
 
 def test_previous_browser_origin_has_the_same_authentication(tmp_path):
