@@ -77,6 +77,15 @@ class OpenCode:
             raise OpenCodeError(502, "OpenCode returned a different session.")
         return data
 
+    async def rename(self, session_id: str, title: str):
+        await self.request("PATCH", self.session_path(session_id), json={"title": title})
+        return await self.read_session(session_id)
+
+    async def switch_model(self, session_id: str, model: str):
+        await self.request(
+            "POST", f"{self.session_path(session_id)}/model", json={"model": model_reference(model)}
+        )
+
     async def list_messages(self, session_id: str, cursor=None, *, limit=50):
         params = {"limit": limit, "order": "desc"}
         if cursor:
@@ -143,3 +152,10 @@ class OpenCode:
                     if size > 1024 * 1024:
                         raise OpenCodeError(502, "An OpenCode event exceeded the size limit.")
                     lines.append(line[5:].removeprefix(" "))
+
+
+def model_reference(model: str):
+    provider, delimiter, name = model.partition("/")
+    if not delimiter or not provider or not name:
+        raise ValueError("Choose an OpenCode model with a provider and a model ID.")
+    return {"providerID": provider, "modelID": name}

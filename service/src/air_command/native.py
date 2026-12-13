@@ -8,7 +8,7 @@ from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Header, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import ssh
@@ -36,8 +36,8 @@ def native_instance(key, target, thread, reachability="reachable"):
         "base_group": "direct",
         "workspace": thread["workspace"],
         "connector": target.provider,
-        "model": "",
-        "effort": "",
+        "model": thread.get("model") or "",
+        "effort": thread.get("effort") or "",
         "status": "ended" if thread.get("archived") else "idle",
         "reachability": reachability,
         "conversation_id": key,
@@ -51,6 +51,7 @@ class NewThread(BaseModel):
     workspace: str = Field(min_length=1, max_length=4096)
     harness_id: str
     model: str | None = None
+    effort: str | None = None
 
 
 class NewTurn(BaseModel):
@@ -61,6 +62,11 @@ class NewTurn(BaseModel):
 class Control(BaseModel):
     text: str | None = Field(default=None, max_length=131072)
     choice: str | None = None
+
+
+class AdjustModel(BaseModel):
+    model: str
+    effort: str
 
 
 def router(runtime):
@@ -200,7 +206,15 @@ def router(runtime):
         target = state.targets.get(node_id)
         if target is None:
             raise HTTPException(404, "The SSH target is unavailable.")
-        return [{"connector": target.provider, "models": []}]
+        return [
+            {
+                "connector": target.provider,
+                "models": [
+                    {"model": model["id"], "efforts": model["efforts"] or ["default"]}
+                    for model in await runtime.models(target)
+                ],
+            }
+        ]
 
     @api.get("/instances")
     async def instances(lifecycle: str = "open", cursor: str | None = None):
@@ -249,7 +263,12 @@ def router(runtime):
         if body.harness_id != target.provider:
             raise HTTPException(409, "Choose the coding tool configured for this SSH target.")
         result = await runtime.create(
-            target, idempotency_key, body.workspace, body.label, body.model or None
+            target,
+            idempotency_key,
+            body.workspace,
+            body.label,
+            body.model or None,
+            body.effort if body.effort not in ("", "default") else None,
         )
         thread = result.get("thread")
         if not thread:
@@ -262,7 +281,21 @@ def router(runtime):
     @api.get("/instances/{instance_id}")
     async def instance(instance_id: str):
         target, thread = resolve(instance_id)
-        return native_instance(instance_id, target, thread)
+        settings = state.settings(target.id, thread["id"])
+        return JSONResponse(
+            native_instance(instance_id, target, {**thread, **settings}),
+            headers={"ETag": f'"{settings.get("revision", 0)}"'},
+        )
+
+    @api.patch("/instances/{instance_id}/settings")
+    async def settings(instance_id: str, body: AdjustModel, if_match: Annotated[str, Header()]):
+        target, thread = resolve(instance_id)
+        selection = body.model_dump()
+        if selection["effort"] == "default":
+            selection["effort"] = None
+        updated = await runtime.manage(target, thread["id"], selection, int(if_match.strip('"')))
+        state.remember_threads([updated])
+        return native_instance(instance_id, target, updated)
 
     @api.get("/conversations/{instance_id}/entries")
     async def history(instance_id: str, cursor: str | None = None):

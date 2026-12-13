@@ -36,6 +36,7 @@ class CreateThread(BaseModel):
     workspace: str = Field(min_length=1, max_length=4096)
     title: str = Field(min_length=1, max_length=200)
     model: str | None = None
+    effort: str | None = None
 
 
 class SendPrompt(BaseModel):
@@ -52,6 +53,14 @@ class ControlTurn(BaseModel):
     text: str | None = Field(default=None, max_length=131072)
     request_id: str | None = None
     choice: str | None = None
+
+
+class ThreadSettings(BaseModel):
+    revision: int = Field(ge=0)
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    model: str | None = None
+    effort: str | None = None
+    archived: bool | None = None
 
 
 def application(
@@ -204,15 +213,26 @@ def application(
     async def threads(target_id: UUID, cursor: str | None = None, archived: bool = False):
         return await runtime.directory(target(target_id), cursor, archived=archived)
 
+    @app.get("/api/v1/targets/{target_id}/models")
+    async def models(target_id: UUID, workspace: str | None = None):
+        return {"items": await runtime.models(target(target_id), workspace)}
+
     @app.post("/api/v1/targets/{target_id}/threads")
     async def create_thread(target_id: UUID, body: CreateThread):
         return await runtime.create(
-            target(target_id), body.key, body.workspace, body.title, body.model
+            target(target_id), body.key, body.workspace, body.title, body.model, body.effort
         )
 
     @app.get("/api/v1/targets/{target_id}/threads/{thread_id}")
     async def history(target_id: UUID, thread_id: str, cursor: str | None = None):
         return await runtime.history(target(target_id), thread_id, cursor)
+
+    @app.patch("/api/v1/targets/{target_id}/threads/{thread_id}")
+    async def settings(target_id: UUID, thread_id: str, body: ThreadSettings):
+        changes = body.model_dump(exclude={"revision"}, exclude_unset=True, exclude_none=True)
+        if not changes:
+            raise HTTPException(400, "Select a thread setting to change.")
+        return await runtime.manage(target(target_id), thread_id, changes, body.revision)
 
     @app.post("/api/v1/targets/{target_id}/threads/{thread_id}/turns", status_code=202)
     async def send(target_id: UUID, thread_id: str, body: SendPrompt):

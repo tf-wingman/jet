@@ -26,8 +26,12 @@ export type RemoteThread = {
   updated: number | null;
   activity: string | null;
   archived: boolean;
+  model?: string;
+  effort?: string;
+  revision?: number;
 };
 
+export type SshModel = { id: string; label: string; efforts: string[] };
 export type ThreadPage = { items: RemoteThread[]; next_cursor: string | null };
 export type Message = { id: string; role: "user" | "assistant"; text: string };
 export type History = {

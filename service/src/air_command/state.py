@@ -66,12 +66,14 @@ class State:
         self.connections_file = config / "connections.json"
         self.journal_file = state / "commands.json"
         self.threads_file = state / "threads.json"
+        self.settings_file = state / "thread-settings.json"
         self.targets = {
             UUID(key): Target.model_validate(value)
             for key, value in self.read(self.connections_file).items()
         }
         self.commands = self.read(self.journal_file)
         self.threads = self.read(self.threads_file)
+        self.thread_settings = self.read(self.settings_file)
 
     @staticmethod
     def read(path):
@@ -135,6 +137,18 @@ class State:
             self.save(self.threads_file, threads)
             self.threads = threads
         return observed
+
+    def settings(self, target: UUID, thread: str):
+        return self.thread_settings.get(str(uuid5(target, thread)), {})
+
+    def change_settings(self, target: UUID, thread: str, changes: dict):
+        ref = str(uuid5(target, thread))
+        current = self.settings(target, thread)
+        result = {**current, **changes, "revision": current.get("revision", 0) + 1}
+        index = {**self.thread_settings, ref: result}
+        self.save(self.settings_file, index)
+        self.thread_settings = index
+        return result
 
     def reserve(self, target: UUID, key: UUID, operation: str, payload):
         key = str(key)

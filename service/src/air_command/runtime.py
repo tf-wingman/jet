@@ -6,12 +6,13 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4, uuid5
+from weakref import WeakValueDictionary
 
 import httpx
 
 from . import ssh
 from .codex import Codex, CodexDisconnected, CodexError
-from .opencode import OpenCode, OpenCodeError
+from .opencode import OpenCode, OpenCodeError, model_reference
 from .state import Conflict, SshSettings, State, Target
 
 if TYPE_CHECKING:
@@ -41,6 +42,7 @@ class Runtime:
         self.clusters = clusters
         self.turns = {}
         self.jobs = set()
+        self.settings_locks = WeakValueDictionary()
 
     async def probe(self, settings: SshSettings):
         account, hostname = await host_identity(settings.alias)
@@ -72,17 +74,20 @@ class Runtime:
                 page = await remote.list_threads(cursor, archived=archived)
                 next_cursor = page["nextCursor"]
             else:
-                if archived:
-                    return {"items": [], "next_cursor": None}
                 page = await remote.list_sessions(cursor)
                 next_cursor = page["cursor"]["next"]
             owned = self.clusters.owned if self.clusters else lambda *_: False
+            items = []
+            for item in page["data"]:
+                if owned(target.provider, item["id"]):
+                    continue
+                chosen = self.state.settings(target.id, item["id"])
+                hidden = chosen.get("archived", False)
+                if target.provider == "opencode" and hidden != archived:
+                    continue
+                items.append({**thread_summary(target, item, archived), **chosen})
             return {
-                "items": [
-                    thread_summary(target, item, archived)
-                    for item in page["data"]
-                    if not owned(target.provider, item["id"])
-                ],
+                "items": items,
                 "next_cursor": next_cursor,
             }
 
@@ -99,13 +104,86 @@ class Runtime:
                 items = opencode_messages(page["data"])
                 next_cursor = page["cursor"]["next"]
         return {
-            "thread": thread_summary(target, native),
+            "thread": {
+                **thread_summary(target, native),
+                **self.state.settings(target.id, native_id),
+            },
             "items": items,
             "next_cursor": next_cursor,
         }
 
-    async def create(self, target: Target, key: UUID, workspace: str, label: str, model=None):
-        payload = [workspace, label, model]
+    async def manage(self, target: Target, thread: str, changes: dict, revision: int):
+        lock = self.settings_locks.setdefault((target.id, thread), asyncio.Lock())
+        async with lock:
+            return await self.apply_settings(target, thread, changes, revision)
+
+    async def apply_settings(self, target: Target, thread: str, changes: dict, revision: int):
+        if self.clusters:
+            await self.clusters.require_independent(target, thread)
+        if self.active_turn(target, thread):
+            raise Conflict("Wait for this turn to finish before changing the thread.")
+        current = self.state.settings(target.id, thread)
+        if current.get("revision", 0) != revision:
+            raise Conflict("Refresh the thread before changing settings from an older view.")
+        async with self.remote(target) as remote:
+            if target.provider == "codex":
+                native = await remote.read_thread(thread)
+                if native.get("status", {}).get("type") == "active":
+                    raise Conflict("Wait for this turn to finish before changing the thread.")
+                if "title" in changes:
+                    await remote.rename(thread, changes["title"])
+                    native["name"] = changes["title"]
+                if "archived" in changes:
+                    method = "thread/archive" if changes["archived"] else "thread/unarchive"
+                    await remote.call(method, {"threadId": thread})
+            else:
+                native = await remote.read_session(thread)
+                if await remote.active(thread):
+                    raise Conflict("Wait for this turn to finish before changing the thread.")
+                if "title" in changes:
+                    native = await remote.rename(thread, changes["title"])
+                if changes.get("model"):
+                    await remote.switch_model(thread, changes["model"])
+        preferences = self.state.change_settings(target.id, thread, changes)
+        return {**thread_summary(target, native), **preferences}
+
+    async def models(self, target: Target, workspace: str | None = None):
+        async with self.remote(target) as remote:
+            if target.provider == "codex":
+                cursor = None
+                models = []
+                while True:
+                    page = await remote.call("model/list", {"cursor": cursor, "limit": 100})
+                    models.extend(
+                        {
+                            "id": item["model"],
+                            "label": item.get("displayName") or item["model"],
+                            "efforts": [
+                                effort["reasoningEffort"]
+                                for effort in item.get("supportedReasoningEfforts", [])
+                            ],
+                        }
+                        for item in page["data"]
+                    )
+                    cursor = page.get("nextCursor")
+                    if not cursor:
+                        return models
+            canonical = await ssh.workspace(target.alias, workspace) if workspace else None
+            items = await remote.list_models(canonical)
+            return [
+                {
+                    "id": f"{item['providerID']}/{item['modelID']}",
+                    "label": f"{item['name']} · {item['providerID']}",
+                    "efforts": [],
+                }
+                for item in items
+                if item.get("enabled")
+            ]
+
+    async def create(
+        self, target: Target, key: UUID, workspace: str, label: str, model=None, effort=None
+    ):
+        payload = [workspace, label, model, effort]
         previous, fresh = self.state.reserve(target.id, key, "create", payload)
         if not fresh and (previous["state"] != "pending" or target.provider == "codex"):
             return self.recover(key, previous)
@@ -115,9 +193,7 @@ class Runtime:
                 if target.provider == "codex":
                     native = await remote.create(canonical, label, model)
                 else:
-                    reference = (
-                        dict(zip(("providerID", "modelID"), model.split("/", 1))) if model else None
-                    )
+                    reference = model_reference(model) if model else None
                     native = await remote.create(canonical, label, key, reference)
         except (CodexError, Conflict, ValueError, OpenCodeError, ssh.SshError) as error:
             if isinstance(error, OpenCodeError) and error.status >= 500:
@@ -127,6 +203,8 @@ class Runtime:
             return self.state.settle(
                 key, "uncertain", message="The remote creation was not confirmed."
             )
+        if model or effort:
+            self.state.change_settings(target.id, native["id"], {"model": model, "effort": effort})
         return self.state.settle(key, "completed", thread=thread_summary(target, native))
 
     @staticmethod
@@ -141,6 +219,9 @@ class Runtime:
     async def send(self, target: Target, thread: str, key: UUID, text: str, model, effort):
         if self.clusters:
             await self.clusters.require_independent(target, thread)
+        settings = self.state.settings(target.id, thread)
+        model = model or settings.get("model")
+        effort = effort or settings.get("effort")
         scope = (target.id, thread)
         active = self.turns.get(scope)
         if active is not None:
@@ -183,7 +264,7 @@ class Runtime:
         run = (
             self.run_codex(target, thread, turn, model, effort)
             if target.provider == "codex"
-            else self.run_opencode(target, thread, turn)
+            else self.run_opencode(target, thread, turn, model)
         )
         job = asyncio.create_task(run)
         self.jobs.add(job)
@@ -285,11 +366,13 @@ class Runtime:
             )
         return self.state.settle(key, "delivered")
 
-    async def run_opencode(self, target: Target, thread: str, turn: dict):
+    async def run_opencode(self, target: Target, thread: str, turn: dict, model=None):
         key = turn["key"]
         try:
             async with self.remote(target) as remote:
                 await remote.read_session(thread)
+                if model and not await remote.active(thread):
+                    await remote.switch_model(thread, model)
                 result = await remote.prompt(thread, turn["text"], key)
                 message_id = result["id"]
                 turn.update(state="queued", turn_id=message_id, remote=remote)

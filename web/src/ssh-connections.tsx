@@ -1,13 +1,15 @@
 import { Dialog } from "@air-command/ui";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { commandKey } from "./coding-api";
 import {
   type Operation,
   type RemoteThread,
+  type SshModel,
   type Target,
   type TargetForm,
   targetPath,
+  sshApi,
   tool,
   write,
 } from "./ssh-api";
@@ -150,7 +152,13 @@ export function AddHost({
   );
 }
 
-type Create = { key: string; workspace: string; title: string };
+type Create = {
+  key: string;
+  workspace: string;
+  title: string;
+  model?: string;
+  effort?: string;
+};
 
 export function CreateRemoteThread({
   targets,
@@ -168,6 +176,8 @@ export function CreateRemoteThread({
   const [target, setTarget] = useState(selected ?? targets[0]?.id ?? "");
   const [title, setTitle] = useState("");
   const [workspace, setWorkspace] = useState("");
+  const [model, setModel] = useState("");
+  const [effort, setEffort] = useState("");
   const [request, setRequest] = useState<Create>();
   const create = useMutation({
     mutationFn: (request: Create) =>
@@ -188,6 +198,8 @@ export function CreateRemoteThread({
             key: commandKey(),
             workspace: workspace.trim(),
             title: title.trim(),
+            model: model || undefined,
+            effort: effort || undefined,
           };
           setRequest(body);
           create.mutate(body);
@@ -202,6 +214,8 @@ export function CreateRemoteThread({
               onChange={(event) => {
                 setTarget(event.target.value);
                 setWorkspace("");
+                setModel("");
+                setEffort("");
               }}
             >
               <option value="">Select a connection</option>
@@ -231,6 +245,15 @@ export function CreateRemoteThread({
             />
           </label>
         </fieldset>
+        {target && !request && (
+          <SshModelFields
+            target={target}
+            model={model}
+            effort={effort}
+            setModel={setModel}
+            setEffort={setEffort}
+          />
+        )}
         {create.error && <p role="alert">{create.error.message}</p>}
         {create.data?.message && <p role="status">{create.data.message}</p>}
         <div className="dialog-actions">
@@ -254,5 +277,70 @@ export function CreateRemoteThread({
         </div>
       </form>
     </Dialog>
+  );
+}
+
+export function SshModelFields({
+  target,
+  model,
+  effort,
+  setModel,
+  setEffort,
+}: {
+  target: string;
+  model: string;
+  effort: string;
+  setModel: (model: string) => void;
+  setEffort: (effort: string) => void;
+}) {
+  const choices = useQuery({
+    queryKey: ["ssh", "models", target],
+    queryFn: ({ signal }) =>
+      sshApi.get<{ items: SshModel[] }>(
+        `targets/${encodeURIComponent(target)}/models`,
+        signal,
+      ),
+  });
+  const models = choices.data?.items ?? [];
+  const efforts = models.find((item) => item.id === model)?.efforts ?? [];
+  return (
+    <fieldset>
+      <label>
+        Model
+        <select
+          value={model}
+          onChange={(event) => {
+            setModel(event.target.value);
+            setEffort("");
+          }}
+        >
+          <option value="">Provider default</option>
+          {model && !models.some((item) => item.id === model) && (
+            <option value={model}>{model}</option>
+          )}
+          {models.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {efforts.length > 0 && (
+        <label>
+          Reasoning
+          <select
+            value={effort}
+            onChange={(event) => setEffort(event.target.value)}
+          >
+            <option value="">Model default</option>
+            {efforts.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </fieldset>
   );
 }

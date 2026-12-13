@@ -14,6 +14,7 @@ import {
   type Activity,
   type History,
   type Operation,
+  type RemoteThread,
   type Target,
   type ThreadPage,
   pageQuery,
@@ -24,7 +25,7 @@ import {
   tool,
   write,
 } from "./ssh-api";
-import { AddHost, CreateRemoteThread } from "./ssh-connections";
+import { AddHost, CreateRemoteThread, SshModelFields } from "./ssh-connections";
 import {
   AddCluster,
   ClusterConversation,
@@ -392,6 +393,7 @@ function Conversation({ target, id }: { target: Target; id: string }) {
     `air-command-ssh-send:${path}`,
   );
   const [latest, setLatest] = useState<string>();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const queryKey = ["ssh", "history", target.id, id];
   const history = useInfiniteQuery({
     queryKey,
@@ -467,7 +469,31 @@ function Conversation({ target, id }: { target: Target; id: string }) {
           </span>
           <h2>{thread?.title ?? "Conversation"}</h2>
         </div>
+        {thread && (
+          <button
+            type="button"
+            disabled={running}
+            onClick={() => setSettingsOpen(true)}
+          >
+            Thread settings
+          </button>
+        )}
       </header>
+      {thread && settingsOpen && (
+        <ThreadSettings
+          key={thread.revision ?? 0}
+          target={target}
+          thread={thread}
+          close={() => setSettingsOpen(false)}
+          saved={() => {
+            void cache.invalidateQueries({
+              queryKey: ["ssh", "directory", target.id],
+            });
+            void cache.invalidateQueries({ queryKey });
+            setSettingsOpen(false);
+          }}
+        />
+      )}
       <div className="coding-transcript">
         <div className="coding-history" tabIndex={0}>
           <ErrorNotice error={history.error} retry={() => history.refetch()} />
@@ -530,7 +556,7 @@ function Conversation({ target, id }: { target: Target; id: string }) {
             aria-label="Message"
             placeholder="Send a message…"
             value={text}
-            readOnly={!!pending}
+            readOnly={!!pending || thread.archived}
             onChange={(event) => saveDraft({ text: event.target.value })}
           />
           <div className="coding-composer-actions">
@@ -538,7 +564,12 @@ function Conversation({ target, id }: { target: Target; id: string }) {
             <button
               className="primary"
               type="submit"
-              disabled={!text.trim() || send.isPending || (running && !pending)}
+              disabled={
+                thread.archived ||
+                !text.trim() ||
+                send.isPending ||
+                (running && !pending)
+              }
             >
               {pending && !send.isPending ? "Check send" : "Send"}
             </button>
@@ -550,6 +581,94 @@ function Conversation({ target, id }: { target: Target; id: string }) {
         </form>
       )}
     </>
+  );
+}
+
+function ThreadSettings({
+  target,
+  thread,
+  close,
+  saved,
+}: {
+  target: Target;
+  thread: RemoteThread;
+  close: () => void;
+  saved: () => void;
+}) {
+  const [title, setTitle] = useState(thread.title);
+  const [model, setModel] = useState(thread.model ?? "");
+  const [effort, setEffort] = useState(thread.effort ?? "");
+  const [old, setArchived] = useState(thread.archived);
+  const save = useMutation({
+    mutationFn: () =>
+      sshApi.request(threadPath(target.id, thread.id), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          revision: thread.revision ?? 0,
+          title: title.trim() !== thread.title ? title.trim() : undefined,
+          model: model !== (thread.model ?? "") ? model : undefined,
+          effort: effort !== (thread.effort ?? "") ? effort : undefined,
+          archived: old !== thread.archived ? old : undefined,
+        }),
+      }),
+    onSuccess: saved,
+  });
+  const changed =
+    title.trim() !== thread.title ||
+    model !== (thread.model ?? "") ||
+    effort !== (thread.effort ?? "") ||
+    old !== thread.archived;
+  return (
+    <Dialog title="Thread settings" close={close}>
+      <form
+        className="coding-new-thread"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (changed && !save.isPending) save.mutate();
+        }}
+      >
+        <label>
+          Thread name
+          <input
+            required
+            maxLength={200}
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+          />
+        </label>
+        <SshModelFields
+          target={target.id}
+          model={model}
+          effort={effort}
+          setModel={setModel}
+          setEffort={setEffort}
+        />
+        <label>
+          <input
+            type="checkbox"
+            checked={old}
+            onChange={(event) => setArchived(event.target.checked)}
+          />
+          {target.provider === "codex"
+            ? "Archive thread in Codex"
+            : "Hide thread in Air Command"}
+        </label>
+        {save.error && <p role="alert">{save.error.message}</p>}
+        <div className="dialog-actions">
+          <button type="button" onClick={close}>
+            Close
+          </button>
+          <button
+            type="submit"
+            className="primary"
+            disabled={save.isPending || !changed}
+          >
+            Save
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 
