@@ -476,6 +476,7 @@ def router(runtime):
                     "commander_text": item["text"] if item["role"] == "user" else None,
                     "at": item.get("at") or now(),
                     "attachments": [],
+                    "work": item.get("work"),
                 }
                 for index, item in enumerate(entries["items"], 1)
             ],
@@ -574,7 +575,7 @@ def router(runtime):
         target, thread = resolve(instance_id)
         if isinstance(target, NativeCluster):
             return await target.get(f"instances/{thread['id']}/turns/{request_id}/work")
-        return None
+        return await runtime.work_report(target, thread["id"], request_id)
 
     @api.post("/instances/{instance_id}/turns/{request_id}/{action}", status_code=202)
     async def control(

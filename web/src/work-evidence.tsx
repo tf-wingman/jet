@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ErrorNotice, useConnection } from "@air-command/ui";
+import { type Api, ErrorNotice, useConnection } from "@air-command/ui";
 import { type WorkReport, type WorkSummary, words } from "./models";
 
 function count(n: number, singular: string, plural = singular + "s") {
@@ -71,12 +71,37 @@ export function WorkEvidence({
   target?: { path: string };
 }) {
   const { api } = useConnection();
+  return (
+    <li className="coding-work">
+      <WorkEvidencePanel
+        api={api}
+        path={`instances/${instanceId}/turns/${work.request_id}/work`}
+        work={work}
+        active={active}
+        target={target}
+      />
+    </li>
+  );
+}
+
+export function WorkEvidencePanel({
+  api,
+  path,
+  work,
+  active = false,
+  target,
+}: {
+  api: Api;
+  path: string;
+  work: WorkSummary;
+  active?: boolean;
+  target?: { path: string };
+}) {
   const [open, setOpen] = useState(false);
   const disclosure = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (target && disclosure.current) disclosure.current.open = true;
   }, [target]);
-  const path = `instances/${instanceId}/turns/${work.request_id}/work`;
   const report = useQuery({
     queryKey: [api.base, path, active],
     queryFn: ({ signal }) => api.get<WorkReport | null>(path, signal),
@@ -107,7 +132,7 @@ export function WorkEvidence({
     work.omitted ? `${work.omitted} omitted` : "",
   ].filter(Boolean);
   return (
-    <li className="coding-work">
+    <>
       <details
         ref={disclosure}
         onToggle={(event) => setOpen(event.currentTarget.open)}
@@ -202,6 +227,6 @@ export function WorkEvidence({
           {work.current}
         </p>
       )}
-    </li>
+    </>
   );
 }

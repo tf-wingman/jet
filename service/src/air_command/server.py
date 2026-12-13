@@ -236,6 +236,10 @@ def application(
             raise HTTPException(400, "Select a thread setting to change.")
         return await runtime.manage(target(target_id), thread_id, changes, body.revision)
 
+    @app.get("/api/v1/targets/{target_id}/threads/{thread_id}/work/{request_id}")
+    async def work_report(target_id: UUID, thread_id: str, request_id: UUID):
+        return await runtime.work_report(target(target_id), thread_id, request_id)
+
     @app.post("/api/v1/targets/{target_id}/threads/{thread_id}/turns", status_code=202)
     async def send(target_id: UUID, thread_id: str, body: SendPrompt):
         return await runtime.send(

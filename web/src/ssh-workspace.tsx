@@ -11,6 +11,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import remarkGfm from "remark-gfm";
 import { commandKey, useAttachmentUpload, useStoredSubmission } from "./coding-api";
 import { AttachmentList, AttachmentPicker } from "./attachment-fields";
+import { WorkEvidencePanel } from "./work-evidence";
 import type { Attachment } from "./models";
 import {
   type Activity,
@@ -529,6 +530,15 @@ function Conversation({ target, id }: { target: Target; id: string }) {
                     <Markdown remarkPlugins={[remarkGfm]}>
                       {message.text}
                     </Markdown>
+                  </div>
+                )}
+                {message.work && (
+                  <div className="coding-work">
+                    <WorkEvidencePanel
+                      api={sshApi}
+                      path={`${path}/work/${message.work.request_id}`}
+                      work={message.work}
+                    />
                   </div>
                 )}
               </article>

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from collections import OrderedDict
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -10,7 +11,7 @@ from weakref import WeakValueDictionary
 
 import httpx
 
-from . import ssh
+from . import ssh, work
 from .attachments import Files
 from .codex import Codex, CodexDisconnected, CodexError
 from .opencode import OpenCode, OpenCodeError, model_reference
@@ -45,6 +46,7 @@ class Runtime:
         self.turns = {}
         self.jobs = set()
         self.settings_locks = WeakValueDictionary()
+        self.work_reports = OrderedDict()
 
     async def probe(self, settings: SshSettings):
         account, hostname = await host_identity(settings.alias)
@@ -94,16 +96,26 @@ class Runtime:
             }
 
     async def history(self, target: Target, native_id: str, cursor=None):
+        def attach_work(entry, parts):
+            evidence = work.report(target.id, native_id, entry["id"], parts)
+            if evidence:
+                entry["work"], detail = evidence
+                scope = (target.id, native_id, detail["request_id"])
+                self.work_reports[scope] = detail
+                self.work_reports.move_to_end(scope)
+                if len(self.work_reports) > 64:
+                    self.work_reports.popitem(last=False)
+
         async with self.remote(target) as remote:
             if target.provider == "codex":
                 native = await remote.read_thread(native_id)
                 page = await remote.list_turns(native_id, cursor)
-                items = codex_messages(page["data"])
+                items = codex_messages(page["data"], attach_work)
                 next_cursor = page["nextCursor"]
             else:
                 native = await remote.read_session(native_id)
                 page = await remote.list_messages(native_id, cursor)
-                items = opencode_messages(page["data"])
+                items = opencode_messages(page["data"], attach_work)
                 next_cursor = page["cursor"]["next"]
         return {
             "thread": {
@@ -113,6 +125,18 @@ class Runtime:
             "items": items,
             "next_cursor": next_cursor,
         }
+
+    async def work_report(self, target: Target, thread: str, request: UUID):
+        scope = (target.id, thread, str(request))
+        cursor = None
+        for _ in range(12):
+            if scope in self.work_reports:
+                self.work_reports.move_to_end(scope)
+                return self.work_reports[scope]
+            cursor = (await self.history(target, thread, cursor))["next_cursor"]
+            if not cursor:
+                return self.work_reports.get(scope)
+        return self.work_reports.get(scope)
 
     async def manage(self, target: Target, thread: str, changes: dict, revision: int):
         lock = self.settings_locks.setdefault((target.id, thread), asyncio.Lock())
@@ -654,10 +678,12 @@ def thread_summary(target: Target, native: dict, archived=False):
     }
 
 
-def codex_messages(turns):
+def codex_messages(turns, attach_work):
     items = []
     for turn in reversed(turns):
-        for item in turn.get("items", ()):
+        turn_items = turn.get("items", ())
+        reply = None
+        for item in turn_items:
             if item["type"] == "userMessage":
                 text = "\n".join(
                     part["text"] for part in item["content"] if part.get("type") == "text"
@@ -668,11 +694,21 @@ def codex_messages(turns):
                 role = "assistant"
             else:
                 continue
-            items.append({"id": item["id"], "role": role, "text": text})
+            entry = {"id": item["id"], "role": role, "text": text}
+            items.append(entry)
+            if role == "assistant":
+                reply = entry
+        if reply is None:
+            evidence = {"id": "work-" + turn["id"], "role": "assistant", "text": ""}
+            attach_work(evidence, work.codex_work(turn_items))
+            if evidence.get("work"):
+                items.append(evidence)
+        else:
+            attach_work(reply, work.codex_work(turn_items))
     return items
 
 
-def opencode_messages(messages):
+def opencode_messages(messages, attach_work):
     items = []
     for item in reversed(messages):
         created = item.get("time", {}).get("created")
@@ -685,5 +721,8 @@ def opencode_messages(messages):
         elif item.get("type") == "assistant":
             parts = item.get("content", [])
             text = "\n".join(part.get("text", "") for part in parts if part.get("type") == "text")
-            items.append({"id": item["id"], "role": "assistant", "text": text, "at": at})
+            entry = {"id": item["id"], "role": "assistant", "text": text, "at": at}
+            attach_work(entry, work.opencode_work(parts))
+            if text or entry.get("work"):
+                items.append(entry)
     return items

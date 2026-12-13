@@ -1,4 +1,5 @@
 import { Api } from "@air-command/ui";
+import type { WorkSummary } from "./models";
 
 export type Target = {
   id: string;
@@ -33,7 +34,12 @@ export type RemoteThread = {
 
 export type SshModel = { id: string; label: string; efforts: string[] };
 export type ThreadPage = { items: RemoteThread[]; next_cursor: string | null };
-export type Message = { id: string; role: "user" | "assistant"; text: string };
+export type Message = {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  work?: WorkSummary;
+};
 export type History = {
   thread: RemoteThread;
   items: Message[];
