@@ -36,7 +36,7 @@ fn theme_id(index: u32) -> Option<&'static str> {
     THEMES.get(index.checked_sub(1)? as usize).copied()
 }
 
-pub fn apply(provider: &gtk::CssProvider, index: u32) {
+pub fn apply(provider: &gtk::CssProvider, index: u32, zoom: u32) {
     let manager = StyleManager::default();
     let choice = theme_id(index);
     manager.set_color_scheme(match choice {
@@ -88,7 +88,7 @@ pub fn apply(provider: &gtk::CssProvider, index: u32) {
             "#e3e7f2", "#3448a3",
         ],
     };
-    provider.load_from_data(&format!(
+    let css = format!(
         r#"
         @define-color window_bg_color {rail};
         @define-color window_fg_color {foreground};
@@ -155,5 +155,40 @@ pub fn apply(provider: &gtk::CssProvider, index: u32) {
         hover = selection,
         error = colors.bad,
         good = colors.good,
-    ));
+    );
+    provider.load_from_data(&scale_pixels(&css, zoom));
+}
+
+// Scale pixel dimensions together so text and its surrounding controls grow together.
+fn scale_pixels(css: &str, zoom: u32) -> String {
+    let mut result = String::new();
+    let mut rest = css;
+    while let Some(end) = rest.find("px") {
+        let start = rest[..end]
+            .rfind(|c: char| !c.is_ascii_digit() && c != '.')
+            .map_or(0, |i| i + 1);
+        result.push_str(&rest[..start]);
+        if let Ok(value) = rest[start..end].parse::<f64>() {
+            result.push_str(&format!("{}px", value * f64::from(zoom) / 100.0));
+        } else {
+            result.push_str(&rest[start..end + 2]);
+        }
+        rest = &rest[end + 2..];
+    }
+    result.push_str(rest);
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn scales_pixel_dimensions_without_changing_colors_or_relative_sizes() {
+        assert_eq!(
+            super::scale_pixels(
+                "font: 14px; padding: 2px; color: #123; opacity: .5; line-height: 1.2;",
+                150
+            ),
+            "font: 21px; padding: 3px; color: #123; opacity: .5; line-height: 1.2;"
+        );
+    }
 }

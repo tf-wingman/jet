@@ -519,12 +519,77 @@ impl Desktop {
             gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
         themes.set_selected(index);
-        theme::apply(&provider, index);
+        let zoom_path = self.connection.path.with_file_name("coding-desktop-zoom");
+        let zoom = Rc::new(Cell::new(
+            std::fs::read_to_string(&zoom_path)
+                .ok()
+                .and_then(|s| s.trim().parse::<u32>().ok())
+                .unwrap_or(100)
+                .clamp(50, 200),
+        ));
+        theme::apply(&provider, index, zoom.get());
+        let controls = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let group = gtk::gio::SimpleActionGroup::new();
+        for (name, label, delta) in [("out", "−", -10i32), ("reset", "100%", 0), ("in", "+", 10)]
+        {
+            let action = gtk::gio::SimpleAction::new(name, None);
+            let provider = provider.clone();
+            let zoom = zoom.clone();
+            let themes = themes.clone();
+            let path = zoom_path.clone();
+            let status = self.connection_label.downgrade();
+            action.connect_activate(move |_, _| {
+                let next = if delta == 0 {
+                    100
+                } else {
+                    (zoom.get() as i32 + delta).clamp(50, 200) as u32
+                };
+                zoom.set(next);
+                theme::apply(&provider, themes.selected(), next);
+                let saved = (|| -> std::io::Result<()> {
+                    if let Some(parent) = path.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                    std::fs::write(&path, next.to_string())
+                })();
+                if let (Err(error), Some(status)) = (saved, status.upgrade()) {
+                    set_status(&status, &format!("Saving zoom: {error}"), true);
+                }
+            });
+            group.add_action(&action);
+            let button = gtk::Button::with_label(label);
+            button.set_tooltip_text(Some(match name {
+                "out" => "Zoom out",
+                "in" => "Zoom in",
+                _ => "Reset zoom",
+            }));
+            button.set_action_name(Some(&format!("zoom.{name}")));
+            controls.append(&button);
+        }
+        self.window.insert_action_group("zoom", Some(&group));
+        if let Some(parent) = themes.parent().and_downcast::<gtk::Box>() {
+            parent.append(&controls);
+        }
+        let shortcuts = gtk::ShortcutController::new();
+        shortcuts.set_scope(gtk::ShortcutScope::Global);
+        for (trigger, action) in [
+            ("<Control>plus", "in"),
+            ("<Control>equal", "in"),
+            ("<Control>minus", "out"),
+            ("<Control>0", "reset"),
+        ] {
+            shortcuts.add_shortcut(gtk::Shortcut::new(
+                gtk::ShortcutTrigger::parse_string(trigger),
+                Some(gtk::NamedAction::new(&format!("zoom.{action}"))),
+            ));
+        }
+        self.window.add_controller(shortcuts);
         let status = self.connection_label.downgrade();
         themes.connect_selected_notify({
             let provider = provider.clone();
+            let zoom = zoom.clone();
             move |themes| {
-                theme::apply(&provider, themes.selected());
+                theme::apply(&provider, themes.selected(), zoom.get());
                 if let (Err(error), Some(status)) = (
                     theme::save(Some(&path), themes.selected()),
                     status.upgrade(),
@@ -539,7 +604,7 @@ impl Desktop {
                 .upgrade()
                 .is_some_and(|themes| themes.selected() == 0)
             {
-                theme::apply(&provider, 0);
+                theme::apply(&provider, 0, zoom.get());
             }
         });
         let handler = RefCell::new(Some(handler));
