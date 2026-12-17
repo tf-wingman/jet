@@ -346,8 +346,8 @@ impl Desktop {
         let coding = coding::Composer::new();
         let timeline = gtk::Box::new(gtk::Orientation::Vertical, 10);
         timeline.add_css_class("timeline");
-        timeline.set_margin_start(24);
-        timeline.set_margin_end(24);
+        timeline.set_margin_start(48);
+        timeline.set_margin_end(48);
         timeline.append(&empty);
         timeline.append(&entries);
         timeline.append(coding.activity());
@@ -363,8 +363,8 @@ impl Desktop {
             }
         });
         content.append(&transcript_scroll);
-        coding.container.set_margin_start(12);
-        coding.container.set_margin_end(12);
+        coding.container.set_margin_start(48);
+        coding.container.set_margin_end(48);
         coding.container.set_margin_bottom(11);
         coding.container.set_hexpand(true);
         content.append(&coding.container);
