@@ -351,13 +351,8 @@ impl Desktop {
         timeline.append(&empty);
         timeline.append(&entries);
         timeline.append(coding.activity());
-        let transcript_scroll = scroller(
-            &adw::Clamp::builder()
-                .maximum_size(748)
-                .tightening_threshold(400)
-                .child(&timeline)
-                .build(),
-        );
+        timeline.set_hexpand(true);
+        let transcript_scroll = scroller(&timeline);
         transcript_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
         let adjust = transcript_scroll.vadjustment();
         let previous_max = Cell::new(0.0_f64);
@@ -371,13 +366,8 @@ impl Desktop {
         coding.container.set_margin_start(12);
         coding.container.set_margin_end(12);
         coding.container.set_margin_bottom(11);
-        content.append(
-            &adw::Clamp::builder()
-                .maximum_size(748)
-                .tightening_threshold(400)
-                .child(&coding.container)
-                .build(),
-        );
+        coding.container.set_hexpand(true);
+        content.append(&coding.container);
 
         let desktop = Rc::new(Self {
             runtime,
