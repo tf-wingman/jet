@@ -137,7 +137,7 @@ pub fn apply(provider: &gtk::CssProvider, index: u32, zoom: u32) {
         .coding .coding-composer {{ background: {composer}; border: 1px solid {edge}; border-radius: 10px; padding: 7px 8px; min-height: 73px; }}
         .coding .coding-input, .coding .coding-input textview, .coding .coding-input textview text {{ background: transparent; color: {foreground}; }}
         .coding .coding-input textview {{ font-size: 14px; }}
-        .coding .coding-input textview:focus-visible {{ outline-offset: -1px; }}
+        .coding .coding-input textview:focus:focus-visible {{ outline-offset: -1px; }}
         .coding .composer-toolbar > button {{ min-height: 27px; padding: 0 7px; border-radius: 5px; }}
         .coding .composer-toolbar .composer-role {{ color: {muted}; margin: 0 5px; }}
         .coding .composer-toolbar .coding-send {{ color: {rail}; background: {accent}; min-width: 26px; padding: 0 2px; }}
@@ -150,7 +150,8 @@ pub fn apply(provider: &gtk::CssProvider, index: u32, zoom: u32) {
         .coding .inbox-menu expander title {{ padding: 0 8px; }}
         .coding .inbox-menu expander {{ min-width: 142px; }}
         .coding .connection-menu entry {{ min-width: 280px; }}
-        .coding :focus-visible {{ outline: 2px solid {accent}; outline-offset: -2px; }}
+        /* GTK propagates :focus-visible to ancestors; :focus limits the ring to its owner. */
+        .coding :focus:focus-visible {{ outline: 2px solid {accent}; outline-offset: -2px; }}
         "#,
         hover = selection,
         error = colors.bad,
