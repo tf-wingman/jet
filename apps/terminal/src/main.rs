@@ -1461,7 +1461,11 @@ async fn run(args: Options) -> Result<()> {
                             draft.text.insert(&text);
                         }
                     }
-                    Event::Resize(_, _) => pointer.clear(),
+                    Event::Resize(_, _) => {
+                        pointer.clear();
+                        // Font zoom changes the terminal cell grid just like a window resize.
+                        terminal.repaint()?;
+                    },
                     Event::Mouse(mouse) => {
                         let position = Position::new(mouse.column, mouse.row);
                         match mouse.kind {

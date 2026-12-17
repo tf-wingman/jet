@@ -75,3 +75,16 @@ saved connection. Native clients also share changes made with
 `air-command-service configure-connection --connection ID --registration disabled`.
 Choose `enabled` to verify the original provider and reconnect. A detached
 connection keeps its identity for recovery if you add the same provider again.
+
+## Zoom
+
+The web and desktop apps have **Zoom out**, **Reset zoom**, and **Zoom in**
+controls beside their theme settings. Use Ctrl++ (or Ctrl+=), Ctrl+-, and Ctrl+0
+from anywhere, including the message editor. Web also accepts the Command key.
+Zoom ranges from 50% to 200% and is remembered independently by each app.
+
+The terminal app uses your terminal emulator's font zoom and redraws its full
+screen when the cell grid changes. In Konsole, use Ctrl++ and Ctrl+- to zoom
+and Ctrl+0 to reset. In Kitty, use Ctrl+Shift++ and Ctrl+Shift+- to zoom and
+Ctrl+Shift+Backspace to reset (default bindings; custom terminal shortcuts take precedence). No remote
+control or terminal configuration changes are needed.

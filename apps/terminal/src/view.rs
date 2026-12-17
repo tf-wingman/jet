@@ -246,6 +246,8 @@ pub fn draw(frame: &mut Frame, app: &mut App, colors: SessionPalette) {
                 Line::from(format!("t          Next theme · {}", app.settings.theme)),
                 Line::from("q          Quit"),
                 Line::from("Ctrl-Z     Suspend"),
+                Line::from("Zoom       Konsole: Ctrl+ / Ctrl- · Kitty: Ctrl-Shift-+ / -"),
+                Line::from("Reset zoom Konsole: Ctrl-0 · Kitty: Ctrl-Shift-Backspace"),
                 Line::from("Press any key to return."),
             ])
             .style(palette.base())
