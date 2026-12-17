@@ -1,3 +1,4 @@
+import { ZoomControls } from "./zoom";
 import { Api, ApiError, Dialog, ErrorNotice, ThemePicker } from "@air-command/ui";
 import {
   useInfiniteQuery,
@@ -321,6 +322,7 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
         {dialog === "preferences" && (
           <Dialog title="Preferences" close={() => showDialog(undefined)}>
             <ThemePicker />
+            <ZoomControls />
             <ConnectionSettings saved={(id) => {
               if (id === selected) setSelected("");
               void cache.invalidateQueries({ queryKey: targetsKey });

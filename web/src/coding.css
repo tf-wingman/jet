@@ -25,7 +25,7 @@
   --accent: var(--coding-focus);
   --selection: var(--coding-selection);
   display: grid;
-  height: 100dvh;
+  height: calc(100dvh / var(--app-zoom, 1));
   grid-template-rows: minmax(0, 1fr);
   background: var(--coding-rail);
   color: var(--coding-ink);

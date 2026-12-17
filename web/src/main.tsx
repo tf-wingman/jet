@@ -1,3 +1,4 @@
+import { ZoomControls } from "./zoom";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -63,6 +64,7 @@ function CodingApp() {
             <h1>Air Command</h1>
             <ConnectionForm key={endpoint} />
             <ThemePicker />
+            <ZoomControls />
           </div>
         )}
       </main>
@@ -320,6 +322,7 @@ function Fleet({ deployment }: { deployment: string }) {
           <div className="coding-preferences">
             <span>{meta?.deployment.label}</span>
             <ThemePicker />
+            <ZoomControls />
             <ConnectionForm key={endpoint} />
           </div>
         </Dialog>
