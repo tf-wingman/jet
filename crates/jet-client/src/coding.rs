@@ -2,6 +2,7 @@
 
 pub mod directory;
 pub mod highlight;
+pub mod preview;
 pub mod transcript;
 pub mod work;
 
