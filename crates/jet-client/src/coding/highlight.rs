@@ -115,6 +115,42 @@ fn ink(stack: &ScopeStack) -> Option<Ink> {
     })
 }
 
+// The bundled syntax set lacks Prolog. Keep quoted atoms, comments and
+// variables distinct from predicates, including across multiline clauses.
+fn prolog(source: &str) -> Vec<(Option<Ink>, &str)> {
+    static TOKENS: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(
+            r#"(?s)(%[^\n]*|/\*.*?\*/)|('(?:''|\\.|[^'\\])*'|"(?:\\.|[^"\\])*")|([A-Z_][a-zA-Z0-9_]*)|([0-9]+(?:\.[0-9]+)?)|(:-|\?-|-->|\\\+|->|[=<>!;+*/-]|(?-u:\b(?:is|mod|not|true|false|fail)\b))|([a-z][a-zA-Z0-9_]*)"#,
+        ).expect("valid Prolog grammar")
+    });
+    let mut spans = Vec::new();
+    let mut offset = 0;
+    for capture in TOKENS.captures_iter(source) {
+        let value = capture.get(0).unwrap();
+        if value.start() > offset {
+            spans.push((None, &source[offset..value.start()]));
+        }
+        let roles = [
+            Ink::Comment,
+            Ink::String,
+            Ink::Property,
+            Ink::Number,
+            Ink::Keyword,
+            Ink::Function,
+        ];
+        let role = roles
+            .into_iter()
+            .enumerate()
+            .find(|(i, _)| capture.get(i + 1).is_some());
+        spans.push((role.map(|(_, role)| role), value.as_str()));
+        offset = value.end();
+    }
+    if offset < source.len() {
+        spans.push((None, &source[offset..]));
+    }
+    spans
+}
+
 pub fn highlight<'a>(language: &str, source: &'a str) -> Vec<(Option<Ink>, &'a str)> {
     let plain = || vec![(None, source)];
     if language.is_empty()
@@ -131,6 +167,7 @@ pub fn highlight<'a>(language: &str, source: &'a str) -> Vec<(Option<Ink>, &'a s
         "c++" => "cpp",
         "c#" => "cs",
         "patch" => "diff",
+        "prolog" | "pro" | "plg" => return prolog(source),
         _ => &name,
     };
     let Some(syntax) = GRAMMARS.find_syntax_by_token(token) else {
@@ -167,6 +204,10 @@ mod tests {
     #[test]
     fn highlights_common_fences_without_changing_text() {
         for (language, source) in [
+            ("julia", "function f(x)\n x^2\nend"),
+            ("r", "x <- c(1, 2)"),
+            ("zig", "pub fn main() void {}"),
+            ("prolog", "% roots\nroot(X) :- parent(X, 'Ada')."),
             ("rust", "fn main() { /* a\n b */ let n = 42; }"),
             ("ts", "export const name: string = 'Jet';"),
             ("python", "def main():\n    return 42"),
