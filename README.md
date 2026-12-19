@@ -134,6 +134,17 @@ Jet keeps the timer running when you reopen the thread. **Needs input** pauses
 the animation until you answer. The moving trail shows that work is ongoing.
 It does not predict how much time remains.
 
+Open a Codex thread started in another client to follow its work in Jet.
+Jet refreshes the transcript as Codex saves updates. Handle approvals,
+steering and cancellation in the client that started the turn. Jet enables
+sending again when the turn finishes.
+
+For a separate Codex CLI session, the daemon can report an unfinished turn
+as interrupted. Jet checks whether the session file is still open on the
+selected host using `lsof` or `fuser`. If neither is available, Jet treats
+an unfinished session updated within the last two minutes as active. Long
+pauses or a crashed CLI can make that estimate inaccurate.
+
 Open **Preferences** from the sidebar in the web app or the desktop inbox
 menu. In the terminal, use **Ctrl+P → Preferences** or press `,` outside
 the editor. Use the arrow keys to select a row and change its value. Press
