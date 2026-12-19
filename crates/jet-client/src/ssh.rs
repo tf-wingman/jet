@@ -1,4 +1,4 @@
-//! SSH connection setup shared by the native Jet clients.
+//! Local and SSH connection setup shared by the native Jet clients.
 
 use crate::api::ServiceClient;
 use anyhow::{Result, bail};
@@ -17,6 +17,8 @@ pub struct Connector {
 pub struct SshConnection {
     pub label: String,
     pub alias: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    transport: Option<&'static str>,
     pub provider: String,
     pub port: Option<u16>,
     pub password_file: Option<PathBuf>,
@@ -31,6 +33,17 @@ pub struct VerifiedHost {
 }
 
 impl SshConnection {
+    pub fn local(label: &str, connector: &Connector, port: &str, secret: &str) -> Result<Self> {
+        let label = if label.trim().is_empty() {
+            "Local"
+        } else {
+            label
+        };
+        let mut settings = Self::from_fields(label, "localhost", connector, port, secret)?;
+        settings.transport = Some("local");
+        Ok(settings)
+    }
+
     pub fn from_fields(
         label: &str,
         alias: &str,
@@ -63,6 +76,7 @@ impl SshConnection {
         Ok(Self {
             label: label.trim().into(),
             alias: alias.trim().into(),
+            transport: None,
             provider: connector.id.clone(),
             port,
             password_file,
@@ -108,5 +122,14 @@ mod tests {
         let connection = build(&tool, "12345", "password").unwrap();
         assert_eq!(connection.port, None);
         assert_eq!(connection.password_file, None);
+        assert!(
+            serde_json::to_value(&connection)
+                .unwrap()
+                .get("transport")
+                .is_none()
+        );
+        let local = SshConnection::local("", &tool, "", "").unwrap();
+        assert_eq!(local.label, "Local");
+        assert_eq!(serde_json::to_value(local).unwrap()["transport"], "local");
     }
 }

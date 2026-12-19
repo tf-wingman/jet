@@ -1,5 +1,6 @@
 //! Native desktop and terminal share these Coding API operations.
 
+pub mod directory;
 pub mod highlight;
 pub mod transcript;
 pub mod work;
@@ -335,7 +336,8 @@ impl SettingsCommand {
 pub struct ConnectionOption {
     pub id: String,
     label: String,
-    account: String,
+    #[serde(default)]
+    transport: String,
     connector: Connector,
     #[serde(skip)]
     pub models: Vec<ModelChoice>,
@@ -343,7 +345,12 @@ pub struct ConnectionOption {
 
 impl ConnectionOption {
     pub fn name(&self) -> String {
-        format!("{}@{} · {}", self.account, self.label, self.connector.name)
+        let mode = if self.transport == "local" {
+            "Local"
+        } else {
+            "SSH"
+        };
+        format!("{} · {} · {mode}", self.label, self.connector.name)
     }
 }
 
