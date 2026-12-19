@@ -46,6 +46,8 @@ enum Action {
     Menu,
     History,
     Theme,
+    Preferences,
+    Appearance(usize, isize),
     ChooseTheme(&'static str),
     MenuItem(usize),
     Details,
@@ -144,6 +146,8 @@ struct App {
     form: Option<Form>,
     menu: Option<usize>,
     theme_picker: Option<ThemePicker>,
+    appearance: Option<usize>,
+    animation_started: Instant,
     explicit_thread: Option<ThreadSelection>,
     starting: bool,
     help: bool,
@@ -212,6 +216,8 @@ impl App {
             form: None,
             menu: None,
             theme_picker: None,
+            appearance: None,
+            animation_started: Instant::now(),
             explicit_thread: thread,
             starting: true,
             help: false,
@@ -906,6 +912,7 @@ impl App {
         let mut commands = vec![
             ("Threads", Action::Rail),
             ("New thread", Action::Create),
+            ("Preferences", Action::Preferences),
             ("Theme", Action::Theme),
         ];
         if self.reading {
@@ -982,6 +989,14 @@ impl App {
             Action::Reconnect => {}
             Action::AddSsh => self.host_form(false),
             Action::AddLocal => self.host_form(true),
+            Action::Preferences => {
+                self.appearance = if self.appearance.is_some() {
+                    None
+                } else {
+                    Some(0)
+                };
+            }
+            Action::Appearance(index, delta) => self.adjust_appearance(index, delta),
             Action::Theme => {
                 self.theme_picker = Some(ThemePicker::new(&self.settings.theme, false))
             }
@@ -1023,6 +1038,23 @@ impl App {
     fn key(&mut self, key: KeyEvent) -> bool {
         if key.modifiers == KeyModifiers::CONTROL && key.code == KeyCode::Char('c') {
             return false;
+        }
+        if let Some(index) = self.appearance {
+            match key.code {
+                KeyCode::Esc | KeyCode::Char('q') => self.appearance = None,
+                KeyCode::Up | KeyCode::BackTab | KeyCode::Char('k') => {
+                    self.appearance = Some((index + 2) % 3)
+                }
+                KeyCode::Down | KeyCode::Tab | KeyCode::Char('j') => {
+                    self.appearance = Some((index + 1) % 3)
+                }
+                KeyCode::Left | KeyCode::Char('h') => self.adjust_appearance(index, -1),
+                KeyCode::Enter | KeyCode::Right | KeyCode::Char('l' | ' ') => {
+                    self.adjust_appearance(index, 1)
+                }
+                _ => {}
+            }
+            return true;
         }
         if let Some(picker) = &mut self.theme_picker {
             match key.code {
@@ -1191,6 +1223,7 @@ impl App {
             KeyCode::Char('f') if self.reading => self.preview.toggle(),
             KeyCode::Char('q') => return false,
             KeyCode::Char('m') => self.action(Action::Menu, 0, 0),
+            KeyCode::Char(',') => self.action(Action::Preferences, 0, 0),
             KeyCode::Char('?') => self.action(Action::Help, 0, 0),
             KeyCode::Char('c') => self.action(Action::Reconnect, 0, 0),
             KeyCode::Char('t') => self.action(Action::Theme, 0, 0),
@@ -1289,7 +1322,9 @@ async fn run(args: Options) -> Result<()> {
         terminal
             .screen
             .draw(|frame| view::draw(frame, &mut app, palette))?;
+        let redraw = app.animation_delay();
         tokio::select! {
+            _ = async {tokio::time::sleep(redraw.unwrap()).await}, if redraw.is_some() => {}
             update = async {
                 let updates = app.live.updates.as_mut().expect("event stream receiver");
                 updates.changed().await.map(|()| updates.borrow_and_update().clone())
@@ -1344,6 +1379,7 @@ async fn run(args: Options) -> Result<()> {
                             break;
                         }
                     }
+                    Event::Paste(_) if app.appearance.is_some() => {},
                     Event::Paste(text) => {
                         if let Some(picker) = &mut app.theme_picker {
                             picker.paste(&text);
@@ -1383,7 +1419,7 @@ async fn run(args: Options) -> Result<()> {
                                     app.action(action, column, width);
                                 }
                             }
-                            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown if app.form.is_none() && !app.help => {
+                            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown if app.form.is_none() && app.appearance.is_none() && !app.help => {
                                 let delta = if mouse.kind == MouseEventKind::ScrollUp { -1 } else { 1 };
                                 let over_fleet = app.targets.iter().any(|t| {
                                     t.area.contains(position) && matches!(t.action, Action::Navigate(_))

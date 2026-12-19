@@ -1,4 +1,5 @@
 mod preview;
+mod status;
 use crate::{Action, App, live::Control, markdown::Accent, model, timeline::Tone};
 use jet_client::coding::highlight::{Ink, Palette as ReplyPalette};
 use jet_terminal::{
@@ -18,6 +19,7 @@ use ratatui::{
 
 #[derive(Clone, Copy)]
 pub struct SessionPalette {
+    depth: ColorDepth,
     ink: Palette,
     rail: Color,
     prompt: Color,
@@ -76,6 +78,7 @@ impl SessionPalette {
         ink.selection = selection;
         ink.border = composer;
         Ok(Self {
+            depth,
             ink,
             rail,
             prompt,
@@ -186,7 +189,9 @@ pub fn draw(frame: &mut Frame, app: &mut App, colors: SessionPalette) {
     }
     footer(frame, rows[2], app, palette);
 
-    if let Some(selected) = app.menu {
+    if let Some(selected) = app.appearance {
+        status::preferences(frame, body, app, colors, selected);
+    } else if let Some(selected) = app.menu {
         let commands = app.commands();
         let names = commands.iter().map(|(label, _)| *label).collect::<Vec<_>>();
         picker(
@@ -242,6 +247,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, colors: SessionPalette) {
                 Line::from("s / b      Steer / Interrupt active turn"),
                 Line::from("d / u      Requests / Retry control"),
                 Line::from("c          Reconnect to Jet"),
+                Line::from(",          Preferences and status theme"),
                 Line::from(format!("t          Next theme · {}", app.settings.theme)),
                 Line::from("q          Quit"),
                 Line::from("Ctrl-Z     Suspend"),
@@ -704,6 +710,7 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette) 
     } else {
         vec![]
     };
+    let working = app.work_status();
     let compose = app.reading && app.can_edit_draft();
     let editor_height = app.draft().map_or(1, |draft| {
         draft.text.row_count(width.saturating_sub(2)).clamp(1, 5) as u16
@@ -717,6 +724,7 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette) 
         Constraint::Min(0),
         Constraint::Length(u16::from(paged)),
         Constraint::Length(u16::from(!buttons.is_empty())),
+        Constraint::Length(u16::from(working.is_some())),
         Constraint::Length(if compose { editor_height + 4 } else { 0 }),
     ])
     .split(inner);
@@ -834,8 +842,11 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette) 
         app.targets.push(HitTarget { area, action });
         x += width;
     }
+    if let Some(turn) = working {
+        status::draw(frame, inset(rows[4], 2, 0), app, colors, turn);
+    }
     if compose {
-        composer(frame, rows[4], app, colors);
+        composer(frame, rows[5], app, colors);
     }
 }
 

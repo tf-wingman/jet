@@ -300,10 +300,10 @@ impl App {
             if let Some(work) = work {
                 output.work(&self.timeline, work);
             }
-            if self.active_turn() && self.live.connected {
-                let activity = work
-                    .and_then(|work| work.current.as_deref())
-                    .unwrap_or("Working…");
+            if self.active_turn()
+                && self.live.connected
+                && let Some(activity) = work.and_then(|work| work.current.as_deref())
+            {
                 output.row(activity, Tone::Detail, None);
             }
             if !self.live.text.is_empty() {
