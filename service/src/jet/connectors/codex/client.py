@@ -2,8 +2,11 @@
 
 import asyncio
 import json
+import shlex
 from contextlib import asynccontextmanager, nullcontext, suppress
 from itertools import count
+from pathlib import PurePosixPath
+from time import time
 
 from websockets.asyncio.client import unix_connect
 from websockets.exceptions import ConnectionClosed
@@ -28,8 +31,9 @@ class CodexDisconnected(Disconnected):
 
 
 class Codex:
-    def __init__(self, socket):
+    def __init__(self, socket, alias=None):
         self.socket = socket
+        self.alias = alias
         self.ids = count(1)
         self.pending = {}
         self.notifications = asyncio.Queue(maxsize=1024)
@@ -54,7 +58,7 @@ class Codex:
                 proxy=None,
             ) as socket,
         ):
-            client = cls(socket)
+            client = cls(socket, alias)
             client.version = daemon["appServerVersion"]
             reader = asyncio.create_task(client.receive())
             try:
@@ -125,11 +129,35 @@ class Codex:
         result = await self.call("thread/read", {"threadId": thread_id, "includeTurns": False})
         return self.check_thread(result, thread_id)
 
-    async def list_turns(self, thread_id: str, cursor=None, *, limit=25):
+    async def list_turns(self, thread_id: str, cursor=None, *, limit=25, view="full"):
         return await self.call(
             "thread/turns/list",
-            {"threadId": thread_id, "cursor": cursor, "itemsView": "full", "limit": limit},
+            {"threadId": thread_id, "cursor": cursor, "itemsView": view, "limit": limit},
         )
+
+    async def writing_rollout(self, thread):
+        """An independent Codex CLI may still own an apparently interrupted turn."""
+        path = PurePosixPath(thread.get("path") or "")
+        if (
+            not path.is_absolute()
+            or not path.name.startswith("rollout-")
+            or not path.name.endswith(f"-{thread['id']}.jsonl")
+        ):
+            return False
+        # Query only open-file metadata on the selected host. Never read the rollout.
+        name = shlex.quote(str(path))
+        result = await ssh.command(
+            self.alias,
+            f"if command -v lsof >/dev/null 2>&1; then "
+            f"lsof -nP -Fa -- {name} 2>/dev/null | grep -Eq '^a[wu]$' "
+            "&& echo open || echo closed; "
+            f"elif command -v fuser >/dev/null 2>&1; then "
+            f"fuser -s {name} 2>/dev/null && echo open || echo closed; fi",
+        )
+        if result.strip():
+            return result.strip() == "open"
+        # Minimal hosts may have neither utility. Only trust recent activity there.
+        return abs(time() - (thread.get("updatedAt") or 0)) < 120
 
     async def create(self, cwd: str, label: str, model: str | None):
         params = {"cwd": cwd, "ephemeral": False}

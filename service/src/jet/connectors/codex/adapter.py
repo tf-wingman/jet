@@ -1,9 +1,11 @@
 import asyncio
+import hashlib
+import json
 from uuid import uuid5
 
 from ...state import Conflict
 from ...work import command, excerpt, files, status
-from ..base import SshConnector, selected_choice, summary
+from ..base import ObservedTurn, SshConnector, selected_choice, summary
 from .client import Codex, CodexDisconnected
 
 
@@ -40,13 +42,16 @@ class CodexConnector(SshConnector[Codex]):
     async def read(self, remote, thread):
         return thread_summary(await remote.read_thread(thread))
 
+    async def observe(self, remote, thread):
+        return await observed_turn(remote, await remote.read_thread(thread))
+
     async def history(self, remote, thread, cursor, attach_work):
         page = await remote.list_turns(thread, cursor)
         return codex_messages(page["data"], attach_work), page["nextCursor"]
 
     async def manage(self, remote, thread, changes):
         native = await remote.read_thread(thread)
-        if native.get("status", {}).get("type") == "active":
+        if await observed_turn(remote, native):
             raise Conflict("Wait for this turn to finish before changing the thread.")
         if "title" in changes:
             await remote.rename(thread, changes["title"])
@@ -97,7 +102,7 @@ class CodexConnector(SshConnector[Codex]):
     async def run(self, remote, thread, turn, model, effort, stage, record):
         key = turn["key"]
         native = await remote.read_thread(thread)
-        if native.get("status", {}).get("type") == "active":
+        if await observed_turn(remote, native):
             raise Conflict("Codex already has active work on this thread.")
         attachments = await stage()
         await remote.resume(thread, native["cwd"])
@@ -153,6 +158,38 @@ class CodexConnector(SshConnector[Codex]):
                 None,
             ),
         }
+
+
+async def observed_turn(remote: Codex, thread: dict) -> ObservedTurn | None:
+    status = thread.get("status", {})
+    if status.get("type") not in ("active", "notLoaded"):
+        return None
+    # Read without resuming, subscribing to approvals, or taking ownership.
+    page = await remote.list_turns(thread["id"], limit=1, view="summary")
+    latest = next(iter(page["data"]), {})
+    live = latest.get("status") == "inProgress"
+    if status["type"] == "notLoaded" and not live:
+        # A different app-server reconstructs an unfinished rollout as interrupted.
+        # An explicit abort, on the other hand, carries a completion timestamp.
+        if (
+            latest.get("status") != "interrupted"
+            or latest.get("completedAt") is not None
+            or latest.get("durationMs") is not None
+            or latest.get("startedAt") is None
+            or not await remote.writing_rollout(thread)
+        ):
+            return None
+        live = True
+    # The daemon can announce activity before the new turn is visible in history.
+    started = latest.get("startedAt") if live else None
+    revision = hashlib.blake2s(json.dumps(latest, sort_keys=True).encode(), digest_size=12)
+    return ObservedTurn(
+        revision=revision.hexdigest(),
+        started_at_ms=int(started * 1000) if started is not None else None,
+        waiting_for_input=bool(
+            {"waitingOnApproval", "waitingOnUserInput"}.intersection(status.get("activeFlags", []))
+        ),
+    )
 
 
 async def follow_codex(remote: Codex, native_id: str, turn: dict):

@@ -3,6 +3,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -23,6 +24,15 @@ class Disconnected(RuntimeError):
     """The provider did not confirm the outcome of a request."""
 
 
+@dataclass(frozen=True)
+class ObservedTurn:
+    """Read-only activity owned by a different client. Never a command receipt."""
+
+    revision: str
+    started_at_ms: int | None
+    waiting_for_input: bool
+
+
 class Connector[Remote](ABC):
     """Stateless adapter. Connections, turns and credentials belong to one target."""
 
@@ -33,6 +43,7 @@ class Connector[Remote](ABC):
     native_archive = False
     retry_create = False
     actions: tuple[str, ...] = ()
+    observe: Callable[[Remote, str], Awaitable[ObservedTurn | None]] | None = None
 
     def describe(self):
         return {
