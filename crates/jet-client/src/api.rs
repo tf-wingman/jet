@@ -59,6 +59,7 @@ pub struct Meta {
     pub api_major: u32,
     pub server_time: String,
     pub capabilities: Vec<String>,
+    pub connectors: Vec<crate::ssh::Connector>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

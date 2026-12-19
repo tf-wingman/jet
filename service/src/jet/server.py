@@ -21,7 +21,7 @@ from starlette.staticfiles import StaticFiles
 from . import native as native_routes
 from . import ssh
 from .attachments import Attachment
-from .connectors import CONNECTORS
+from .connectors import descriptions
 from .connectors.base import ConnectorError, Disconnected
 from .runtime import Runtime
 from .state import Conflict, ConnectionUpdate, SshSettings, State, data_directory
@@ -182,7 +182,7 @@ def application(
 
     @app.get("/api/v1/connectors")
     async def connectors():
-        return {"items": [adapter.describe() for adapter in CONNECTORS.values()]}
+        return {"items": descriptions()}
 
     @app.get("/api/v1/targets")
     async def targets(include_inactive: bool = False):

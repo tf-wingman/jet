@@ -23,7 +23,7 @@ use jet_terminal::{
     reader::Reader,
     shell::{HitTarget, Pointer},
     terminal::{SUSPEND_SIGNAL, TerminalSession},
-    text::inert,
+    text::{TextInput, inert},
     theme::{ColorDepth, THEMES},
 };
 use live::{Control, Dialog, Live, Pending, Receipt, Update};
@@ -108,7 +108,7 @@ enum WriteReply {
 
 #[derive(Clone, Copy)]
 enum FormMode {
-    Ssh,
+    Ssh(usize),
     Creation,
     Attachment,
 }
@@ -198,7 +198,7 @@ impl App {
             drafts: HashMap::new(),
             composing: false,
             details: false,
-            form_mode: FormMode::Ssh,
+            form_mode: FormMode::Ssh(0),
             creation: None,
             model_settings: None,
             inspected: None,
@@ -619,18 +619,51 @@ impl App {
         if self.write.is_some() {
             return;
         }
-        self.form_mode = FormMode::Ssh;
-        self.form = Some(Form::new(
+        let Some(tool) = self.meta.as_ref().and_then(|meta| meta.connectors.first()) else {
+            self.error = Some("Connect to Jet to load available tools.".into());
+            return;
+        };
+        self.form_mode = FormMode::Ssh(0);
+        let mut form = Form::new(
             "Add SSH connection",
             [
                 ("SSH alias".into(), String::new()),
                 ("Connection name".into(), String::new()),
-                ("Coding tool".into(), "codex".into()),
-                ("OpenCode port".into(), "49374".into()),
-                ("OpenCode password file".into(), String::new()),
             ],
             "Verify and save",
+        );
+        Self::ssh_fields(&mut form, tool);
+        self.form = Some(form);
+    }
+
+    fn ssh_fields(form: &mut Form, tool: &jet_client::ssh::Connector) {
+        form.fields.truncate(2);
+        form.fields.push((
+            "Coding tool (← →)".into(),
+            TextInput::new(tool.name.clone()),
         ));
+        if let Some(port) = tool.default_port {
+            form.fields
+                .push(("Server port".into(), TextInput::new(port.to_string())));
+        }
+        if tool.password_required {
+            form.fields
+                .push(("Local password file".into(), TextInput::new("")));
+        }
+    }
+
+    fn cycle_ssh_tool(&mut self, delta: isize) {
+        let (FormMode::Ssh(index), Some(meta), Some(form)) =
+            (self.form_mode, &self.meta, &mut self.form)
+        else {
+            return;
+        };
+        form.focus = 2;
+        if meta.connectors.len() > 1 {
+            let next = (index as isize + delta).rem_euclid(meta.connectors.len() as isize) as usize;
+            self.form_mode = FormMode::Ssh(next);
+            Self::ssh_fields(form, &meta.connectors[next]);
+        }
     }
 
     fn save_preferences(&mut self) {
@@ -718,16 +751,31 @@ impl App {
             }
             return;
         }
-        match action {
-            FormAction::Focus(index) => form.click(index, column, width),
-            FormAction::Cancel => self.form = None,
-            FormAction::Submit if matches!(self.form_mode, FormMode::Ssh) => {
+        match (action, self.form_mode) {
+            (FormAction::Focus(2), FormMode::Ssh(_)) => self.cycle_ssh_tool(1),
+            (FormAction::Focus(index), _) => form.click(index, column, width),
+            (FormAction::Cancel, _) => self.form = None,
+            (FormAction::Submit, FormMode::Ssh(index)) => {
                 if self.write.is_some() {
                     return;
                 }
+                let Some(tool) = self
+                    .meta
+                    .as_ref()
+                    .and_then(|meta| meta.connectors.get(index))
+                else {
+                    return;
+                };
                 let values = form.values();
+                let mut extra = values[3..].iter().map(String::as_str);
+                let port = if tool.default_port.is_some() {
+                    extra.next().unwrap_or_default()
+                } else {
+                    ""
+                };
+                let secret = extra.next().unwrap_or_default();
                 match jet_client::ssh::SshConnection::from_fields(
-                    &values[1], &values[0], &values[2], &values[3], &values[4],
+                    &values[1], &values[0], tool, port, secret,
                 ) {
                     Ok(connection) => {
                         self.error = None;
@@ -738,7 +786,8 @@ impl App {
                     Err(error) => self.error = Some(error.to_string()),
                 }
             }
-            FormAction::Submit => {
+            (FormAction::Submit, FormMode::Creation) => unreachable!(),
+            (FormAction::Submit, FormMode::Attachment) => {
                 let Some(client) = self.client.clone() else {
                     return;
                 };
@@ -1084,6 +1133,20 @@ impl App {
                     return true;
                 }
             }
+            if matches!(self.form_mode, FormMode::Ssh(_)) && form.focus == 2 {
+                match key.code {
+                    KeyCode::Left | KeyCode::Up => {
+                        self.cycle_ssh_tool(-1);
+                        return true;
+                    }
+                    KeyCode::Right | KeyCode::Down | KeyCode::Char(' ') => {
+                        self.cycle_ssh_tool(1);
+                        return true;
+                    }
+                    KeyCode::Esc | KeyCode::Tab | KeyCode::BackTab | KeyCode::Enter => {}
+                    _ => return true,
+                }
+            }
             if let Some(action) = form.key(key) {
                 self.form_action(action, 0, 0);
             }
@@ -1297,8 +1360,11 @@ async fn run(args: Options) -> Result<()> {
                         } else if let Some(dialog) = &mut app.live_dialog {
                             dialog.paste(&text);
                         } else if let Some(form) = &mut app.form {
-                            let editable = !matches!(app.form_mode, FormMode::Creation)
-                                || (form.focus < 2 && app.creation.as_ref().is_some_and(|c| c.pending.is_none()));
+                            let editable = match app.form_mode {
+                                FormMode::Creation => form.focus < 2 && app.creation.as_ref().is_some_and(|c| c.pending.is_none()),
+                                FormMode::Ssh(_) => form.focus != 2,
+                                FormMode::Attachment => true,
+                            };
                             if editable {
                                 form.paste(&text);
                             }

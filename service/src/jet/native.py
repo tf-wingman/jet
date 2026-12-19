@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from . import ssh
 from .attachments import Attachment
-from .connectors import CONNECTORS
+from .connectors import CONNECTORS, descriptions
 from .connectors.base import ConnectorError, Disconnected
 
 DIRECT = "ssh"
@@ -150,6 +150,7 @@ def router(runtime):
             },
             "server_time": now(),
             "capabilities": ["coding_turns"],
+            "connectors": descriptions(),
         }
 
     @api.get("/nodes")

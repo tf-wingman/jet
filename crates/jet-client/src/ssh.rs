@@ -5,12 +5,20 @@ use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+#[derive(Clone, Debug, Deserialize)]
+pub struct Connector {
+    pub id: String,
+    pub name: String,
+    pub default_port: Option<u16>,
+    pub password_required: bool,
+}
+
 #[derive(Serialize)]
 pub struct SshConnection {
     pub label: String,
     pub alias: String,
     pub provider: String,
-    pub port: u16,
+    pub port: Option<u16>,
     pub password_file: Option<PathBuf>,
 }
 
@@ -26,7 +34,7 @@ impl SshConnection {
     pub fn from_fields(
         label: &str,
         alias: &str,
-        provider: &str,
+        connector: &Connector,
         port: &str,
         secret: &str,
     ) -> Result<Self> {
@@ -35,23 +43,28 @@ impl SshConnection {
         } else {
             label
         };
-        let provider = provider.trim().to_ascii_lowercase();
-        if alias.trim().is_empty() || !matches!(provider.as_str(), "codex" | "opencode") {
-            bail!("Enter an SSH alias and choose Codex or OpenCode.");
+        if alias.trim().is_empty() {
+            bail!("Enter an SSH alias.");
         }
-        let password_file = (!secret.trim().is_empty()).then(|| PathBuf::from(secret.trim()));
-        if provider == "opencode" && password_file.is_none() {
-            bail!("Enter the local OpenCode password file.");
-        }
+        let password_file = if connector.password_required {
+            if secret.trim().is_empty() {
+                bail!("Enter the local {} password file.", connector.name);
+            }
+            Some(PathBuf::from(secret.trim()))
+        } else {
+            None
+        };
+        let port = match connector.default_port {
+            Some(_) if !port.trim().is_empty() => {
+                Some(port.trim().parse::<std::num::NonZeroU16>()?.get())
+            }
+            default => default,
+        };
         Ok(Self {
             label: label.trim().into(),
             alias: alias.trim().into(),
-            provider,
-            port: if port.trim().is_empty() {
-                49374
-            } else {
-                port.trim().parse()?
-            },
+            provider: connector.id.clone(),
+            port,
             password_file,
         })
     }
@@ -66,5 +79,34 @@ impl SshConnection {
             .send()
             .await?;
         Ok(ServiceClient::check(response).await?.json().await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connection_fields_follow_the_selected_connector() {
+        let mut tool = Connector {
+            id: "example".into(),
+            name: "Example".into(),
+            default_port: Some(12345),
+            password_required: true,
+        };
+        let build = |tool: &Connector, port: &str, secret: &str| {
+            SshConnection::from_fields("", "host", tool, port, secret)
+        };
+        assert!(build(&tool, "", "").is_err());
+        assert!(build(&tool, "0", "password").is_err());
+        let connection = build(&tool, "", "password").unwrap();
+        assert_eq!(connection.provider, "example");
+        assert_eq!(connection.port, Some(12345));
+        assert_eq!(connection.password_file, Some("password".into()));
+        tool.default_port = None;
+        tool.password_required = false;
+        let connection = build(&tool, "12345", "password").unwrap();
+        assert_eq!(connection.port, None);
+        assert_eq!(connection.password_file, None);
     }
 }

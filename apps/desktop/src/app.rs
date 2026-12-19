@@ -547,6 +547,20 @@ impl Desktop {
     }
 
     fn add_host(self: &Rc<Self>) {
+        let Some(tools) = self
+            .meta
+            .borrow()
+            .as_ref()
+            .map(|meta| meta.connectors.clone())
+            .filter(|tools| !tools.is_empty())
+        else {
+            set_status(
+                &self.connection_label,
+                "Connect to Jet to load available tools.",
+                true,
+            );
+            return;
+        };
         self.inbox.close_settings();
         let dialog = gtk::Window::builder()
             .title("Add SSH connection")
@@ -560,19 +574,38 @@ impl Desktop {
         let provider = creation::dropdown(
             &fields,
             "Coding tool",
-            ["Codex", "OpenCode"].into_iter().map(str::to_owned),
+            tools.iter().map(|tool| tool.name.clone()),
         );
-        let port = gtk::Entry::builder().text("49374").build();
+        let port = gtk::Entry::new();
         let secret = gtk::Entry::new();
-        for (label, value) in [
-            ("SSH alias", &alias),
-            ("Connection name", &name),
-            ("OpenCode port", &port),
-            ("OpenCode password file", &secret),
-        ] {
+        for (label, value) in [("SSH alias", &alias), ("Connection name", &name)] {
             fields.append(&field_label(label, value));
             fields.append(value);
         }
+        let port_label = field_label("Server port", &port);
+        let secret_label = field_label("Local password file", &secret);
+        fields.append(&port_label);
+        fields.append(&port);
+        fields.append(&secret_label);
+        fields.append(&secret);
+        let update = {
+            let port = port.clone();
+            let secret = secret.clone();
+            let tools = tools.clone();
+            move |picker: &gtk::DropDown| {
+                let Some(tool) = tools.get(picker.selected() as usize) else {
+                    return;
+                };
+                port.set_visible(tool.default_port.is_some());
+                port_label.set_visible(tool.default_port.is_some());
+                port.set_text(&tool.default_port.map(|p| p.to_string()).unwrap_or_default());
+                secret.set_visible(tool.password_required);
+                secret_label.set_visible(tool.password_required);
+                secret.set_text("");
+            }
+        };
+        update(&provider);
+        provider.connect_selected_notify(update);
         let status = text("");
         let close = gtk::Button::with_label("Close");
         let save = gtk::Button::with_label("Verify and save");
@@ -592,10 +625,8 @@ impl Desktop {
             let save = save.downgrade();
             move |app| {
                 let Some(save) = save.upgrade() else { return };
-                let choice = if provider.selected() == 0 {
-                    "codex"
-                } else {
-                    "opencode"
+                let Some(choice) = tools.get(provider.selected() as usize) else {
+                    return;
                 };
                 let connection = jet_client::ssh::SshConnection::from_fields(
                     &name.text(),

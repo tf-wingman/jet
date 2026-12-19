@@ -9,6 +9,10 @@ CONNECTORS: dict[str, Connector] = {
 }
 
 
+def descriptions():
+    return [adapter.describe() for adapter in CONNECTORS.values()]
+
+
 def connector(provider: str) -> Connector:
     try:
         return CONNECTORS[provider]
