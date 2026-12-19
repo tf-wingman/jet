@@ -16,7 +16,7 @@ use futures_util::StreamExt;
 use jet_client::{
     api::{ApiFailure, Meta, Page, ServiceClient, ThreadSelection},
     coding::{Attachment, CodingState, TurnReceipt, upload},
-    profile::{self, ConnectionSettings, Service},
+    profile::{self, Preferences},
 };
 use jet_terminal::{
     form::{Form, FormAction},
@@ -49,7 +49,7 @@ enum Action {
     MenuItem(usize),
     Details,
     Refresh,
-    Connection,
+    Reconnect,
     AddSsh,
     Help,
     Navigate(String),
@@ -108,15 +108,14 @@ enum WriteReply {
 
 #[derive(Clone, Copy)]
 enum FormMode {
-    Connection,
     Ssh,
     Creation,
     Attachment,
 }
 
 struct App {
-    settings: ConnectionSettings,
-    saved: ConnectionSettings,
+    settings: Preferences,
+    saved: Preferences,
     prefs: PathBuf,
     profile: String,
     client: Option<ServiceClient>,
@@ -133,8 +132,6 @@ struct App {
     drafts: HashMap<Scope, Draft>,
     composing: bool,
     details: bool,
-    file_store: ConnectionSettings,
-    configured_file_store: ConnectionSettings,
     form_mode: FormMode,
     creation: Option<Creation>,
     model_settings: Option<SettingsEditor>,
@@ -175,32 +172,12 @@ impl App {
         } = options;
         let thread = ThreadSelection::from_arguments(target, thread)?;
         let path = args.config.map_or_else(profile::default_path, Ok)?;
-        let baseline = profile::load(&path, &args.profile, Service::Hangar)?;
-        let mut file_store = profile::load(&path, &args.profile, Service::FileStore)?;
-        file_store.url = profile::resolve_endpoint(
-            None,
-            std::env::var(Service::FileStore.environment_key())
-                .ok()
-                .as_deref(),
-            file_store.url.as_deref(),
-        );
         let prefs = path.with_extension("coding-terminal.toml");
-        let saved = profile::load(&prefs, &args.profile, Service::Hangar)?;
+        let saved = profile::load(&prefs, &args.profile)?;
         let mut settings = saved.clone();
-        settings.url = profile::resolve_endpoint(
-            args.url.as_deref(),
-            std::env::var(Service::Hangar.environment_key())
-                .ok()
-                .as_deref(),
-            saved.url.as_deref().or(baseline.url.as_deref()),
-        );
-        if matches!(thread, Some(ThreadSelection::Source { .. })) {
-            settings.url = None;
-        }
-        settings.ca_file = args.ca_file.or(settings.ca_file).or(baseline.ca_file);
         settings.mouse &= !args.no_mouse;
         if !THEMES.contains(&settings.theme.as_str()) {
-            settings.theme = ConnectionSettings::default().theme;
+            settings.theme = Preferences::default().theme;
         }
         Ok(Self {
             settings,
@@ -221,9 +198,7 @@ impl App {
             drafts: HashMap::new(),
             composing: false,
             details: false,
-            configured_file_store: file_store.clone(),
-            file_store,
-            form_mode: FormMode::Connection,
+            form_mode: FormMode::Ssh,
             creation: None,
             model_settings: None,
             inspected: None,
@@ -282,10 +257,8 @@ impl App {
         self.transcript = None;
         self.transcript_cursor = None;
         self.error = None;
-        let url = self.settings.url.clone();
-        let ca = self.settings.ca_file.clone();
         self.job = Some(tokio::spawn(async move {
-            let client = ServiceClient::open(url.as_deref(), ca.as_deref())?;
+            let client = ServiceClient::local()?;
             let meta = client.connect().await?;
             Ok(Reply::Connected(client, meta))
         }));
@@ -378,14 +351,10 @@ impl App {
     fn reply(&mut self, result: Result<Reply>) {
         match result {
             Ok(Reply::Connected(client, meta)) => {
-                let identity = &meta.cluster.as_ref().unwrap_or(&meta.deployment).id;
+                let identity = &meta.deployment.id;
                 self.endpoint_identity = format!("{}#{identity}", client.base);
                 self.coding_enabled = meta.capabilities.iter().any(|item| item == "coding_turns");
                 self.deployment = model::label(&meta.deployment).into();
-                self.file_store = self.configured_file_store.clone();
-                if let Some(cluster) = client.saved_cluster() {
-                    self.file_store.url = Some(cluster.clone());
-                }
                 self.client = Some(client);
                 self.meta = Some(meta);
                 self.fleet(Direction::First);
@@ -646,30 +615,6 @@ impl App {
         }
     }
 
-    fn connection_form(&mut self) {
-        if self.write.is_some() {
-            return;
-        }
-        self.form_mode = FormMode::Connection;
-        self.form = Some(Form::new(
-            "Connection",
-            [
-                (
-                    "Cluster URL or cluster:ID (empty for SSH)".into(),
-                    self.settings.url.clone().unwrap_or_default(),
-                ),
-                (
-                    "CA certificate (optional)".into(),
-                    self.settings
-                        .ca_file
-                        .as_ref()
-                        .map_or_else(String::new, |path| path.to_string_lossy().into_owned()),
-                ),
-            ],
-            "Save and connect",
-        ));
-    }
-
     fn ssh_form(&mut self) {
         if self.write.is_some() {
             return;
@@ -689,8 +634,7 @@ impl App {
     }
 
     fn save_preferences(&mut self) {
-        if let Err(error) = profile::save(&self.prefs, &self.profile, Service::Hangar, &self.saved)
-        {
+        if let Err(error) = profile::save(&self.prefs, &self.profile, &self.saved) {
             self.error = Some(error.to_string());
         }
     }
@@ -794,40 +738,18 @@ impl App {
                     Err(error) => self.error = Some(error.to_string()),
                 }
             }
-            FormAction::Submit if matches!(self.form_mode, FormMode::Attachment) => {
-                let path = PathBuf::from(form.fields[0].1.text());
-                let Some(scope) = self.scope() else { return };
-                let Some(url) = self.file_store.url.clone() else {
+            FormAction::Submit => {
+                let Some(client) = self.client.clone() else {
                     return;
                 };
-                let ca = self.file_store.ca_file.clone();
+                let path = PathBuf::from(form.fields[0].1.text());
+                let Some(scope) = self.scope() else { return };
                 self.form = None;
                 self.error = None;
                 self.write = Some(tokio::spawn(async move {
-                    let result = async {
-                        let client = ServiceClient::new(&url, Service::FileStore, ca.as_deref())?;
-                        client.connect().await?;
-                        upload(&client, &path).await
-                    }
-                    .await;
+                    let result = upload(&client, &scope.1, &path).await;
                     WriteReply::Attached(scope, result)
                 }));
-            }
-            FormAction::Submit => {
-                let values = form.values();
-                let url = values[0].trim();
-                let ca = (!values[1].trim().is_empty()).then(|| PathBuf::from(values[1].trim()));
-                if let Err(error) = ServiceClient::open(Some(url), ca.as_deref()) {
-                    self.error = Some(error.to_string());
-                    return;
-                }
-                self.settings.url = (!url.is_empty()).then(|| url.to_owned());
-                self.settings.ca_file = ca;
-                self.saved.url = self.settings.url.clone();
-                self.saved.ca_file = self.settings.ca_file.clone();
-                self.form = None;
-                self.connect();
-                self.save_preferences();
             }
         }
     }
@@ -882,20 +804,6 @@ impl App {
         self.reading = true;
         self.rail = None;
         let id = instance.id.clone();
-        self.file_store = self.configured_file_store.clone();
-        let cluster = instance
-            .cluster_url
-            .clone()
-            .or_else(|| self.client.as_ref().and_then(ServiceClient::saved_cluster));
-        if let Some(cluster) = cluster {
-            self.file_store.url = Some(cluster.clone());
-        } else if self
-            .meta
-            .as_ref()
-            .is_some_and(|meta| meta.service == Service::Jet)
-        {
-            self.file_store.url = Some(format!("ssh-files:{id}"));
-        }
         self.inspected = Some(instance);
         if let Some(index) = self
             .fleet
@@ -973,10 +881,7 @@ impl App {
             ("Theme", Action::Theme),
         ];
         if self.reading {
-            if self.file_store.url.is_some()
-                && self.can_send()
-                && self.draft().is_none_or(|draft| draft.pending.is_none())
-            {
+            if self.can_send() && self.draft().is_none_or(|draft| draft.pending.is_none()) {
                 commands.push(("Attach file", Action::Attach));
             }
             if self.model_settings_available() {
@@ -1019,7 +924,7 @@ impl App {
                 Action::History,
             ),
             ("Refresh", Action::Refresh),
-            ("Connection", Action::Connection),
+            ("Reconnect to Jet", Action::Reconnect),
             ("Add SSH connection", Action::AddSsh),
             ("Keyboard shortcuts", Action::Help),
         ]);
@@ -1044,7 +949,8 @@ impl App {
                 }
                 self.fleet(Direction::First);
             }
-            Action::Connection => self.connection_form(),
+            Action::Reconnect if self.write.is_none() => self.connect(),
+            Action::Reconnect => {}
             Action::AddSsh => self.ssh_form(),
             Action::Theme => {
                 self.theme_picker = Some(ThemePicker::new(&self.settings.theme, false))
@@ -1239,7 +1145,7 @@ impl App {
             KeyCode::Char('q') => return false,
             KeyCode::Char('m') => self.action(Action::Menu, 0, 0),
             KeyCode::Char('?') => self.action(Action::Help, 0, 0),
-            KeyCode::Char('c') => self.action(Action::Connection, 0, 0),
+            KeyCode::Char('c') => self.action(Action::Reconnect, 0, 0),
             KeyCode::Char('t') => self.action(Action::Theme, 0, 0),
             KeyCode::Char('h') => self.action(Action::History, 0, 0),
             KeyCode::Char('n') => self.action(Action::Create, 0, 0),

@@ -120,7 +120,7 @@ impl Pending {
                     receipt.instance_id == instance
                         && receipt.request_id == *request_id
                         && receipt.action == kind.code(),
-                    "Hangar returned a different turn control"
+                    "Jet returned a different turn control"
                 );
                 Ok(Receipt::Control(
                     format!("{} · {}", kind.code(), receipt.state),
@@ -133,7 +133,7 @@ impl Pending {
                     receipt.id == request.id
                         && receipt.request_id == request.request_id
                         && receipt.closed,
-                    "Hangar returned a different decision"
+                    "Jet returned a different decision"
                 );
                 Ok(Receipt::Answer(Box::new(receipt)))
             }
@@ -515,7 +515,7 @@ mod tests {
             answer_entry_id: None,
             closed: false,
         };
-        let scope = ("validated-cluster".into(), "instance-1".into());
+        let scope = ("jet-service".into(), "instance-1".into());
         let mut dialog = Dialog::decisions(scope.clone(), vec![decision], true);
         dialog.form.focus = 1;
         dialog.cycle(1);

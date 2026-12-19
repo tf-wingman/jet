@@ -14,7 +14,7 @@ use jet_client::{
         tool_name,
         transcript::{Entry, Transcript},
     },
-    profile::{self, ConnectionSettings, Service},
+    profile,
 };
 use libadwaita::{self as adw, gtk, prelude::*};
 use serde::Deserialize;
@@ -36,15 +36,9 @@ const APP_ID: &str = "org.jet.Jet";
 )]
 pub struct Arguments {
     #[arg(long)]
-    url: Option<String>,
-    #[arg(long, default_value = "default")]
-    profile: String,
-    #[arg(long)]
     config: Option<PathBuf>,
-    #[arg(long)]
-    ca_file: Option<PathBuf>,
     /// Choose a saved source for a provider-native thread ID.
-    #[arg(long, requires = "thread", conflicts_with = "url")]
+    #[arg(long, requires = "thread")]
     target: Option<uuid::Uuid>,
     /// Open a saved reference or, with --target, the provider's thread ID.
     #[arg(long)]
@@ -53,10 +47,6 @@ pub struct Arguments {
 
 struct Connection {
     path: PathBuf,
-    profile: String,
-    saved: ConnectionSettings,
-    endpoint: String,
-    ca_file: Option<PathBuf>,
     thread: Option<ThreadSelection>,
 }
 
@@ -66,28 +56,8 @@ impl Connection {
             Some(path) => path,
             None => profile::default_path()?,
         };
-        let saved = profile::load(&path, &args.profile, Service::Hangar)?;
         let thread = ThreadSelection::from_arguments(args.target, args.thread)?;
-        let mut endpoint = profile::resolve_endpoint(
-            args.url.as_deref(),
-            std::env::var(Service::Hangar.environment_key())
-                .ok()
-                .as_deref(),
-            saved.url.as_deref(),
-        )
-        .unwrap_or_default();
-        if matches!(thread, Some(ThreadSelection::Source { .. })) {
-            endpoint.clear();
-        }
-        let ca_file = args.ca_file.or_else(|| saved.ca_file.clone());
-        Ok(Self {
-            path,
-            profile: args.profile,
-            saved,
-            endpoint,
-            ca_file,
-            thread,
-        })
+        Ok(Self { path, thread })
     }
 }
 
@@ -108,7 +78,6 @@ struct Instance {
     waiting_for_decision: bool,
     reachability: String,
     conversation_id: Option<String>,
-    cluster_url: Option<String>,
 }
 
 #[derive(Default)]
@@ -163,9 +132,6 @@ struct Desktop {
     restore_request: Request,
     startup: Cell<bool>,
     connect_button: gtk::Button,
-    endpoint: gtk::Entry,
-    ca_file: gtk::Entry,
-    remember: gtk::CheckButton,
     connection_label: gtk::Label,
     new_instance: gtk::Button,
     coding: coding::Composer,
@@ -228,24 +194,10 @@ impl Desktop {
         window.add_breakpoint(breakpoint);
         window.set_content(Some(&split));
 
-        let endpoint = gtk::Entry::builder().text(&connection.endpoint).build();
-        let ca_file = gtk::Entry::new();
-        if let Some(path) = &connection.ca_file {
-            ca_file.set_text(&path.to_string_lossy());
-        }
         let form = column(6);
-        let connection_label = text("Connect to local SSH sessions or enter a cluster API URL.");
+        let connection_label = text("Jet service");
         form.append(&connection_label);
-        form.append(&field_label(
-            "Cluster API URL or cluster:ID (optional)",
-            &endpoint,
-        ));
-        form.append(&endpoint);
-        form.append(&field_label("Cluster CA file", &ca_file));
-        form.append(&ca_file);
-        let remember = gtk::CheckButton::with_label("Save to Jet profile");
-        form.append(&remember);
-        let connect_button = gtk::Button::with_label("Connect");
+        let connect_button = gtk::Button::with_label("Reconnect");
         form.append(&connect_button);
         let add_host = gtk::Button::with_label("Add SSH connection");
         form.append(&add_host);
@@ -389,9 +341,6 @@ impl Desktop {
             restore_request: Request::default(),
             startup: Cell::new(false),
             connect_button,
-            endpoint,
-            ca_file,
-            remember,
             connection_label,
             new_instance,
             coding,
@@ -435,12 +384,6 @@ impl Desktop {
     }
 
     fn wire(self: &Rc<Self>) {
-        let app = Rc::downgrade(self);
-        self.endpoint.connect_activate(move |_| {
-            if let Some(app) = app.upgrade() {
-                app.connect()
-            }
-        });
         self.wire_inbox();
         self.on_click(&self.connect_button, Self::connect);
         self.on_click(&self.new_instance, Self::create_instance);
@@ -702,19 +645,6 @@ impl Desktop {
     }
 
     fn connect(self: &Rc<Self>) {
-        let endpoint = self.endpoint.text().trim().to_owned();
-        let ca = self.ca_file.text();
-        let ca_file = (!ca.trim().is_empty()).then(|| PathBuf::from(ca.trim()));
-        let save = self.remember.is_active().then(|| {
-            let mut settings = self.connection.saved.clone();
-            settings.url = (!endpoint.is_empty()).then(|| endpoint.clone());
-            settings.ca_file = ca_file.clone();
-            (
-                self.connection.path.clone(),
-                self.connection.profile.clone(),
-                settings,
-            )
-        });
         self.fleet_request.cancel();
         self.restore_request.cancel();
         self.save_draft();
@@ -730,31 +660,20 @@ impl Desktop {
         self.start(
             |app| &app.connect_request,
             async move {
-                let client = ServiceClient::open(Some(&endpoint), ca_file.as_deref())?;
+                let client = ServiceClient::local()?;
                 let meta = client.connect().await?;
-                let save_error = save.and_then(|(path, name, settings)| {
-                    profile::save(&path, &name, Service::Hangar, &settings).err()
-                });
-                Ok((client, meta, save_error))
+                Ok((client, meta))
             },
             |app, result| {
                 app.connect_button.set_sensitive(true);
                 match result {
-                    Ok((client, meta, save_error)) => {
+                    Ok((client, meta)) => {
                         let label = meta
                             .deployment
                             .label
                             .as_deref()
                             .unwrap_or(client.base.as_str());
-                        if let Some(error) = save_error {
-                            set_status(
-                                &app.connection_label,
-                                &format!("{label} · Saving profile: {error:#}"),
-                                true,
-                            );
-                        } else {
-                            set_status(&app.connection_label, label, false);
-                        }
+                        set_status(&app.connection_label, label, false);
                         app.inbox.close_settings();
                         app.new_instance.set_sensitive(
                             meta.capabilities

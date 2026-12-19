@@ -1,4 +1,4 @@
-//! Display evidence and its compact turn summary from Hangar.
+//! Display evidence and its compact turn summary from Jet.
 
 use crate::api::ServiceClient;
 use anyhow::{Result, ensure};
@@ -122,7 +122,7 @@ pub async fn read_work(
         report
             .as_ref()
             .is_none_or(|report| report.request_id == request),
-        "Hangar returned work for a different turn"
+        "Jet returned work for a different turn"
     );
     Ok(report)
 }

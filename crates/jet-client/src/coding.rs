@@ -405,7 +405,7 @@ impl DirectCatalog {
                     && group.origin == "built_in"
                     && group.retired_at.is_none()
             })
-            .context("Hangar has no built-in Direct Coding group")?;
+            .context("Jet has no built-in Direct Coding group")?;
         nodes.retain(|node| node.retired_at.is_none() && node.reachability == "reachable");
         harnesses.retain(|harness| harness.retired_at.is_none());
         templates.retain(|template| {
@@ -494,7 +494,8 @@ impl InstanceDraft {
     }
 }
 
-pub async fn upload(client: &ServiceClient, path: &Path) -> Result<Attachment> {
+pub async fn upload(client: &ServiceClient, instance: &str, path: &Path) -> Result<Attachment> {
+    let instance = Uuid::parse_str(instance)?;
     let filename = path
         .file_name()
         .and_then(|name| name.to_str())
@@ -517,7 +518,7 @@ pub async fn upload(client: &ServiceClient, path: &Path) -> Result<Attachment> {
     file.seek(std::io::SeekFrom::Start(0)).await?;
     let response = client
         .http
-        .put(client.endpoint(&format!("files/{hash}/content"))?)
+        .put(client.endpoint(&format!("uploads/{instance}/files/{hash}/content"))?)
         .header("Content-Type", "application/octet-stream")
         .header("Content-Length", metadata.len())
         .body(reqwest::Body::wrap_stream(ReaderStream::new(file)))

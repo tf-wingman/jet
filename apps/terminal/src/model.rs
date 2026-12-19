@@ -1,4 +1,4 @@
-//! Hangar records displayed in the fleet and Conversation views.
+//! Jet records displayed in the fleet and Conversation views.
 
 use jet_client::{api::Reference, coding::transcript::Transcript};
 use serde::Deserialize;
@@ -20,7 +20,6 @@ pub struct Instance {
     pub waiting_for_decision: bool,
     pub reachability: String,
     pub conversation_id: Option<String>,
-    pub cluster_url: Option<String>,
 }
 
 pub fn label(reference: &Reference) -> &str {

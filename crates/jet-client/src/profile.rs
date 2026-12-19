@@ -1,4 +1,4 @@
-//! Local connection preferences with atomic, serialized profile updates.
+//! Local client preferences with atomic, serialized profile updates.
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -8,50 +8,17 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, value};
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Service {
-    Jet,
-    Hangar,
-    Formation,
-    FileStore,
-}
-
-impl Service {
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::Jet => "jet",
-            Self::Hangar => "hangar",
-            Self::Formation => "formation",
-            Self::FileStore => "file_store",
-        }
-    }
-
-    pub fn environment_key(self) -> &'static str {
-        match self {
-            Self::Jet => "JET_SOCKET",
-            Self::Hangar => "JET_HANGAR_URL",
-            Self::Formation => "JET_FORMATION_URL",
-            Self::FileStore => "JET_FILE_STORE_URL",
-        }
-    }
-}
-
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
-pub struct ConnectionSettings {
-    pub url: Option<String>,
-    pub ca_file: Option<PathBuf>,
+pub struct Preferences {
     pub theme: String,
     pub mouse: bool,
     pub motion: bool,
 }
 
-impl Default for ConnectionSettings {
+impl Default for Preferences {
     fn default() -> Self {
         Self {
-            url: None,
-            ca_file: None,
             theme: "material-dark".into(),
             mouse: true,
             motion: true,
@@ -62,7 +29,7 @@ impl Default for ConnectionSettings {
 #[derive(Default, Deserialize)]
 struct ClientConfig {
     #[serde(default)]
-    profiles: BTreeMap<String, BTreeMap<String, ConnectionSettings>>,
+    profiles: BTreeMap<String, BTreeMap<String, Preferences>>,
 }
 
 pub fn default_path() -> Result<PathBuf> {
@@ -71,35 +38,22 @@ pub fn default_path() -> Result<PathBuf> {
         .join("jet/clients.toml"))
 }
 
-pub fn resolve_endpoint(
-    explicit: Option<&str>,
-    environment: Option<&str>,
-    saved: Option<&str>,
-) -> Option<String> {
-    explicit.or(environment).or(saved).map(str::to_owned)
-}
-
-pub fn load(path: &Path, profile: &str, service: Service) -> Result<ConnectionSettings> {
+pub fn load(path: &Path, profile: &str) -> Result<Preferences> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
-        Err(error) => return Err(error).context("Read local connection profiles"),
+        Err(error) => return Err(error).context("Read local preference profiles"),
     };
     let mut config: ClientConfig =
-        toml_edit::de::from_str(&text).context("Invalid connection profile TOML")?;
+        toml_edit::de::from_str(&text).context("Invalid preference profile TOML")?;
     Ok(config
         .profiles
         .get_mut(profile)
-        .and_then(|services| services.remove(service.code()))
+        .and_then(|services| services.remove("jet"))
         .unwrap_or_default())
 }
 
-pub fn save(
-    path: &Path,
-    profile: &str,
-    service: Service,
-    settings: &ConnectionSettings,
-) -> Result<()> {
+pub fn save(path: &Path, profile: &str, settings: &Preferences) -> Result<()> {
     let directory = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -112,17 +66,17 @@ pub fn save(
         .create(true)
         .truncate(false)
         .open(lock_path)
-        .context("Open connection profile lock")?;
-    lock.lock().context("Lock connection profiles")?;
+        .context("Open preference profile lock")?;
+    lock.lock().context("Lock preference profiles")?;
     let source = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error).context("Read connection profile before saving"),
+        Err(error) => return Err(error).context("Read preference profile before saving"),
     };
-    let mut document: DocumentMut = source.parse().context("Invalid connection profile TOML")?;
+    let mut document: DocumentMut = source.parse().context("Invalid preference profile TOML")?;
     let _: ClientConfig = toml_edit::de::from_str(&source)
         .context("Connection profiles have an invalid structure")?;
-    let target = &mut document["profiles"][profile][service.code()];
+    let target = &mut document["profiles"][profile]["jet"];
     if target.is_none() {
         *target = toml_edit::Item::Table(toml_edit::Table::new());
     }
@@ -132,16 +86,6 @@ pub fn save(
     table.insert("theme", value(&settings.theme));
     table.insert("mouse", value(settings.mouse));
     table.insert("motion", value(settings.motion));
-    if let Some(url) = &settings.url {
-        table.insert("url", value(url));
-    } else {
-        table.remove("url");
-    }
-    if let Some(path) = &settings.ca_file {
-        table.insert("ca_file", value(path.to_string_lossy().as_ref()));
-    } else {
-        table.remove("ca_file");
-    }
     let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
     if let Ok(metadata) = path.metadata() {
         temporary
@@ -152,7 +96,7 @@ pub fn save(
     temporary.as_file().sync_all()?;
     temporary
         .persist(path)
-        .context("Publish connection profiles atomically")?;
+        .context("Publish preference profiles atomically")?;
     File::open(directory)?.sync_all()?;
     Ok(())
 }
@@ -162,38 +106,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn endpoint_priority_preserves_the_explicit_override() {
-        assert_eq!(
-            resolve_endpoint(Some("explicit"), Some("environment"), Some("saved")),
-            Some("explicit".into())
-        );
-        assert_eq!(
-            resolve_endpoint(None, Some("environment"), Some("saved")),
-            Some("environment".into())
-        );
-        assert_eq!(
-            resolve_endpoint(None, None, Some("saved")),
-            Some("saved".into())
-        );
-        assert_eq!(resolve_endpoint(None, None, None), None);
-    }
-
-    #[test]
-    fn concurrent_service_saves_preserve_each_other_and_operator_comments() {
+    fn concurrent_profile_saves_preserve_each_other_and_operator_comments() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("clients.toml");
         fs::write(&path, "# Operator comment\n[other]\nkeep = true\n").unwrap();
-        let workers: Vec<_> = [Service::Hangar, Service::FileStore]
+        let workers: Vec<_> = ["dark", "light"]
             .into_iter()
-            .map(|service| {
+            .map(|profile| {
                 let path = path.clone();
                 std::thread::spawn(move || {
                     save(
                         &path,
-                        "default",
-                        service,
-                        &ConnectionSettings {
-                            url: Some(format!("https://{}.example/prefix/api/v1", service.code())),
+                        profile,
+                        &Preferences {
+                            theme: profile.into(),
                             ..Default::default()
                         },
                     )
@@ -204,14 +130,8 @@ mod tests {
         for worker in workers {
             worker.join().unwrap();
         }
-        for service in [Service::Hangar, Service::FileStore] {
-            assert!(
-                load(&path, "default", service)
-                    .unwrap()
-                    .url
-                    .unwrap()
-                    .contains("/prefix/api/v1")
-            );
+        for profile in ["dark", "light"] {
+            assert_eq!(load(&path, profile).unwrap().theme, profile);
         }
         let text = fs::read_to_string(path).unwrap();
         assert!(text.contains("# Operator comment"));
@@ -224,7 +144,7 @@ mod tests {
         let path = directory.path().join("clients.toml");
         let original = "profiles = 'invalid'\n";
         fs::write(&path, original).unwrap();
-        assert!(save(&path, "default", Service::FileStore, &Default::default()).is_err());
+        assert!(save(&path, "default", &Default::default()).is_err());
         assert_eq!(fs::read_to_string(path).unwrap(), original);
     }
 }

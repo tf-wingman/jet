@@ -225,14 +225,6 @@ impl Desktop {
                 gtk::glib::Propagation::Proceed
             }
         });
-        if self.endpoint.text().is_empty() {
-            let app = Rc::downgrade(self);
-            gtk::glib::idle_add_local_once(move || {
-                if let Some(app) = app.upgrade() {
-                    app.open_connection_settings();
-                }
-            });
-        }
     }
 
     pub(super) fn open_connection_settings(&self) {

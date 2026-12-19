@@ -56,7 +56,7 @@ pub async fn transmit(
     };
     ensure!(
         receipt.instance_id == instance && receipt.request_id == pending.request_id.to_string(),
-        "Hangar returned another turn receipt"
+        "Jet returned another turn receipt"
     );
     Ok(receipt)
 }
@@ -212,10 +212,10 @@ impl SettingsEditor {
             .read::<crate::Instance>(&format!("instances/{id}"))
             .await?;
         let instance = version.data;
-        ensure!(instance.id == id, "Hangar returned a different thread");
+        ensure!(instance.id == id, "Jet returned a different thread");
         let etag = version
             .etag
-            .ok_or_else(|| anyhow::anyhow!("Hangar did not return the instance version"))?;
+            .ok_or_else(|| anyhow::anyhow!("Jet did not return the instance version"))?;
         let tools = tools(client, &instance.node.id).await?;
         let initial = Selection {
             model: instance.model,
@@ -274,7 +274,7 @@ pub struct Creation {
 impl Creation {
     pub async fn load(client: &ServiceClient) -> Result<Self> {
         let catalog = DirectCatalog::load(client).await?;
-        ensure!(!catalog.nodes.is_empty(), "Hangar has no reachable nodes");
+        ensure!(!catalog.nodes.is_empty(), "Jet has no reachable nodes");
         ensure!(
             !catalog.templates.is_empty(),
             "No direct template has a compatible coding tool"
@@ -550,10 +550,6 @@ impl App {
             || !self.can_send()
             || self.draft().is_some_and(|draft| draft.pending.is_some())
         {
-            return;
-        }
-        if self.file_store.url.is_none() {
-            self.error = Some("Configure a File Store URL in the selected profile".into());
             return;
         }
         self.form_mode = FormMode::Attachment;

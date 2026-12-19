@@ -240,7 +240,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, colors: SessionPalette) {
                 Line::from("o          Change model and reasoning (idle thread)"),
                 Line::from("s / b      Steer / Interrupt active turn"),
                 Line::from("d / u      Requests / Retry control"),
-                Line::from("c          Hangar connection"),
+                Line::from("c          Reconnect to Jet"),
                 Line::from(format!("t          Next theme · {}", app.settings.theme)),
                 Line::from("q          Quit"),
                 Line::from("Ctrl-Z     Suspend"),
@@ -485,7 +485,7 @@ fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
         let message = if app.job.is_some() {
             "Loading fleet…"
         } else {
-            "Connect to Hangar."
+            "Reconnect to Jet."
         };
         frame.render_widget(Paragraph::new(message).style(palette.base()), rows[1]);
         return;
@@ -560,7 +560,7 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette) 
         let label = if app.job.is_some() {
             "Opening thread…"
         } else if app.client.is_none() {
-            "Connect to Hangar · c"
+            "Reconnect to Jet · c"
         } else {
             "+ New thread"
         };
@@ -580,7 +580,7 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette) 
                 action: if app.client.is_some() {
                     Action::Create
                 } else {
-                    Action::Connection
+                    Action::Reconnect
                 },
             });
         }
@@ -933,7 +933,7 @@ fn composer(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette
         && app
             .draft()
             .is_some_and(|draft| !draft.text.text().is_empty() || !draft.attachments.is_empty());
-    let attach = send && !pending && app.file_store.url.is_some();
+    let attach = send && !pending;
     let send_label = if pending { "Recover" } else { "Send" };
     let toolbar = Layout::horizontal([
         Constraint::Min(0),

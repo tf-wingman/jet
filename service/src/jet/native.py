@@ -146,11 +146,10 @@ def router(runtime):
             "api_major": 1,
             "deployment": {
                 "id": "66701167-f317-4eb7-b9af-122f9170f726",
-                "label": "SSH connections",
+                "label": "Jet",
             },
             "server_time": now(),
             "capabilities": ["coding_turns"],
-            "public_web_bases": {},
         }
 
     @api.get("/nodes")
@@ -366,11 +365,6 @@ def router(runtime):
             target, thread["id"], idempotency_key, body.text, None, None, body.attachments
         )
         return receipt(instance_id, idempotency_key, state.commands[str(idempotency_key)])
-
-    @api.get("/uploads/{instance_id}/meta")
-    async def upload_meta(instance_id: str):
-        resolve(instance_id)
-        return {**await meta(), "service": "file_store"}
 
     @api.put("/uploads/{instance_id}/files/{digest}/content")
     async def upload(instance_id: str, digest: str, request: Request):

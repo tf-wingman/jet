@@ -1,13 +1,11 @@
-//! HTTPS calls preserving the selected service's API prefix and wire errors.
+//! Jet service requests over the private local socket.
 
-use crate::profile::Service;
 use anyhow::{Context, Result, bail};
 pub use reqwest::Method;
 use reqwest::{Client, Response};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::fmt;
-use std::path::Path;
 use std::time::Duration;
 use url::Url;
 use uuid::Uuid;
@@ -56,37 +54,11 @@ pub struct Reference {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Meta {
-    pub service: Service,
+    pub service: String,
     pub deployment: Reference,
     pub api_major: u32,
     pub server_time: String,
     pub capabilities: Vec<String>,
-    pub public_web_bases: std::collections::BTreeMap<String, Option<String>>,
-    pub node: Option<Reference>,
-    pub cluster: Option<Reference>,
-}
-
-pub fn web_link(
-    meta: Option<&Meta>,
-    service: &str,
-    path: &[&str],
-    query: &[(&str, &str)],
-) -> Option<Url> {
-    let base = meta?.public_web_bases.get(service)?.as_deref()?;
-    let mut url = Url::parse(base).ok()?;
-    if !matches!(url.scheme(), "https" | "http")
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.fragment().is_some()
-        || url.query().is_some()
-    {
-        return None;
-    }
-    url.path_segments_mut().ok()?.pop_if_empty().extend(path);
-    if !query.is_empty() {
-        url.query_pairs_mut().extend_pairs(query);
-    }
-    Some(url)
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -145,63 +117,9 @@ pub struct Versioned<T> {
 pub struct ServiceClient {
     pub base: Url,
     pub http: Client,
-    expected: Service,
 }
 
 impl ServiceClient {
-    pub fn new(base: &str, expected: Service, ca_file: Option<&Path>) -> Result<Self> {
-        #[cfg(unix)]
-        if let Some(fragment) = base.strip_prefix("ssh-files:") {
-            let id = uuid::Uuid::parse_str(fragment).context("Invalid attachment thread ID")?;
-            let mut client =
-                Self::local_with_base(&format!("http://localhost/native/v1/uploads/{id}/"))?;
-            client.expected = Service::FileStore;
-            return Ok(client);
-        }
-        #[cfg(unix)]
-        if let Some(saved) = base.strip_prefix("cluster:") {
-            let id = uuid::Uuid::parse_str(saved).context("Invalid saved cluster ID")?;
-            let mut client = Self::local_with_base(&format!(
-                "http://localhost/api/v1/clusters/{id}/{}/",
-                expected.code()
-            ))?;
-            client.expected = expected;
-            return Ok(client);
-        }
-        let mut base = Url::parse(base).context("Invalid API URL")?;
-        if base.scheme() != "https" {
-            bail!("The service endpoint requires HTTPS");
-        }
-        if !base.username().is_empty() || base.password().is_some() {
-            bail!("The service URL must omit credentials");
-        }
-        if base.query().is_some() || base.fragment().is_some() {
-            bail!("The API base must omit query parameters and fragments");
-        }
-        let path = format!("{}/", base.path().trim_end_matches('/'));
-        base.set_path(&path);
-        let mut builder = Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .read_timeout(Duration::from_secs(30))
-            .redirect(reqwest::redirect::Policy::none());
-        if let Some(path) = ca_file {
-            let bytes = std::fs::read(path).context("Read the cluster CA certificate")?;
-            let certificates = reqwest::Certificate::from_pem_bundle(&bytes)
-                .context("Invalid cluster CA certificate")?;
-            if certificates.is_empty() {
-                bail!("The cluster CA file must contain a PEM certificate");
-            }
-            for certificate in certificates {
-                builder = builder.add_root_certificate(certificate);
-            }
-        }
-        Ok(Self {
-            base,
-            http: builder.build()?,
-            expected,
-        })
-    }
-
     #[cfg(unix)]
     pub fn local() -> Result<Self> {
         Self::local_with_base("http://localhost/native/v1/")
@@ -224,33 +142,7 @@ impl ServiceClient {
         Ok(Self {
             base: Url::parse(base)?,
             http,
-            expected: Service::Jet,
         })
-    }
-
-    pub fn open(endpoint: Option<&str>, ca_file: Option<&Path>) -> Result<Self> {
-        if let Some(endpoint) = endpoint.filter(|url| !url.trim().is_empty()) {
-            return Self::new(endpoint, Service::Hangar, ca_file);
-        }
-        #[cfg(unix)]
-        return Self::local();
-        #[cfg(not(unix))]
-        bail!("SSH connections require a Unix socket on this platform")
-    }
-
-    pub fn saved_cluster(&self) -> Option<String> {
-        if self.base.host_str() != Some("localhost") || self.base.scheme() != "http" {
-            return None;
-        }
-        let path = self.base.path().strip_prefix("/api/v1/clusters/")?;
-        let id = path.split('/').next()?;
-        uuid::Uuid::parse_str(id)
-            .ok()
-            .map(|id| format!("cluster:{id}"))
-    }
-
-    pub fn is_local_inbox(&self) -> bool {
-        self.expected == Service::Jet
     }
 
     pub fn endpoint(&self, path: &str) -> Result<Url> {
@@ -263,12 +155,10 @@ impl ServiceClient {
 
     pub async fn connect(&self) -> Result<Meta> {
         let meta: Meta = self.get("meta").await?;
-        if meta.service != self.expected || meta.api_major != 1 {
+        if meta.service != "jet" || meta.api_major != 1 {
             bail!(
-                "{} expects {} API 1, reported {} API {}",
-                self.base,
-                self.expected.code(),
-                meta.service.code(),
+                "Expected Jet API 1, reported {} API {}",
+                meta.service,
                 meta.api_major
             );
         }
@@ -358,70 +248,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn public_links_keep_the_configured_prefix_and_encode_references() {
-        let meta: Meta = serde_json::from_value(serde_json::json!({
-            "service": "hangar",
-            "deployment": {"id": "fleet"},
-            "api_major": 1,
-            "server_time": "",
-            "capabilities": [],
-            "public_web_bases": {"file_store": "https://files.example/store/"}
-        }))
-        .unwrap();
-        let link = web_link(
-            Some(&meta),
-            "file_store",
-            &["files", "ref"],
-            &[("filename", "two words #1.txt")],
-        )
-        .unwrap();
+    fn thread_references_encode_opaque_tool_ids() {
+        let target = Uuid::new_v4();
+        let selection = ThreadSelection::from_arguments(Some(target), Some("branch/x?&=+".into()))
+            .unwrap()
+            .unwrap();
         assert_eq!(
-            link.as_str(),
-            "https://files.example/store/files/ref?filename=two+words+%231.txt"
+            selection.path(),
+            format!("thread-reference?target_id={target}&thread_id=branch%2Fx%3F%26%3D%2B")
         );
-        assert!(web_link(Some(&meta), "formation", &["tasks", "id"], &[]).is_none());
+        assert!(ThreadSelection::from_arguments(None, Some("opaque".into())).is_err());
+        assert!(ThreadSelection::from_arguments(Some(target), None).is_err());
     }
 
     #[test]
-    fn api_paths_preserve_the_deployment_prefix() {
-        let client = ServiceClient::new(
-            "https://cluster.example/files/api/v1",
-            Service::FileStore,
-            None,
-        )
-        .unwrap();
+    fn requests_stay_on_the_local_service() {
+        let client = ServiceClient::local().unwrap();
         assert_eq!(
-            client.endpoint("files?limit=50").unwrap().as_str(),
-            "https://cluster.example/files/api/v1/files?limit=50"
+            client.endpoint("instances").unwrap().path(),
+            "/native/v1/instances"
         );
-        assert_eq!(
-            client.endpoint("/meta").unwrap().path(),
-            "/files/api/v1/meta"
-        );
-        assert!(client.endpoint("https://other.example/meta").is_err());
-    }
-
-    #[test]
-    fn invalid_connection_bases_fail_before_network_access() {
-        for base in [
-            "http://cluster.example",
-            "https://user:password@cluster.example",
-            "https://cluster.example?token=x",
-        ] {
-            assert!(ServiceClient::new(base, Service::FileStore, None).is_err());
-        }
-    }
-
-    #[test]
-    fn an_empty_ca_bundle_is_rejected() {
-        let file = tempfile::NamedTempFile::new().unwrap();
-        assert!(
-            ServiceClient::new(
-                "https://cluster.example/api/v1",
-                Service::FileStore,
-                Some(file.path())
-            )
-            .is_err()
-        );
+        assert!(client.endpoint("https://other.example/").is_err());
     }
 }

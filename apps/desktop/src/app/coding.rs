@@ -550,7 +550,7 @@ impl Desktop {
                 true
             }
             Ok(_) => {
-                draft.error = Some("Hangar returned a different turn. Recover this send.".into());
+                draft.error = Some("Jet returned a different turn. Recover this send.".into());
                 false
             }
             Err(error) => {
@@ -608,26 +608,10 @@ impl Desktop {
     }
 
     fn upload_attachment(self: &Rc<Self>, target: Target, path: PathBuf) {
-        let config_path = self.connection.path.clone();
-        let profile_name = self.connection.profile.clone();
-        let saved_cluster = self
-            .selected
-            .borrow()
-            .as_ref()
-            .and_then(|item| item.cluster_url.clone())
-            .or_else(|| {
-                self.client
-                    .borrow()
-                    .as_ref()
-                    .and_then(ServiceClient::saved_cluster)
-            })
-            .or_else(|| {
-                self.client
-                    .borrow()
-                    .as_ref()
-                    .is_some_and(ServiceClient::is_local_inbox)
-                    .then(|| format!("ssh-files:{}", target.instance))
-            });
+        let Some(client) = self.client.borrow().clone() else {
+            return;
+        };
+        let instance = target.instance.clone();
         self.save_draft();
         let mut drafts = self.coding.drafts.borrow_mut();
         let draft = drafts.entry(target.clone()).or_default();
@@ -638,19 +622,9 @@ impl Desktop {
         draft.error = None;
         drop(drafts);
         self.render_composer();
-        let job = self.runtime.spawn(async move {
-            let service = Service::FileStore;
-            let config = profile::load(&config_path, &profile_name, service)?;
-            let endpoint = profile::resolve_endpoint(
-                saved_cluster.as_deref(),
-                std::env::var(service.environment_key()).ok().as_deref(),
-                config.url.as_deref(),
-            )
-            .context("Configure an attachment endpoint for the selected connection")?;
-            let client = ServiceClient::new(&endpoint, service, config.ca_file.as_deref())?;
-            client.connect().await?;
-            upload(&client, &path).await
-        });
+        let job = self
+            .runtime
+            .spawn(async move { upload(&client, &instance, &path).await });
         let app = Rc::downgrade(self);
         gtk::glib::spawn_future_local(async move {
             let result = job

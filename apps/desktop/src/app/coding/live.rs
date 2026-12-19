@@ -379,7 +379,7 @@ impl Desktop {
                         || receipt.request_id != turn_id
                         || receipt.action != "steer"
                     {
-                        anyhow::bail!("Hangar returned a different turn control");
+                        anyhow::bail!("Jet returned a different turn control");
                     }
                     Ok((
                         format!("Steer · {}", receipt.state),
@@ -393,7 +393,7 @@ impl Desktop {
                         || receipt.request_id != turn_id
                         || receipt.action != "interrupt"
                     {
-                        anyhow::bail!("Hangar returned a different turn control");
+                        anyhow::bail!("Jet returned a different turn control");
                     }
                     Ok((
                         format!("Interrupt · {}", receipt.state),
@@ -407,7 +407,7 @@ impl Desktop {
                         || delivered.request_id != decision.request_id
                         || !delivered.closed
                     {
-                        anyhow::bail!("Hangar returned a different decision");
+                        anyhow::bail!("Jet returned a different decision");
                     }
                     Ok(("Answer recorded".into(), false, Some(delivered)))
                 }

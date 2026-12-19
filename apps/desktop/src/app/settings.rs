@@ -186,10 +186,10 @@ impl Desktop {
         let id = instance.id;
         let job = self.runtime.spawn(async move {
             let version = reader.read::<Instance>(&format!("instances/{id}")).await?;
-            anyhow::ensure!(version.data.id == id, "Hangar returned a different thread");
+            anyhow::ensure!(version.data.id == id, "Jet returned a different thread");
             let etag = version
                 .etag
-                .context("Hangar did not return the instance version")?;
+                .context("Jet did not return the instance version")?;
             let tools = tools(&reader, &version.data.node.id).await?;
             let current = Selection {
                 model: version.data.model,

@@ -19,7 +19,7 @@ pub struct Options {
     #[command(flatten)]
     pub connection: Arguments,
     /// Choose a saved source for a provider-native thread ID.
-    #[arg(long, requires = "thread", conflicts_with = "url")]
+    #[arg(long, requires = "thread")]
     pub target: Option<Uuid>,
     /// Open a saved reference or, with --target, the provider's thread ID.
     #[arg(long)]
@@ -103,9 +103,9 @@ mod tests {
     fn saved_selection_is_scoped_to_the_validated_endpoint() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("clients.toml");
-        let first = LastThread::new(&path, "https://one/api/#cluster-one");
-        let second = LastThread::new(&path, "https://two/api/#cluster-one");
-        let other = LastThread::new(&path, "https://one/api/#cluster-two");
+        let first = LastThread::new(&path, "local#one");
+        let second = LastThread::new(&path, "other#one");
+        let other = LastThread::new(&path, "local#two");
         let id = Uuid::new_v4();
         first.save(id).unwrap();
         assert_eq!(first.load(), Some(id));

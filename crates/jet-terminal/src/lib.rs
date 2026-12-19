@@ -17,18 +17,12 @@ pub use jet_client::{api, profile};
 #[derive(Debug, Parser)]
 #[command(version, about = "Open Jet from the terminal")]
 pub struct Arguments {
-    /// HTTPS API base, including any path prefix.
-    #[arg(long)]
-    pub url: Option<String>,
-    /// Local connection profile.
+    /// Terminal preference profile.
     #[arg(long, default_value = "default")]
     pub profile: String,
     /// Use keyboard input and native terminal text selection.
     #[arg(long)]
     pub no_mouse: bool,
-    /// Additional cluster CA certificate in PEM format.
-    #[arg(long)]
-    pub ca_file: Option<PathBuf>,
     /// Alternate local profiles file.
     #[arg(long)]
     pub config: Option<PathBuf>,
