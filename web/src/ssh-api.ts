@@ -63,6 +63,8 @@ export type Operation = {
 };
 export type Activity = {
   started_at_ms?: number;
+  observed_revision?: string;
+  waiting_for_input?: boolean;
   state: string;
   turn_id?: string;
   reply: string;

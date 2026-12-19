@@ -363,3 +363,40 @@ test("shows elapsed work, previews all status themes, and remembers reading pref
   state = "idle";
   await expect(line).toHaveCount(0);
 });
+
+test("follows Codex activity started outside Jet without duplicate replies or controls", async ({page}) => {
+  const started_at_ms = Date.now() - 93000;
+  let stage = 0;
+  const replies = ["Initial pass", "Reviewing changes", "Ready"];
+  await page.route("**/api/v1/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/targets")) return route.fulfill({json:{items:[targets[0]]}});
+    if (path.endsWith("/threads")) return route.fulfill({json:{items:[summary("one")],next_cursor:null}});
+    if (path.endsWith("/activity")) return route.fulfill({json:stage < 2 ? {
+      state:"running", started_at_ms, observed_revision:String(stage), waiting_for_input:stage === 1,
+      reply:"", actions:[], decisions:[],
+    } : {state:"idle", reply:"", decisions:[]}});
+    return route.fulfill({json:{
+      thread:summary("one"), next_cursor:null,
+      items:[{id:"external", text:replies[stage], role:"assistant"}],
+    }});
+  });
+  await page.goto("./threads/one/ses_same");
+  const line = page.locator("button.turn-line");
+  await expect(line).toContainText("Working");
+  await expect(line.locator("time")).toHaveText(/1:3\d/);
+  await expect(page.getByText("Initial pass")).toBeVisible();
+  await expect(page.locator(".coding-thread-actions")).toHaveCount(0);
+  await page.getByLabel("Message", {exact:true}).fill("a draft for later");
+  const send = page.getByRole("button",{name:"Send",exact:true});
+  await expect(send).toBeDisabled();
+  stage = 1;
+  await expect(line).toContainText("Needs input");
+  await expect(page.getByText("Reviewing changes")).toBeVisible();
+  await expect(page.locator(".coding-message")).toHaveCount(1);
+  stage = 2;
+  await expect(line).toHaveCount(0);
+  await expect(page.getByText("Ready", {exact:true})).toBeVisible();
+  await expect(send).toBeEnabled();
+  await expect(page.getByLabel("Message", {exact:true})).toHaveValue("a draft for later");
+});

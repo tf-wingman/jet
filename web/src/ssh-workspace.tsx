@@ -163,7 +163,7 @@ function Conversation({ target, id, preferences }: { target: Target; id: string;
   const scrollBox = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const displayed = useRef(false);
-  const observedActivity = useRef(false);
+  const lastActivity = useRef<{ running: boolean; revision?: string }>({ running: false });
   const readingKey = `jet-reading:${path}`;
   const queryKey = ["ssh", "history", target.id, id];
   const history = useInfiniteQuery({
@@ -229,16 +229,19 @@ function Conversation({ target, id, preferences }: { target: Target; id: string;
   const running = ["running", "active", "pending", "queued", "inProgress"].includes(
     status.data?.state ?? "",
   );
+  const needsInput = !!status.data?.waiting_for_input || !!status.data?.decisions?.length;
   useEffect(() => {
     if (thread && !thread.archived) rememberThread(target.id, id);
   }, [thread, target.id, id]);
   useEffect(() => {
-    if (!status.data) return;
-    const previous = observedActivity.current;
-    observedActivity.current = running;
-    if (previous && !running)
+    // Coalesce revisions while a slow SSH history fetch is in flight.
+    if (!status.data || history.isFetching) return;
+    const previous = lastActivity.current;
+    const revision = status.data.observed_revision;
+    lastActivity.current = { running, revision };
+    if ((previous.running && !running) || previous.revision !== revision)
       void cache.invalidateQueries({ queryKey: ["ssh", "history", target.id, id] });
-  }, [status.data, running, cache, target.id, id]);
+  }, [status.data, running, history.isFetching, cache, target.id, id]);
   useLayoutEffect(() => {
     const box = scrollBox.current;
     if (!box || !history.data) return;
@@ -356,8 +359,8 @@ function Conversation({ target, id, preferences }: { target: Target; id: string;
         <WorkingLine
           preferences={preferences}
           start={status.data?.started_at_ms}
-          paused={status.isError || !!status.data?.decisions?.length}
-          label={status.isError ? "Reconnecting" : status.data?.decisions?.length
+          paused={status.isError || needsInput}
+          label={status.isError ? "Reconnecting" : needsInput
             ? "Needs input" : send.isPending ? "Sending"
               : ["pending", "queued"].includes(status.data?.state ?? "") ? "Queued" : "Working"}
         />
