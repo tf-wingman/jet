@@ -1,3 +1,4 @@
+import { Laptop, Server, CircleCheck, FolderOpen } from "lucide-react";
 import { Dialog, ErrorNotice } from "@jet/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -22,11 +23,13 @@ export function AddHost({
   close: () => void;
   saved: (target: Target) => void;
 }) {
+  const [local, setLocal] = useState(false);
   const [alias, setAlias] = useState("");
   const [label, setLabel] = useState("");
   const connectors = useQuery({
     queryKey: ["connectors"],
-    queryFn: ({ signal }) => sshApi.get<{ items: Connector[] }>("connectors", signal),
+    queryFn: ({ signal }) =>
+      sshApi.get<{ items: Connector[] }>("connectors", signal),
   });
   const [provider, setProvider] = useState("");
   const tools = connectors.data?.items ?? [];
@@ -46,14 +49,21 @@ export function AddHost({
   function submit(start = false) {
     if (!connector) return;
     const settings: TargetForm = {
-      label: label.trim() || alias.trim(),
-      alias: alias.trim(),
+      label: label.trim() || (local ? "Local" : alias.trim()),
+      alias: local ? "localhost" : alias.trim(),
+      ...(local ? { transport: "local" } : {}),
       provider: connector.id,
-      port: connector.default_port === null ? null : Number(port || connector.default_port),
+      port:
+        connector.default_port === null
+          ? null
+          : Number(port || connector.default_port),
       ...(connector.password_required ? { password_file: secret.trim() } : {}),
     };
     connection.mutate(
-      { path: start ? "targets/start" : verified ? "targets" : "targets/probe", settings },
+      {
+        path: start ? "targets/start" : verified ? "targets" : "targets/probe",
+        settings,
+      },
       {
         onSuccess: (target) => {
           if (verified) saved(target);
@@ -63,7 +73,7 @@ export function AddHost({
     );
   }
   return (
-    <Dialog title="Add SSH connection" close={close}>
+    <Dialog title="Add host" close={close}>
       <form
         className="coding-new-thread"
         onSubmit={(event) => {
@@ -71,22 +81,56 @@ export function AddHost({
           if (!busy) submit();
         }}
       >
-        <ErrorNotice error={connectors.error} retry={() => connectors.refetch()} />
+        <ErrorNotice
+          error={connectors.error}
+          retry={() => connectors.refetch()}
+        />
         <fieldset disabled={busy || !connector}>
-          <label>
-            SSH host or alias
-            <input
-              required
-              value={alias}
-              onChange={(event) => {
-                setAlias(event.target.value);
+          <div className="host-mode">
+            <button
+              type="button"
+              aria-pressed={!local}
+              onClick={() => {
+                setLocal(false);
                 invalidate();
               }}
-            />
-          </label>
+            >
+              <Server size={17} /> SSH
+            </button>
+            <button
+              type="button"
+              aria-pressed={local}
+              onClick={() => {
+                setLocal(true);
+                invalidate();
+              }}
+            >
+              <Laptop size={17} /> Local
+            </button>
+          </div>
+          <p>
+            {local
+              ? "Use the coding tool on the machine running Jet."
+              : "Use a host from your OpenSSH configuration or enter user@host."}
+          </p>
+          {!local && (
+            <label>
+              SSH host or alias
+              <input
+                required
+                placeholder="user@host"
+                value={alias}
+                onChange={(event) => {
+                  setAlias(event.target.value);
+                  invalidate();
+                }}
+              />
+            </label>
+          )}
           <label>
             Connection name
             <input
+              placeholder={local ? "Local" : alias || "Optional display name"}
               maxLength={100}
               value={label}
               onChange={(event) => {
@@ -106,43 +150,47 @@ export function AddHost({
                 invalidate();
               }}
             >
-              {tools.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              {tools.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
             </select>
           </label>
           {connector && connector.default_port !== null && (
-              <label>
-                {connector.name} port on host
-                <input
-                  type="number"
-                  min={1}
-                  max={65535}
-                  required
-                  value={port ?? connector.default_port}
-                  onChange={(event) => {
-                    setPort(event.target.value);
-                    invalidate();
-                  }}
-                />
-              </label>
+            <label>
+              {connector.name} port on host
+              <input
+                type="number"
+                min={1}
+                max={65535}
+                required
+                value={port ?? connector.default_port}
+                onChange={(event) => {
+                  setPort(event.target.value);
+                  invalidate();
+                }}
+              />
+            </label>
           )}
           {connector?.password_required && (
-              <label>
-                {connector.name} password file on this computer
-                <input
-                  required
-                  value={secret}
-                  onChange={(event) => {
-                    setSecret(event.target.value);
-                    invalidate();
-                  }}
-                />
-              </label>
+            <label>
+              {connector.name} password file on this computer
+              <input
+                required
+                value={secret}
+                onChange={(event) => {
+                  setSecret(event.target.value);
+                  invalidate();
+                }}
+              />
+            </label>
           )}
         </fieldset>
         {verified && (
-          <p role="status">
-            {verified.account}@{verified.hostname} · {tool(verified)}{" "}
-            {verified.version}
+          <p className="host-verified" role="status">
+            <CircleCheck size={17} /> {verified.account}@{verified.hostname} ·{" "}
+            {tool(verified)} {verified.version}
           </p>
         )}
         {connection.error && <p role="alert">{connection.error.message}</p>}
@@ -155,7 +203,11 @@ export function AddHost({
               Start runtime on this host
             </button>
           )}
-          <button type="submit" className="primary" disabled={busy || !connector}>
+          <button
+            type="submit"
+            className="primary"
+            disabled={busy || !connector}
+          >
             {busy
               ? "Connecting…"
               : verified
@@ -190,6 +242,7 @@ export function CreateRemoteThread({
   opened: (thread: RemoteThread) => void;
 }) {
   const [target, setTarget] = useState(selected ?? targets[0]?.id ?? "");
+  const destination = targets.find((item) => item.id === target);
   const [title, setTitle] = useState("");
   const [workspace, setWorkspace] = useState("");
   const [model, setModel] = useState("");
@@ -245,6 +298,7 @@ export function CreateRemoteThread({
           <label>
             Thread name
             <input
+              placeholder="What are you working on?"
               required
               maxLength={200}
               value={title}
@@ -252,7 +306,9 @@ export function CreateRemoteThread({
             />
           </label>
           <label>
-            Remote directory
+            <span className="host-directory-label">
+              <FolderOpen size={15} /> Project directory
+            </span>
             <input
               required
               placeholder="/path/to/project"
@@ -260,6 +316,12 @@ export function CreateRemoteThread({
               onChange={(event) => setWorkspace(event.target.value)}
             />
           </label>
+          {destination && (
+            <p>
+              {destination.transport === "local" ? "Local" : "SSH"} ·{" "}
+              {destination.account}@{destination.hostname}
+            </p>
+          )}
         </fieldset>
         {target && !request && (
           <SshModelFields
@@ -274,7 +336,7 @@ export function CreateRemoteThread({
         {create.data?.message && <p role="status">{create.data.message}</p>}
         <div className="dialog-actions">
           <button type="button" onClick={add}>
-            Add connection
+            Add host
           </button>
           <button type="button" onClick={close}>
             Close

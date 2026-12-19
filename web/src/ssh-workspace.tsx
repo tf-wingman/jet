@@ -8,7 +8,9 @@ import {
 } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Reply } from "./reply";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { HostOverview, HostRail } from "./hosts";
+import { ArrowUp, PanelLeft, SlidersHorizontal } from "lucide-react";
+import { useNavigate, useParams } from "react-router-dom";
 import { commandKey, useAttachmentUpload, useStoredSubmission } from "./coding-api";
 import { AttachmentList, AttachmentPicker } from "./attachment-fields";
 import { ConnectionSettings } from "./connection-settings";
@@ -22,10 +24,8 @@ import {
   type Operation,
   type RemoteThread,
   type Target,
-  type ThreadPage,
   pageQuery,
   sshApi,
-  targetPath,
   threadPath,
   threadUrl,
   tool,
@@ -42,9 +42,13 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
   const navigate = useNavigate();
   const cache = useQueryClient();
   const [dialog, showDialog] = useState<"connection" | "new" | "preferences">();
-  const [filter, setFilter] = useState("");
+  const [drawer, setDrawer] = useState(false);
   const [selected, setSelected] = useState("");
-  const [archived, setArchived] = useState(false);
+  const add = () => showDialog("connection");
+  const create = (id?: string) => {
+    setSelected(id ?? targetId ?? "");
+    showDialog("new");
+  };
   const targets = useQuery({
     queryKey: targetsKey,
     queryFn: ({ signal }) => sshApi.get<{ items: Target[] }>("targets", signal),
@@ -60,93 +64,36 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
   }, [restoreSelection, targets.isFetched, targets.data, navigate]);
   return (
     <div className="coding-app">
-      <main className="coding-workspace ssh-workspace">
-        <aside className="coding-fleet" aria-label="Threads">
-          <header className="coding-fleet-heading">
-            <strong>Jet</strong>
-          </header>
-          <div className="coding-inbox-content">
-            <nav className="coding-inbox-actions" aria-label="Connections">
-              <button type="button" onClick={() => showDialog("new")}>
-                New thread
-              </button>
-              <button type="button" onClick={() => showDialog("connection")}>
-                Add SSH connection
-              </button>
-              <button type="button" onClick={() => showDialog("preferences")}>
-                Preferences
-              </button>
-            </nav>
-            <label>
-              Connection
-              <select
-                value={selected}
-                onChange={(event) => setSelected(event.target.value)}
-              >
-                <option value="">All connections</option>
-                {items.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label} · {tool(item)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Find thread
-              <input
-                type="search"
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-              />
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={archived}
-                onChange={(event) => setArchived(event.target.checked)}
-              />{" "}
-              Archived threads
-            </label>
-            {items
-              .filter((item) => !selected || selected === item.id)
-              .map((item) => (
-                <RemoteDirectory
-                  key={item.id}
-                  target={item}
-                  filter={filter}
-                  archived={archived}
-                />
-              ))}
-            <ErrorNotice
-              error={targets.error}
-              retry={() => targets.refetch()}
-            />
-          </div>
-        </aside>
-        <section className="coding-detail" aria-label="Conversation">
+      <main className="coding-workspace ssh-workspace" data-instance-selected="true" data-drawer={drawer ? "open" : "closed"}>
+        <div className="rail-container" onClick={(event) => {
+          if ((event.target as HTMLElement).closest("a,button:not([aria-expanded],[aria-pressed])")) setDrawer(false);
+        }}>
+          <HostRail targets={items} add={add} create={create} settings={() => showDialog("preferences")} />
+        </div>
+        {drawer && <button className="coding-drawer-scrim" aria-label="Close sidebar" onClick={() => setDrawer(false)}/>}
+        <section className="coding-detail coding-thread" aria-label="Conversation">
+          <button className="quiet mobile-menu" aria-label="Open sidebar" onClick={() => setDrawer(true)}><PanelLeft size={18}/></button>
+          <ErrorNotice error={targets.error} retry={() => targets.refetch()}/>
           {current && nativeId ? (
-            <Conversation
-              key={threadPath(current.id, nativeId)}
-              target={current}
-              id={nativeId}
-            />
-          ) : (
-            <p className="coding-note">
-              {targets.error instanceof ApiError && targets.error.status === 401
-                ? "Open the sign-in link from jet-service login-url."
-                : targetId && targets.data
-                  ? "The selected connection is unavailable."
-                  : items.length
-                    ? "Select a thread"
-                    : "Add a connection to get started."}
-            </p>
-          )}
+            <Conversation key={threadPath(current.id, nativeId)} target={current} id={nativeId}/>
+          ) : targets.isPending ? <p className="coding-note">Loading hosts…</p>
+            : targets.error instanceof ApiError && targets.error.status === 401
+              ? <p className="coding-note">Open the sign-in link from jet-service login-url.</p>
+              : <>
+                  {targetId && targets.data && <p className="coding-note">The selected connection is unavailable.</p>}
+                  <HostOverview targets={items} add={add} create={create}/>
+                </>}
         </section>
         {dialog === "connection" && (
           <AddHost
             close={() => showDialog(undefined)}
-            saved={() => {
-              void cache.invalidateQueries({ queryKey: targetsKey });
+            saved={(target) => {
+              cache.setQueryData<{items: Target[]}>(targetsKey, (old) => ({
+                items: [target, ...(old?.items ?? []).filter(item => item.id !== target.id)],
+              }));
+              void cache.invalidateQueries({ queryKey: ["connection-settings"] });
+              void cache.invalidateQueries({ queryKey: ["ssh", "directory", target.id] });
+              void navigate("/connections");
               showDialog(undefined);
             }}
           />
@@ -154,7 +101,7 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
         {dialog === "new" && (
           <CreateRemoteThread
             targets={items}
-            selected={current?.id ?? (selected || undefined)}
+            selected={selected || undefined}
             add={() => showDialog("connection")}
             close={() => showDialog(undefined)}
             opened={(thread) => {
@@ -179,64 +126,6 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
         )}
       </main>
     </div>
-  );
-}
-
-function RemoteDirectory({
-  target,
-  filter,
-  archived,
-}: {
-  target: Target;
-  filter: string;
-  archived: boolean;
-}) {
-  const query = useInfiniteQuery({
-    queryKey: ["ssh", "directory", target.id, archived],
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) =>
-      sshApi.get<ThreadPage>(
-        targetPath(target.id) + pageQuery(pageParam, archived),
-        signal,
-      ),
-    getNextPageParam: (page) => page.next_cursor,
-  });
-  const threads = query.data?.pages.flatMap((page) => page.items) ?? [];
-  const matches = threads.filter((thread) =>
-    `${target.label} ${tool(target)} ${thread.title} ${thread.workspace}`
-      .toLowerCase()
-      .includes(filter.toLowerCase().trim()),
-  );
-  return (
-    <section className="coding-inbox-group" aria-label={target.label}>
-      <h2>
-        {target.label} · {tool(target)}
-      </h2>
-      <ul className="coding-inbox-threads">
-        {matches.map((thread) => (
-          <li key={thread.id}>
-            <Link to={threadUrl(target.id, thread.id)}>
-              <strong>{thread.title}</strong>
-              <span>{thread.workspace}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-      {query.isPending && <p className="coding-note">Loading threads…</p>}
-      {query.data && !matches.length && !query.hasNextPage && (
-        <p className="coding-note">No matching threads</p>
-      )}
-      <ErrorNotice error={query.error} retry={() => query.refetch()} />
-      {query.hasNextPage && (
-        <button
-          type="button"
-          disabled={query.isFetchingNextPage}
-          onClick={() => void query.fetchNextPage()}
-        >
-          {filter ? "Search next page" : "More threads"}
-        </button>
-      )}
-    </section>
   );
 }
 
@@ -371,7 +260,7 @@ function Conversation({ target, id }: { target: Target; id: string }) {
             disabled={running}
             onClick={() => setSettingsOpen(true)}
           >
-            Thread settings
+            <SlidersHorizontal size={16}/> Thread settings
           </button>
         )}
       </header>
@@ -488,7 +377,7 @@ function Conversation({ target, id }: { target: Target; id: string }) {
                 (running && !pending)
               }
             >
-              {pending && !send.isPending ? "Check send" : "Send"}
+              {pending && !send.isPending ? "Check send" : "Send"} <ArrowUp size={15}/>
             </button>
           </div>
           {send.error && <p role="alert">{send.error.message}</p>}

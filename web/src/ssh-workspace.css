@@ -1,43 +1,448 @@
-.ssh-workspace .coding-inbox-content > label {
-  display: grid;
-  margin: 8px;
-  gap: 4px;
+.ssh-workspace {
+  grid-template-columns: clamp(254px, 21vw, 320px) minmax(0, 1fr);
+  --conversation-width: 820px;
 }
-
-.ssh-workspace .coding-inbox-content input[type="checkbox"] {
-  display: inline;
-  width: auto;
+.rail-container {
+  display: contents;
 }
-
-.ssh-workspace .coding-inbox-actions > a {
-  display: block;
-  padding: 6px 10px;
+.ssh-workspace .coding-fleet {
+  padding-inline: 9px 16px;
 }
-
-.ssh-workspace .coding-inbox-threads a {
+.ssh-workspace .coding-fleet-heading {
+  height: 56px;
+}
+.jet-brand,
+.host-nav > *,
+.host-group h2,
+.host-filter,
+.host-filter label,
+.host-tool,
+.host-overview header,
+.host-state,
+.host-directory-label,
+.host-verified {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+}
+.jet-brand {
+  font-size: 21px;
+  font-weight: 730;
+  letter-spacing: -0.9px;
+  color: var(--text);
+}
+.jet-brand:hover {
+  text-decoration: none;
+}
+.jet-brand svg {
+  color: var(--accent);
+}
+.ssh-workspace .quiet,
+.host-nav > *,
+.host-tool button {
+  padding: 6px;
+  min-height: 30px;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+}
+.ssh-workspace .quiet:is(:hover, [aria-pressed="true"]),
+.host-nav > :hover,
+.host-tool button:hover,
+.host-directory a:hover {
+  background: var(--selection);
+  color: var(--accent);
+  text-decoration: none;
+}
+.host-nav {
+  display: grid;
+  gap: 2px;
+  padding: 5px 0 15px;
+}
+.host-nav > * {
+  font-size: 13px;
+  font-weight: 530;
+  justify-content: start;
+  border-radius: 7px;
+  padding: 9px;
+  color: var(--text);
+}
+.host-nav > :first-child {
+  background: var(--selection);
+  color: var(--accent);
+  margin-bottom: 5px;
+}
+.host-nav > :first-child:hover {
+  background: color-mix(in srgb, var(--accent) 18%, var(--coding-rail));
+}
+.host-filter {
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+  gap: 6px;
+}
+.host-filter label {
+  position: relative;
+  flex: 1;
+}
+.host-filter svg {
+  flex: none;
+  color: var(--muted);
+}
+.host-filter label svg {
+  position: absolute;
+  left: 10px;
+  pointer-events: none;
+}
+.host-filter input {
+  min-height: 32px;
+  font-size: 13px;
+  background: transparent;
+  border-radius: 8px;
+  padding: 6px 6px 6px 31px;
+}
+.host-filter input::placeholder {
+  color: var(--muted);
+}
+.host-group {
+  margin: 8px 0 20px;
+}
+.host-group h2 {
+  margin: 0 0 3px;
+  padding: 0 8px;
+  font-size: 14px;
   overflow-wrap: anywhere;
 }
-
-.ssh-workspace .coding-inbox-threads span {
+.host-group h2 svg {
+  flex: none;
+  color: var(--accent);
+}
+.host-tool {
+  margin-left: 16px;
+  justify-content: space-between;
+}
+.host-tool button {
+  font-size: 12px;
+  font-weight: 550;
+  gap: 6px;
+}
+.host-tool button[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+.host-tool span {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.host-directory a,
+.host-directory p {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin: 1px 0 1px 22px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 13px;
+}
+.host-directory p {
+  color: var(--muted);
+}
+.host-directory a[aria-current] {
+  background: var(--selection);
+  color: var(--accent);
+  font-weight: 560;
+  box-shadow: inset 2px 0 var(--accent);
+}
+.host-overview {
+  width: 100%;
+  padding: clamp(27px, 5vw, 74px) max(24px, calc(50% - 390px));
+  overflow: auto;
+}
+.host-overview > header {
+  justify-content: space-between;
+  margin-bottom: 32px;
+}
+.host-overview button {
+  font-size: 13px;
+  font-weight: 550;
+  border-radius: 8px;
+}
+.host-summary {
+  margin-bottom: 36px;
+}
+.host-summary > header {
+  gap: 13px;
+  padding-bottom: 16px;
+}
+.host-summary h2 {
+  margin: 0 0 3px;
+  font-size: 18px;
+  line-height: 1.28;
+  overflow-wrap: anywhere;
+}
+.host-summary code {
   color: var(--muted);
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
-
+.host-symbol {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--selection);
+  color: var(--accent);
+}
+.host-symbol svg {
+  width: 22px;
+  height: 22px;
+}
+.host-threads {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+.host-threads header {
+  background: var(--coding-composer);
+  padding: 12px 15px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+.host-threads header strong {
+  font-size: 14px;
+  color: var(--text);
+}
+.host-state {
+  font-size: 12px;
+  gap: 6px;
+  color: var(--muted);
+  padding-right: 10px;
+  border-right: 1px solid var(--line);
+}
+.host-state[data-state="success"],
+.host-verified {
+  color: var(--good);
+}
+.host-state[data-state="error"] {
+  color: var(--bad);
+}
+.host-state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.host-threads header .quiet {
+  margin-left: auto;
+}
+.host-threads header button {
+  padding: 5px 9px;
+  min-height: 31px;
+  font-size: 12px;
+}
+.host-threads p {
+  margin: 17px;
+  color: var(--muted);
+}
+.host-threads a {
+  display: grid;
+  align-items: center;
+  gap: 9px;
+  padding: 14px 18px;
+  color: var(--muted);
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(12%, 22%);
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.host-threads a:hover {
+  background: var(--selection);
+  text-decoration: none;
+}
+.host-threads a strong {
+  font-size: 14px;
+  color: var(--text);
+  font-weight: 520;
+}
+.host-threads a:is(:hover, :focus-visible) strong {
+  color: var(--accent);
+}
+.host-threads a > :is(span, strong) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.host-welcome {
+  max-width: 350px;
+  text-align: center;
+  margin: 13vh auto;
+  color: var(--muted);
+}
+.host-welcome svg {
+  color: var(--accent);
+}
+.host-welcome h2 {
+  font-size: 21px;
+  margin: 18px 0 8px;
+  color: var(--text);
+}
+.host-welcome p {
+  margin: 0 0 23px;
+}
+.ssh-workspace dialog {
+  border-radius: 16px;
+  padding: 26px;
+  max-height: 90dvh;
+}
+.ssh-workspace dialog::backdrop {
+  background: #0c122866;
+  backdrop-filter: blur(5px);
+}
+.ssh-workspace dialog h2 {
+  font-size: 22px;
+  letter-spacing: -0.6px;
+}
+.ssh-workspace dialog label {
+  font-size: 13px;
+  margin-block: 3px;
+}
+.ssh-workspace dialog :is(input, select) {
+  font-size: 14px;
+  font-weight: 420;
+  border-radius: 8px;
+  min-height: 41px;
+  background: var(--coding-canvas);
+}
+.ssh-workspace dialog fieldset {
+  min-width: 0;
+  border: 0;
+}
+.ssh-workspace dialog fieldset p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ssh-workspace dialog .dialog-actions {
+  margin-top: 8px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ssh-workspace .dialog-actions button {
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.ssh-workspace .dialog-actions button:not(.primary) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.ssh-workspace .dialog-actions button:not(.primary):hover {
+  background: var(--selection);
+  color: var(--accent);
+}
+.host-mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--coding-rail);
+}
+.host-mode button {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  font-weight: 550;
+}
+.host-mode button[aria-pressed="true"] {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--accent);
+  box-shadow: 0 1px 3px #0001;
+}
+.host-verified {
+  margin: 0;
+}
+.ssh-workspace .coding-thread-heading {
+  justify-content: space-between;
+  padding: 10px 19px;
+  border-bottom: 1px solid var(--line);
+}
+.ssh-workspace .coding-thread-title {
+  flex-direction: column;
+  gap: 3px;
+  align-items: start;
+}
+.ssh-workspace .coding-thread-title > * {
+  max-width: 100%;
+}
+.ssh-workspace .coding-location {
+  color: var(--accent);
+  font-size: 12px;
+}
+.ssh-workspace .coding-thread-title h2 {
+  font-size: 15px;
+  line-height: 1.3;
+  font-weight: 620;
+}
+.ssh-workspace .coding-thread-heading button {
+  background: transparent;
+  font-size: 12px;
+  color: var(--muted);
+  min-height: 32px;
+  padding: 6px 10px;
+}
+.ssh-workspace .coding-composer {
+  margin-bottom: 18px;
+  border-radius: 14px;
+  padding: 9px 12px;
+  box-shadow: 0 3px 10px #0000000a;
+}
+.ssh-workspace .mobile-menu {
+  display: none;
+}
 @media (max-width: 700px) {
   .coding-workspace.ssh-workspace {
     grid-template-columns: minmax(0, 1fr);
-    overflow: auto;
+    padding: 0;
   }
-
-  .ssh-workspace .coding-fleet {
-    display: block;
-    max-height: 33vh;
-    overflow: auto;
-  }
-
   .ssh-workspace .coding-detail {
-    min-height: 58vh;
+    border: 0;
+    border-radius: 0;
+    position: relative;
+  }
+  .ssh-workspace .coding-thread-heading {
+    padding-left: 48px;
+  }
+  .ssh-workspace .mobile-menu {
+    display: flex;
+    position: absolute;
+    top: 14px;
+    left: 9px;
+  }
+  .host-overview {
+    padding: 15px;
+  }
+  .host-overview > header {
+    padding-left: 36px;
+  }
+  .host-overview h1 {
+    font-size: 22px;
+  }
+  .host-overview header button {
+    min-height: 30px;
+    padding: 6px 9px;
+  }
+  .host-threads a {
+    padding: 13px;
+  }
+  .ssh-workspace dialog {
+    padding: 18px;
   }
 }

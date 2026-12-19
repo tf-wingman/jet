@@ -13,6 +13,7 @@ export type Target = {
   id: string;
   label: string;
   alias: string;
+  transport?: "local" | "ssh";
   provider: string;
   connector: Connector;
   port: number | null;
@@ -23,7 +24,7 @@ export type Target = {
 
 export type TargetForm = Pick<
   Target,
-  "label" | "alias" | "provider" | "port"
+  "label" | "alias" | "provider" | "port" | "transport"
 > & {
   password_file?: string;
 };

@@ -138,7 +138,7 @@ test("connection fields and verification follow the installed connectors", async
     return route.fulfill({ json: { items: [] } });
   });
   await page.goto("./");
-  await page.getByRole("button", { name: "Add SSH connection" }).click();
+  await page.getByRole("button", { name: "Add host" }).click();
   await page.getByLabel("SSH host or alias").fill("alpha");
   await expect(page.getByLabel(/password file/)).toHaveCount(0);
   await page.getByLabel("Coding tool").selectOption("custom");
@@ -199,4 +199,43 @@ test("renders styled history and unfinished code in live replies", async ({ page
   }
   await reply.getByRole("button", { name: "Copy" }).first().click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code);
+});
+
+test("adding a local host opens its directory and loads every thread page", async ({ page }) => {
+  const local = { ...targets[0], alias: "localhost", label: "Local", transport: "local" };
+  const requests: unknown[] = [];
+  await page.route("**/api/v1/**", (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/connectors"))
+      return route.fulfill({ json: { items: [{ ...local.connector, default_port: null, password_required: false }] } });
+    if (route.request().method() === "POST") {
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({ json: local });
+    }
+    if (url.pathname.endsWith("/targets")) return route.fulfill({ json: { items: [targets[1]] } });
+    if (url.pathname.endsWith("/one/threads")) {
+      const next = url.searchParams.get("cursor");
+      return route.fulfill({ json: {
+        items: [{ ...summary("one"), id: next || "first", title: next ? "Second page" : "First page" }],
+        next_cursor: next ? null : "two",
+      } });
+    }
+    return route.fulfill({ json: { items: [], next_cursor: null } });
+  });
+  await page.goto("./");
+  await page.getByRole("button", { name: "Connect host" }).click();
+  await page.getByRole("button", { name: "Local" }).click();
+  await expect(page.getByLabel("SSH host or alias")).toHaveCount(0);
+  await page.getByRole("button", { name: "Test connection" }).click();
+  await page.getByRole("button", { name: "Save connection" }).click();
+  await expect(page).toHaveURL(/\/connections$/);
+  expect(requests).toHaveLength(2);
+  for (const request of requests) expect(request).toMatchObject({ transport: "local", provider: "codex" });
+  const host = page.getByRole("region", { name: "Local", exact: true });
+  await expect(host.getByRole("link")).toHaveText(["First page", "Second page"]);
+  await expect(page.getByRole("region", { name: "Beta" })).toContainText("No threads yet");
+  await page.setViewportSize({ width: 390, height: 790 });
+  await page.getByRole("button", { name: "Open sidebar" }).click();
+  await host.getByRole("button", { name: /New thread/ }).click();
+  await expect(page.getByLabel("Destination")).toHaveValue("one");
 });
