@@ -98,7 +98,12 @@ export const Reply = memo(function Reply({
         }
         components={{
           ...components,
-          img: ({ alt }) => <span>{alt}</span>,
+          img: ({ src, alt }) =>
+            directory === undefined ? (
+              <img src={src} alt={alt ?? ""} />
+            ) : (
+              <span>{alt}</span>
+            ),
           a({ href, children }) {
             const path = localPath(href ?? "", directory ?? "");
             if (!path)
