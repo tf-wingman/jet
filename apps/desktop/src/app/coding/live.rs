@@ -218,7 +218,12 @@ impl Desktop {
                     let visible = in_progress && at_latest && !snapshot.text.is_empty();
                     if visible && *live.displayed_text.borrow() != snapshot.text {
                         clear(&live.scroll);
-                        reply::append_reply(&live.scroll, &snapshot.text, &[], None);
+                        reply::append_reply(
+                            &live.scroll,
+                            &snapshot.text,
+                            &[],
+                            Some(app.opener(None)),
+                        );
                         live.displayed_text.replace(snapshot.text);
                     }
                     live.scroll.set_visible(visible);

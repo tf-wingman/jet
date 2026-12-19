@@ -9,8 +9,8 @@ connections, threads and model settings through a per-user Jet service.
 
 On Linux, install uv, Node.js from the version in `web/.nvmrc` and
 the Rust toolchain selected by this repository. Install OpenSSH for remote hosts.
-The desktop build uses GTK 4.10
-and libadwaita 1.4 or later. Run the installer as your desktop user.
+The desktop build uses GTK 4.10+, libadwaita 1.4+ and WebKitGTK 6.0
+with their development headers. Run the installer as your desktop user.
 
 ```sh
 scripts/install-local --start

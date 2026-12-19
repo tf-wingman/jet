@@ -1,4 +1,4 @@
-use super::{snippet_scroller, text, work::WorkRow};
+use super::{preview::OpenFile, snippet_scroller, text};
 use crate::theme;
 use jet_client::coding::highlight::{Ink, Palette, highlight};
 use jet_client::coding::transcript::{Entry, ReplyBlock, reply_blocks};
@@ -6,7 +6,7 @@ use libadwaita::{gtk, prelude::*};
 use std::fmt::Write;
 use std::rc::Rc;
 
-pub(super) fn append_entry_content(panel: &gtk::Box, entry: &Entry, work: Option<Rc<WorkRow>>) {
+pub(super) fn append_entry_content(panel: &gtk::Box, entry: &Entry, open: Option<OpenFile>) {
     if !entry.reply() {
         let label = text(entry.content());
         label.set_selectable(true);
@@ -14,40 +14,32 @@ pub(super) fn append_entry_content(panel: &gtk::Box, entry: &Entry, work: Option
         return;
     }
     let paths = entry.work.as_ref().map_or(&[][..], |w| w.paths.as_slice());
-    append_reply(panel, entry.content(), paths, work);
+    append_reply(panel, entry.content(), paths, open);
 }
 
 pub(super) fn append_reply(
     panel: &gtk::Box,
     markdown: &str,
     paths: &[String],
-    work: Option<Rc<WorkRow>>,
+    open: Option<OpenFile>,
 ) {
-    let paths: Rc<[String]> = paths.into();
-    let work = work.as_ref().map(Rc::downgrade);
     let label = |markup: &str| {
         let label = text("");
         label.add_css_class("reply-prose");
         let markup = markup.to_owned();
         theme::reply_markup(&label, move |colors| prose(&markup, colors));
         label.set_selectable(true);
-        if let Some(work) = work.clone() {
-            let paths = Rc::clone(&paths);
+        if let Some(open) = open.clone() {
             label.connect_activate_link(move |_, uri| {
-                if let Some(index) = uri
-                    .strip_prefix("jet-work:")
-                    .and_then(|i| i.parse::<usize>().ok())
-                    && let Some(path) = paths.get(index)
-                    && let Some(work) = work.upgrade()
-                {
-                    work.reveal(path.clone());
+                if let Some(path) = jet_client::coding::preview::from_uri(uri) {
+                    open(path);
                 }
                 gtk::glib::Propagation::Stop
             });
         }
         label
     };
-    for block in reply_blocks(markdown, &paths) {
+    for block in reply_blocks(markdown, paths) {
         match block {
             ReplyBlock::Text(markup) => panel.append(&label(&markup)),
             ReplyBlock::Code { language, source } => panel.append(&code_block(&language, source)),
@@ -99,8 +91,18 @@ fn prose(markup: &str, colors: &Palette<u32>) -> String {
 }
 
 fn syntax(language: &str, source: &str, colors: &Palette<u32>) -> String {
+    tokens(
+        highlight(language, source.strip_suffix('\n').unwrap_or(source)),
+        colors,
+    )
+}
+
+pub(super) fn tokens<'a>(
+    parts: impl IntoIterator<Item = (Option<Ink>, &'a str)>,
+    colors: &Palette<u32>,
+) -> String {
     let mut markup = String::new();
-    for (role, token) in highlight(language, source.strip_suffix('\n').unwrap_or(source)) {
+    for (role, token) in parts {
         let token = gtk::glib::markup_escape_text(token);
         if let Some(role) = role {
             let style = if role == Ink::Comment {

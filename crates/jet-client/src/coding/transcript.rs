@@ -1,4 +1,4 @@
-use super::work::WorkSummary;
+use super::{preview, work::WorkSummary};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::Deserialize;
 use std::fmt::Write as _;
@@ -151,6 +151,7 @@ fn format_events<'a>(
 ) -> String {
     let mut formatted = String::new();
     let mut links = Vec::new();
+    let mut in_block = false;
     for event in events {
         match event {
             Event::Start(Tag::Heading { .. }) if styled => formatted.push_str("<big><b>"),
@@ -167,24 +168,43 @@ fn format_events<'a>(
             Event::Start(Tag::Strikethrough) if styled => formatted.push_str("<s>"),
             Event::End(TagEnd::Strikethrough) if styled => formatted.push_str("</s>"),
             Event::Start(Tag::CodeBlock(_)) => {
+                in_block = true;
                 break_lines(&mut formatted, 1);
                 if styled {
                     formatted.push_str("<tt>");
                 }
             }
             Event::End(TagEnd::CodeBlock) => {
+                in_block = false;
                 if styled {
                     formatted.push_str("</tt>");
                 }
                 break_lines(&mut formatted, 2);
             }
+            Event::Text(text) if styled && links.is_empty() && !in_block => {
+                let mut rest = text.as_ref();
+                for path in preview::mentions(&text) {
+                    if let Some((prefix, tail)) = rest.split_once(path) {
+                        literal(&mut formatted, prefix, true);
+                        let _ = write!(formatted, "<a href=\"{}\">", preview::file_uri(path));
+                        literal(&mut formatted, path, true);
+                        formatted.push_str("</a>");
+                        rest = tail;
+                    }
+                }
+                literal(&mut formatted, rest, true);
+            }
             Event::Text(text) | Event::Html(text) | Event::InlineHtml(text) => {
                 literal(&mut formatted, &text, styled);
             }
             Event::Code(code) => {
-                let work_file = paths.iter().position(|path| path == code.as_ref());
-                if let Some(index) = work_file {
-                    let _ = write!(formatted, "<a href=\"jet-work:{index}\">");
+                let file = if styled && links.is_empty() {
+                    preview::inline(&code, paths)
+                } else {
+                    None
+                };
+                if let Some(path) = &file {
+                    let _ = write!(formatted, "<a href=\"{}\">", preview::file_uri(path));
                 }
                 if styled {
                     formatted.push_str("<tt>");
@@ -193,7 +213,7 @@ fn format_events<'a>(
                 if styled {
                     formatted.push_str("</tt>");
                 }
-                if work_file.is_some() {
+                if file.is_some() {
                     formatted.push_str("</a>");
                 }
             }
@@ -213,19 +233,26 @@ fn format_events<'a>(
                 break_lines(&mut formatted, if lists.is_empty() { 2 } else { 1 });
             }
             Event::Start(Tag::Link { dest_url, .. }) => {
-                if styled {
+                let file = styled.then(|| preview::link(&dest_url)).flatten();
+                if let Some(path) = &file {
+                    let _ = write!(formatted, "<a href=\"{}\">", preview::file_uri(path));
+                } else if styled {
                     formatted.push_str("<u>");
                 }
-                links.push(dest_url);
+                links.push((dest_url, file.is_some()));
             }
             Event::End(TagEnd::Link) => {
-                if styled {
-                    formatted.push_str("</u>");
-                }
-                if let Some(url) = links.pop() {
-                    formatted.push_str(" (");
-                    literal(&mut formatted, &url, styled);
-                    formatted.push(')');
+                if let Some((url, file)) = links.pop() {
+                    if file {
+                        formatted.push_str("</a>");
+                    } else {
+                        if styled {
+                            formatted.push_str("</u>");
+                        }
+                        formatted.push_str(" (");
+                        literal(&mut formatted, &url, styled);
+                        formatted.push(')');
+                    }
                 }
             }
             Event::Start(Tag::BlockQuote(_)) => {
@@ -298,6 +325,17 @@ mod tests {
         assert_eq!(language, "js");
         assert_eq!(source, "x < 1\n");
         assert!(last.starts_with("2. After"));
+    }
+
+    #[test]
+    fn file_links_are_inert_inside_fences_and_external_links() {
+        let body = "Check [`a.rs`](dir/b.rs#L4), `src/c.jl` and test.pl. [read.md](https://example.org)\n\n```\nignore.md\n```";
+        let styled = format_reply(body, true);
+        assert_eq!(styled.matches("<a href=").count(), 3);
+        for file in ["dir/b.rs", "src/c.jl", "test.pl"] {
+            assert!(styled.contains(&preview::file_uri(file)), "{styled}");
+        }
+        assert!(!format_reply(body, false).contains("jet-file:"));
     }
 
     #[test]

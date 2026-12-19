@@ -1,6 +1,7 @@
 mod coding;
 mod creation;
 mod inbox;
+mod preview;
 mod reply;
 mod settings;
 mod work;
@@ -92,6 +93,7 @@ struct Desktop {
     add_host_request: Request,
     fleet_request: Request,
     transcript_request: Request,
+    preview: preview::Preview,
     work_rows: RefCell<HashMap<String, Rc<work::WorkRow>>>,
     transcript_rows: RefCell<HashMap<Vec<u64>, gtk::Widget>>,
     fleet: RefCell<Fleet>,
@@ -160,11 +162,18 @@ impl Desktop {
             .sidebar_width_unit(adw::LengthUnit::Px)
             .show_sidebar(true)
             .build();
+        let preview = preview::Preview::new();
+        let narrow = adw::Breakpoint::new(
+            adw::BreakpointCondition::parse("max-width: 1060px").expect("valid breakpoint"),
+        );
+        narrow.add_setter(&preview.split, "collapsed", Some(&true.to_value()));
+        window.add_breakpoint(narrow);
         let breakpoint = adw::Breakpoint::new(
             adw::BreakpointCondition::parse("max-width: 660px").expect("valid breakpoint"),
         );
         breakpoint.add_setter(&split, "collapsed", Some(&true.to_value()));
         breakpoint.add_setter(&split, "show-sidebar", Some(&false.to_value()));
+        breakpoint.add_setter(&preview.split, "collapsed", Some(&true.to_value()));
         window.add_breakpoint(breakpoint);
         window.set_content(Some(&split));
 
@@ -226,6 +235,7 @@ impl Desktop {
         let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
         header.append(&spacer);
+        header.append(&preview.reopen);
         header.append(&gtk::WindowControls::new(gtk::PackType::End));
         let handle = gtk::WindowHandle::new();
         handle.set_child(Some(&header));
@@ -246,7 +256,8 @@ impl Desktop {
         content.set_margin_start(8);
         content.add_css_class("conversation");
         content.append(&handle);
-        split.set_content(Some(&content));
+        preview.split.set_content(Some(&content));
+        split.set_content(Some(&preview.split));
         let empty = column(14);
         empty.set_visible(false);
         empty.set_hexpand(true);
@@ -297,6 +308,7 @@ impl Desktop {
             add_host_request: Request::default(),
             fleet_request: Request::default(),
             transcript_request: Request::default(),
+            preview,
             work_rows: RefCell::default(),
             transcript_rows: RefCell::default(),
             fleet: RefCell::default(),
@@ -328,6 +340,7 @@ impl Desktop {
         });
         desktop.on_click(&add_host, Self::add_host);
         desktop.wire();
+        desktop.wire_preview();
         desktop.wire_coding();
         desktop.fleet_buttons(false);
         desktop.transcript_buttons(false);
@@ -733,6 +746,7 @@ impl Desktop {
 
     fn reset_selection(self: &Rc<Self>) {
         self.transcript_request.cancel();
+        self.preview.reset();
         self.selected.take();
         self.pending_offset.set(None);
         self.open_composer();
@@ -784,6 +798,7 @@ impl Desktop {
         self.save_draft();
         self.save_reading_position();
         self.transcript_request.cancel();
+        self.preview.reset();
         self.transcript.take();
         clear(&self.entries);
         self.work_rows.borrow_mut().clear();
@@ -959,7 +974,7 @@ impl Desktop {
                                 let widget: gtk::Widget = if row[0].activity() {
                                     let details = gtk::Box::new(gtk::Orientation::Vertical, 4);
                                     for entry in row {
-                                        details.append(&entry_widget(entry, None));
+                                        details.append(&entry_widget(app, entry));
                                     }
                                     let expander = gtk::Expander::builder()
                                         .label(format!("Conversation details · {}", row.len()))
@@ -968,10 +983,7 @@ impl Desktop {
                                     expander.add_css_class("muted");
                                     expander.upcast()
                                 } else {
-                                    let work = row[0].work.as_ref().and_then(|summary| {
-                                        app.work_rows.borrow().get(&summary.request_id).cloned()
-                                    });
-                                    entry_widget(&row[0], work).upcast()
+                                    entry_widget(app, &row[0]).upcast()
                                 };
                                 app.entries.append(&widget);
                                 widget
@@ -1147,7 +1159,7 @@ fn set_status(label: &gtk::Label, value: &str, error: bool) {
     label.set_visible(!value.is_empty());
 }
 
-fn entry_widget(entry: &Entry, work: Option<Rc<work::WorkRow>>) -> gtk::Box {
+fn entry_widget(app: &Rc<Desktop>, entry: &Entry) -> gtk::Box {
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 7);
     panel.add_css_class("conversation-entry");
     if entry.prompt() {
@@ -1174,7 +1186,7 @@ fn entry_widget(entry: &Entry, work: Option<Rc<work::WorkRow>>) -> gtk::Box {
                 .build(),
         );
     } else {
-        reply::append_entry_content(&panel, entry, work);
+        reply::append_entry_content(&panel, entry, Some(app.opener(None)));
     }
     panel
 }

@@ -8,8 +8,6 @@ pub(super) struct WorkRow {
     instance: String,
     request: String,
     report: RefCell<Option<WorkReport>>,
-    files: RefCell<HashMap<String, gtk::Expander>>,
-    reveal: RefCell<Option<String>>,
     loading: Cell<bool>,
     revision: Cell<u64>,
     rendered: Cell<u64>,
@@ -27,8 +25,6 @@ impl WorkRow {
             instance,
             request,
             report: RefCell::default(),
-            files: RefCell::default(),
-            reveal: RefCell::default(),
             loading: Cell::new(false),
             revision: Cell::new(1),
             rendered: Cell::new(0),
@@ -65,24 +61,6 @@ impl WorkRow {
             container.remove(&self.widget);
         }
         parent.append(&self.widget);
-    }
-
-    pub(super) fn reveal(&self, path: String) {
-        self.reveal.replace(Some(path));
-        self.widget.set_expanded(true);
-        self.reveal_file();
-    }
-
-    fn reveal_file(&self) {
-        if let Some(path) = self.reveal.borrow().as_ref()
-            && let Some(file) = self.files.borrow().get(path)
-        {
-            file.set_expanded(true);
-            file.grab_focus();
-        } else {
-            return;
-        }
-        self.reveal.take();
     }
 
     fn load(self: &Rc<Self>) {
@@ -137,7 +115,6 @@ impl WorkRow {
     fn note(&self, message: &str) {
         clear(&self.content);
         self.report.take();
-        self.files.borrow_mut().clear();
         self.content.append(&text(message));
     }
 
@@ -156,7 +133,6 @@ impl WorkRow {
             }
         }
         clear(&self.content);
-        self.files.borrow_mut().clear();
         for item in &report.items {
             if item.kind == "command" {
                 let key = format!("{}:command", item.id);
@@ -179,11 +155,23 @@ impl WorkRow {
                     let label = format!("{}  ·  {}", file.path, item.file_status(file));
                     let excerpt = file.diff.as_deref().unwrap_or("No diff excerpt available.");
                     let widget = work_detail(&key, &label, excerpt, true, &expanded);
+                    let name = text("");
+                    name.add_css_class("monospace");
+                    name.set_markup(&format!(
+                        "<a href='jet-file'>{}</a>  ·  {}",
+                        gtk::glib::markup_escape_text(&file.path),
+                        gtk::glib::markup_escape_text(item.file_status(file)),
+                    ));
+                    let app = self.app.clone();
+                    let path = file.path.clone();
+                    name.connect_activate_link(move |_, _| {
+                        if let Some(app) = app.upgrade() {
+                            app.open_file(path.clone());
+                        }
+                        gtk::glib::Propagation::Stop
+                    });
+                    widget.set_label_widget(Some(&name));
                     self.content.append(&widget);
-                    self.files
-                        .borrow_mut()
-                        .entry(file.path.clone())
-                        .or_insert(widget);
                 }
                 if item.omitted_files > 0 {
                     self.content
@@ -192,7 +180,6 @@ impl WorkRow {
             }
         }
         self.report.replace(Some(report));
-        self.reveal_file();
     }
 }
 

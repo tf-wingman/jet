@@ -145,6 +145,12 @@ pub fn apply(provider: &gtk::CssProvider, index: u32, zoom: u32) {
         .coding .coding-inbox, .coding .coding-inbox scrolledwindow {{ background: {rail}; }}
         .coding .coding-inbox {{ padding: 8px 2px 8px 8px; }}
         .coding .session-header {{ min-height: 44px; padding: 0 11px; }}
+        .coding .file-preview {{ background: {canvas}; border-left: 1px solid {edge}; }}
+        .coding .file-preview .session-header {{ min-height: 60px; }}
+        .coding .file-toolbar {{ padding: 6px 12px; background: {composer}; border-top: 1px solid {edge}; border-bottom: 1px solid {edge}; }}
+        .coding .file-toolbar button {{ font-size: 12px; padding: 2px 9px; min-height: 26px; }}
+        .coding .file-source {{ background: #{panel:06x}; }}
+        .coding .file-document {{ padding: 20px; }}
         .coding .inbox-header {{ min-height: 43px; padding: 0 2px; }}
         .coding .session-header button, .coding .inbox-header button {{ min-width: 27px; min-height: 27px; padding: 0 3px; border-radius: 5px; }}
         .coding .session-title, .coding .row-title {{ font-weight: 500; }}
