@@ -1,0 +1,45 @@
+# Adding a coding tool
+
+Jet resolves a saved connection's `provider` ID through `CONNECTORS` in
+`__init__.py`. Each adapter is a stateless singleton. Keep protocol clients,
+credentials and active turns scoped to the selected connection.
+
+## Implement an adapter
+
+1. Add a package under `service/src/jet/connectors/`. Put protocol calls in
+   `client.py` and translate between that API and Jet in `adapter.py`.
+2. Implement `Connector[Remote]` from `base.py`. For tools that run over
+   OpenSSH, extend `SshConnector[Remote]` and set a fixed `start_command`.
+   This supplies account verification, workspace resolution and file staging.
+   The shipped connection forms collect an SSH alias, label, optional port and
+   optional password file. A transport that needs different inputs will also
+   need a settings schema and client fields.
+3. Give the adapter a unique, stable `id` and a display `name`. Register an
+   instance in `__init__.py` and update the installed-tool assertion in
+   `service/tests/test_connectors.py`. The web and native APIs both use
+   `descriptions()`. Tool names and protocol checks belong in the adapter.
+4. Add protocol tests and an integration test for each supported capability.
+   `FixtureTool` in `service/tests/test_connectors.py` shows how to exercise
+   the contract without a live host or a production registration.
+
+## What the adapter owns
+
+| Operation | Adapter responsibility |
+| --- | --- |
+| Connect | Verify account and host with `identity`. Open and close the protocol client in `connect`. Check authentication and report the version in `probe`. |
+| Browse | Return normalized threads using `summary()` from `directory`, `read`, `create` and `manage`. Return history entries with stable IDs, a user or assistant role and text. Supply a cursor when more rows are available. |
+| Models | Return an ID, display label and list of reasoning efforts per model. Return an empty list of efforts if the tool has no such setting. |
+| Send | Validate the thread before calling `stage()`. Report changes with `record()` and expose live reply text, pending decisions and the active turn ID on the turn. |
+| Recover | Use the original request key to look up the submission in `find_turn`. Return the observed status and references, or `None` when ownership is uncertain. |
+| Control | Only advertise actions that can be scoped to the active turn. Verify that a decision still belongs to that turn before sending an answer. |
+
+Jet's runtime owns the command journal, target and thread isolation, preference
+revisions, file cleanup and active jobs. It calls `find_turn` to reconcile
+unconfirmed sends. Leave `retry_create` disabled unless the tool deduplicates
+creation using the original key. Raise `Disconnected` on loss of confirmation
+and `ConnectorError` on explicit tool errors.
+
+The adapter sets `default_port` and `password_required` to control connection
+fields. Set `native_archive` only when the tool can archive, restore and list
+archived threads. Otherwise Jet keeps visibility in its local settings.
+`actions` currently supports `interrupt` and `steer`. A tool may offer neither.
