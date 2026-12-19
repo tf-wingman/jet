@@ -14,6 +14,8 @@ pub struct Preferences {
     pub theme: String,
     pub mouse: bool,
     pub motion: bool,
+    pub status_theme: String,
+    pub text_size: i64,
 }
 
 impl Default for Preferences {
@@ -22,6 +24,8 @@ impl Default for Preferences {
             theme: "material-dark".into(),
             mouse: true,
             motion: true,
+            status_theme: crate::coding::status::DEFAULT.into(),
+            text_size: 15,
         }
     }
 }
@@ -86,6 +90,8 @@ pub fn save(path: &Path, profile: &str, settings: &Preferences) -> Result<()> {
     table.insert("theme", value(&settings.theme));
     table.insert("mouse", value(settings.mouse));
     table.insert("motion", value(settings.motion));
+    table.insert("status_theme", value(&settings.status_theme));
+    table.insert("text_size", value(settings.text_size.clamp(11, 24)));
     let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
     if let Ok(metadata) = path.metadata() {
         temporary
@@ -136,6 +142,24 @@ mod tests {
         let text = fs::read_to_string(path).unwrap();
         assert!(text.contains("# Operator comment"));
         assert!(text.contains("keep = true"));
+    }
+
+    #[test]
+    fn older_profiles_keep_their_theme_and_gain_status_preferences() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("clients.toml");
+        fs::write(&path, "[profiles.dev.jet]\ntheme = 'solarized-dark'\n").unwrap();
+        let mut current = load(&path, "dev").unwrap();
+        assert_eq!(current.status_theme, "comet");
+        current.status_theme = "whale".into();
+        current.motion = false;
+        current.text_size = 18;
+        save(&path, "dev", &current).unwrap();
+        let round_trip = load(&path, "dev").unwrap();
+        assert_eq!(round_trip.theme, "solarized-dark");
+        assert_eq!(round_trip.status_theme, "whale");
+        assert!(!round_trip.motion);
+        assert_eq!(round_trip.text_size, 18);
     }
 
     #[test]
