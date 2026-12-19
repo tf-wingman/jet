@@ -14,7 +14,7 @@ use crossterm::event::{
 use direct::{Creation, Draft, SettingsEditor};
 use futures_util::StreamExt;
 use jet_client::{
-    api::{ApiFailure, Meta, Page, ServiceClient, ThreadSelection},
+    api::{ApiFailure, Meta, ServiceClient, ThreadSelection},
     coding::{Attachment, CodingState, TurnReceipt, upload},
     profile::{self, Preferences},
 };
@@ -31,7 +31,7 @@ use model::{Conversation, Instance, page_path};
 use ratatui::{layout::Position, widgets::ListState};
 use session::{LastThread, Options, ThemePicker};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
     io::{self, IsTerminal},
     path::PathBuf,
     time::Duration,
@@ -51,8 +51,9 @@ enum Action {
     Refresh,
     Reconnect,
     AddSsh,
+    AddLocal,
     Help,
-    Navigate(String),
+    Navigate(usize),
     Create,
     Compose,
     Send,
@@ -76,7 +77,7 @@ enum Direction {
 
 enum Reply {
     Connected(ServiceClient, Meta),
-    Fleet(Page<Instance>, Option<String>, Direction),
+    Fleet(model::Fleet, Option<String>),
     Transcript(Conversation, Option<String>),
     Coding(CodingState),
     Catalog(Option<Box<Creation>>),
@@ -101,14 +102,14 @@ enum WriteReply {
     Sent(Scope, Result<TurnReceipt>),
     Attached(Scope, Result<Attachment>),
     Created(Result<Instance>),
-    SshAdded(Result<jet_client::ssh::VerifiedHost>),
+    HostAdded(Result<jet_client::ssh::VerifiedHost>),
     Settings(Result<Instance>),
     Live(Scope, Result<Receipt>),
 }
 
 #[derive(Clone, Copy)]
 enum FormMode {
-    Ssh(usize),
+    Host { tool: usize, local: bool },
     Creation,
     Attachment,
 }
@@ -144,9 +145,7 @@ struct App {
     starting: bool,
     help: bool,
     history: bool,
-    fleet: Option<Page<Instance>>,
-    fleet_cursor: Option<String>,
-    back: VecDeque<Option<String>>,
+    fleet: Option<model::Fleet>,
     selection: ListState,
     reading: bool,
     rail: Option<bool>,
@@ -198,7 +197,10 @@ impl App {
             drafts: HashMap::new(),
             composing: false,
             details: false,
-            form_mode: FormMode::Ssh(0),
+            form_mode: FormMode::Host {
+                tool: 0,
+                local: false,
+            },
             creation: None,
             model_settings: None,
             inspected: None,
@@ -211,8 +213,6 @@ impl App {
             help: false,
             history: false,
             fleet: None,
-            fleet_cursor: None,
-            back: VecDeque::new(),
             selection: ListState::default(),
             reading: false,
             rail: None,
@@ -250,8 +250,6 @@ impl App {
         self.clear_thread();
         self.creation = None;
         self.fleet = None;
-        self.fleet_cursor = None;
-        self.back.clear();
         self.selection = ListState::default();
         self.reading = false;
         self.transcript = None;
@@ -264,31 +262,20 @@ impl App {
         }));
     }
 
-    fn fleet(&mut self, direction: Direction) {
+    fn fleet(&mut self) {
+        self.load_hosts(None);
+    }
+
+    fn load_hosts(&mut self, focus: Option<String>) {
         let Some(client) = self.client.clone() else {
             return;
         };
-        let cursor = match direction {
-            Direction::First => None,
-            Direction::Previous => match self.back.back() {
-                Some(cursor) => cursor.clone(),
-                None => return,
-            },
-            Direction::Next => match self
-                .fleet
-                .as_ref()
-                .and_then(|page| page.next_cursor.clone())
-            {
-                Some(cursor) => Some(cursor),
-                None => return,
-            },
-        };
         self.stop_read();
-        let status = if self.history { "ended" } else { "open" };
-        let path = page_path("instances", Some(status), cursor.as_deref());
+        let ended = self.history;
         self.error = None;
         self.job = Some(tokio::spawn(async move {
-            Ok(Reply::Fleet(client.get(&path).await?, cursor, direction))
+            let directory = jet_client::coding::directory::Directory::load(&client, ended).await?;
+            Ok(Reply::Fleet(directory.into(), focus))
         }));
     }
 
@@ -345,7 +332,11 @@ impl App {
         if self.reading && self.inspected.is_some() {
             return self.inspected.as_ref();
         }
-        self.fleet.as_ref()?.items.get(self.selection.selected()?)
+        self.fleet
+            .as_ref()?
+            .rows
+            .get(self.selection.selected()?)?
+            .instance()
     }
 
     fn reply(&mut self, result: Result<Reply>) {
@@ -357,29 +348,14 @@ impl App {
                 self.deployment = model::label(&meta.deployment).into();
                 self.client = Some(client);
                 self.meta = Some(meta);
-                self.fleet(Direction::First);
+                self.fleet();
             }
-            Ok(Reply::Fleet(page, cursor, direction)) => {
-                let selected = self.current().map(|i| i.id.as_str());
-                self.selection.select(
-                    page.items
-                        .iter()
-                        .position(|i| Some(i.id.as_str()) == selected)
-                        .or_else(|| (!page.items.is_empty()).then_some(0)),
-                );
-                match direction {
-                    Direction::First => self.back.clear(),
-                    Direction::Next => {
-                        self.back.push_back(self.fleet_cursor.take());
-                        if self.back.len() > 64 {
-                            self.back.pop_front();
-                        }
-                    }
-                    Direction::Previous => {
-                        self.back.pop_back();
-                    }
-                }
-                self.fleet_cursor = cursor;
+            Ok(Reply::Fleet(page, focus)) => {
+                let index = focus
+                    .and_then(|id| page.rows.iter().position(|row| row.target() == id))
+                    .or_else(|| self.current().and_then(|i| page.find(&i.id)))
+                    .or_else(|| (!page.rows.is_empty()).then_some(0));
+                self.selection.select(index);
                 self.fleet = Some(page);
                 if self.starting {
                     self.starting = false;
@@ -448,7 +424,7 @@ impl App {
                     }
                 }
             }
-            Ok(Reply::Catalog(None)) => self.ssh_form(),
+            Ok(Reply::Catalog(None)) => self.host_form(false),
             Ok(Reply::Catalog(Some(creation))) => {
                 self.form_mode = FormMode::Creation;
                 self.form = Some(creation.form());
@@ -473,7 +449,7 @@ impl App {
         let fallback = self
             .fleet
             .as_ref()
-            .and_then(|page| page.items.first())
+            .and_then(|page| page.rows.iter().find_map(model::Row::instance))
             .cloned();
         let was_explicit = explicit.is_some();
         if let Some(selection) = explicit.or(saved.map(ThreadSelection::Saved)) {
@@ -482,8 +458,9 @@ impl App {
                     .fleet
                     .as_ref()
                     .and_then(|page| {
-                        page.items
+                        page.rows
                             .iter()
+                            .filter_map(model::Row::instance)
                             .find(|instance| instance.id == id.to_string())
                     })
                     .cloned()
@@ -604,7 +581,7 @@ impl App {
         }
     }
 
-    fn ssh_form(&mut self) {
+    fn host_form(&mut self, local: bool) {
         if self.write.is_some() {
             return;
         }
@@ -612,25 +589,30 @@ impl App {
             self.error = Some("Connect to Jet to load available tools.".into());
             return;
         };
-        self.form_mode = FormMode::Ssh(0);
+        self.form_mode = FormMode::Host { tool: 0, local };
         let mut form = Form::new(
-            "Add SSH connection",
+            if local {
+                "Add local tool"
+            } else {
+                "Add SSH host"
+            },
             [
-                ("SSH alias".into(), String::new()),
-                ("Connection name".into(), String::new()),
+                ("Connection name · optional".into(), String::new()),
+                ("Coding tool · ← / →".into(), tool.name.clone()),
             ],
             "Verify and save",
         );
-        Self::ssh_fields(&mut form, tool);
+        if !local {
+            form.fields
+                .push(("SSH host or alias".into(), TextInput::new("")));
+        }
+        Self::host_fields(&mut form, tool, local);
         self.form = Some(form);
     }
 
-    fn ssh_fields(form: &mut Form, tool: &jet_client::ssh::Connector) {
-        form.fields.truncate(2);
-        form.fields.push((
-            "Coding tool (← →)".into(),
-            TextInput::new(tool.name.clone()),
-        ));
+    fn host_fields(form: &mut Form, tool: &jet_client::ssh::Connector, local: bool) {
+        form.fields.truncate(if local { 2 } else { 3 });
+        form.fields[1].1 = TextInput::new(tool.name.clone());
         if let Some(port) = tool.default_port {
             form.fields
                 .push(("Server port".into(), TextInput::new(port.to_string())));
@@ -641,17 +623,17 @@ impl App {
         }
     }
 
-    fn cycle_ssh_tool(&mut self, delta: isize) {
-        let (FormMode::Ssh(index), Some(meta), Some(form)) =
+    fn cycle_tool(&mut self, delta: isize) {
+        let (FormMode::Host { tool: index, local }, Some(meta), Some(form)) =
             (self.form_mode, &self.meta, &mut self.form)
         else {
             return;
         };
-        form.focus = 2;
+        form.focus = 1;
         if meta.connectors.len() > 1 {
             let next = (index as isize + delta).rem_euclid(meta.connectors.len() as isize) as usize;
-            self.form_mode = FormMode::Ssh(next);
-            Self::ssh_fields(form, &meta.connectors[next]);
+            self.form_mode = FormMode::Host { tool: next, local };
+            Self::host_fields(form, &meta.connectors[next], local);
         }
     }
 
@@ -741,10 +723,10 @@ impl App {
             return;
         }
         match (action, self.form_mode) {
-            (FormAction::Focus(2), FormMode::Ssh(_)) => self.cycle_ssh_tool(1),
+            (FormAction::Focus(1), FormMode::Host { .. }) => self.cycle_tool(1),
             (FormAction::Focus(index), _) => form.click(index, column, width),
             (FormAction::Cancel, _) => self.form = None,
-            (FormAction::Submit, FormMode::Ssh(index)) => {
+            (FormAction::Submit, FormMode::Host { tool: index, local }) => {
                 if self.write.is_some() {
                     return;
                 }
@@ -756,20 +738,27 @@ impl App {
                     return;
                 };
                 let values = form.values();
-                let mut extra = values[3..].iter().map(String::as_str);
+                let mut extra = values[if local { 2 } else { 3 }..]
+                    .iter()
+                    .map(String::as_str);
                 let port = if tool.default_port.is_some() {
                     extra.next().unwrap_or_default()
                 } else {
                     ""
                 };
                 let secret = extra.next().unwrap_or_default();
-                match jet_client::ssh::SshConnection::from_fields(
-                    &values[1], &values[0], tool, port, secret,
-                ) {
+                let connection = if local {
+                    jet_client::ssh::SshConnection::local(&values[0], tool, port, secret)
+                } else {
+                    jet_client::ssh::SshConnection::from_fields(
+                        &values[0], &values[2], tool, port, secret,
+                    )
+                };
+                match connection {
                     Ok(connection) => {
                         self.error = None;
                         self.write = Some(tokio::spawn(async move {
-                            WriteReply::SshAdded(connection.save().await)
+                            WriteReply::HostAdded(connection.save().await)
                         }));
                     }
                     Err(error) => self.error = Some(error.to_string()),
@@ -793,13 +782,16 @@ impl App {
     }
 
     fn enter(&mut self) {
-        if let Some(instance) = self
+        let Some(row) = self
             .selection
             .selected()
-            .and_then(|index| self.fleet.as_ref()?.items.get(index))
-            .cloned()
-        {
-            self.open_thread(instance);
+            .and_then(|i| self.fleet.as_ref()?.rows.get(i))
+        else {
+            return;
+        };
+        match row {
+            model::Row::Thread(item) => self.open_thread(item.clone()),
+            model::Row::Host(..) => self.create_form(),
         }
     }
 
@@ -843,11 +835,7 @@ impl App {
         self.rail = None;
         let id = instance.id.clone();
         self.inspected = Some(instance);
-        if let Some(index) = self
-            .fleet
-            .as_ref()
-            .and_then(|page| page.items.iter().position(|item| item.id == id))
-        {
+        if let Some(index) = self.fleet.as_ref().and_then(|page| page.find(&id)) {
             self.selection.select(Some(index));
         }
         self.compose();
@@ -874,11 +862,11 @@ impl App {
 
     fn select(&mut self, delta: isize) {
         if let Some(page) = &self.fleet
-            && !page.items.is_empty()
+            && !page.rows.is_empty()
         {
             let index = self.selection.selected().unwrap_or(0);
             self.selection.select(Some(
-                index.saturating_add_signed(delta).min(page.items.len() - 1),
+                index.saturating_add_signed(delta).min(page.rows.len() - 1),
             ));
         }
     }
@@ -891,10 +879,7 @@ impl App {
         self.rail = Some(self.composing);
         self.composing = false;
         if let Some(id) = self.current().map(|item| item.id.clone())
-            && let Some(index) = self
-                .fleet
-                .as_ref()
-                .and_then(|page| page.items.iter().position(|item| item.id == id))
+            && let Some(index) = self.fleet.as_ref().and_then(|page| page.find(&id))
         {
             self.selection.select(Some(index));
         }
@@ -963,7 +948,8 @@ impl App {
             ),
             ("Refresh", Action::Refresh),
             ("Reconnect to Jet", Action::Reconnect),
-            ("Add SSH connection", Action::AddSsh),
+            ("Add local tool", Action::AddLocal),
+            ("Add SSH host", Action::AddSsh),
             ("Keyboard shortcuts", Action::Help),
         ]);
         commands
@@ -982,14 +968,15 @@ impl App {
                 self.history = !self.history;
                 self.fleet = None;
                 self.selection = ListState::default();
-                if self.rail.is_none() {
+                if self.reading && self.rail.is_none() {
                     self.toggle_threads();
                 }
-                self.fleet(Direction::First);
+                self.fleet();
             }
             Action::Reconnect if self.write.is_none() => self.connect(),
             Action::Reconnect => {}
-            Action::AddSsh => self.ssh_form(),
+            Action::AddSsh => self.host_form(false),
+            Action::AddLocal => self.host_form(true),
             Action::Theme => {
                 self.theme_picker = Some(ThemePicker::new(&self.settings.theme, false))
             }
@@ -1005,17 +992,11 @@ impl App {
                 }
                 self.load_transcript(Direction::First);
             }
-            Action::Refresh => self.fleet(Direction::First),
+            Action::Refresh => self.fleet(),
             Action::Help => self.help = !self.help,
-            Action::Navigate(id) => {
-                let index = self
-                    .fleet
-                    .as_ref()
-                    .and_then(|p| p.items.iter().position(|i| i.id == id));
-                if let Some(index) = index {
-                    self.selection.select(Some(index));
-                    self.enter();
-                }
+            Action::Navigate(index) => {
+                self.selection.select(Some(index));
+                self.enter();
             }
             Action::Create => self.create_form(),
             Action::Compose => self.compose(),
@@ -1122,14 +1103,14 @@ impl App {
                     return true;
                 }
             }
-            if matches!(self.form_mode, FormMode::Ssh(_)) && form.focus == 2 {
+            if matches!(self.form_mode, FormMode::Host { .. }) && form.focus == 1 {
                 match key.code {
                     KeyCode::Left | KeyCode::Up => {
-                        self.cycle_ssh_tool(-1);
+                        self.cycle_tool(-1);
                         return true;
                     }
                     KeyCode::Right | KeyCode::Down | KeyCode::Char(' ') => {
-                        self.cycle_ssh_tool(1);
+                        self.cycle_tool(1);
                         return true;
                     }
                     KeyCode::Esc | KeyCode::Tab | KeyCode::BackTab | KeyCode::Enter => {}
@@ -1157,9 +1138,12 @@ impl App {
                 KeyCode::Enter | KeyCode::Right => self.enter(),
                 KeyCode::Home => self.select(isize::MIN),
                 KeyCode::End => self.select(isize::MAX),
-                KeyCode::PageUp | KeyCode::Char('[') => self.fleet(Direction::Previous),
-                KeyCode::PageDown | KeyCode::Char(']') => self.fleet(Direction::Next),
+                KeyCode::PageUp | KeyCode::Char('[') => self.select(-10),
+                KeyCode::PageDown | KeyCode::Char(']') => self.select(10),
                 KeyCode::Char('n') => self.create_form(),
+                KeyCode::Char('s') => self.host_form(false),
+                KeyCode::Char('l') => self.host_form(true),
+                KeyCode::Char('r') => self.fleet(),
                 KeyCode::Char('h') => self.action(Action::History, 0, 0),
                 _ => {}
             }
@@ -1201,6 +1185,8 @@ impl App {
             KeyCode::Char('t') => self.action(Action::Theme, 0, 0),
             KeyCode::Char('h') => self.action(Action::History, 0, 0),
             KeyCode::Char('n') => self.action(Action::Create, 0, 0),
+            KeyCode::Char('s') if !self.reading => self.host_form(false),
+            KeyCode::Char('l') if !self.reading => self.host_form(true),
             KeyCode::Char('i') if self.reading => self.action(Action::Compose, 0, 0),
             KeyCode::Char('a') if self.reading => self.action(Action::Attach, 0, 0),
             KeyCode::Char('o') if self.reading => self.action(Action::Settings, 0, 0),
@@ -1254,8 +1240,8 @@ impl App {
             KeyCode::End => self.select(isize::MAX),
             KeyCode::Char('[') if self.reading => self.load_transcript(Direction::Previous),
             KeyCode::Char(']') if self.reading => self.load_transcript(Direction::Next),
-            KeyCode::PageUp | KeyCode::Char('[') => self.fleet(Direction::Previous),
-            KeyCode::PageDown | KeyCode::Char(']') => self.fleet(Direction::Next),
+            KeyCode::PageUp | KeyCode::Char('[') => self.select(-10),
+            KeyCode::PageDown | KeyCode::Char(']') => self.select(10),
             _ => {}
         }
         true
@@ -1351,7 +1337,7 @@ async fn run(args: Options) -> Result<()> {
                         } else if let Some(form) = &mut app.form {
                             let editable = match app.form_mode {
                                 FormMode::Creation => form.focus < 2 && app.creation.as_ref().is_some_and(|c| c.pending.is_none()),
-                                FormMode::Ssh(_) => form.focus != 2,
+                                FormMode::Host {..} => form.focus != 1,
                                 FormMode::Attachment => true,
                             };
                             if editable {

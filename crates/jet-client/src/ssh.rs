@@ -26,6 +26,7 @@ pub struct SshConnection {
 
 #[derive(Deserialize)]
 pub struct VerifiedHost {
+    pub id: String,
     pub label: String,
     pub account: String,
     pub hostname: String,

@@ -151,7 +151,9 @@ pub fn draw(frame: &mut Frame, app: &mut App, colors: SessionPalette) {
     }
 
     let docked = app.rail.is_some() && area.width >= 120;
-    if docked {
+    if !app.reading {
+        fleet(frame, body, app, palette);
+    } else if docked {
         let columns = Layout::horizontal([Constraint::Length(31), Constraint::Min(0)]).split(body);
         detail(frame, columns[1], app, colors);
         fleet(
@@ -232,7 +234,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, colors: SessionPalette) {
                 Line::from("Tab / Enter  Select and expand one work item"),
                 Line::from("l          Toggle thread list"),
                 Line::from("p          Thread details"),
-                Line::from("Ctrl-P     Commands, including Add SSH connection"),
+                Line::from("Ctrl-P     Commands, including local and SSH setup"),
                 Line::from("o          Change model and reasoning (idle thread)"),
                 Line::from("s / b      Steer / Interrupt active turn"),
                 Line::from("d / u      Requests / Retry control"),
@@ -456,27 +458,61 @@ fn overlay(
 
 fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
     let title = if app.history {
-        "Ended threads"
+        " Hosts · Ended threads "
     } else {
-        "Open threads"
+        " Hosts · Open threads "
     };
-    let block = Block::bordered().title(title).style(palette.base());
+    let block = Block::bordered()
+        .title(title)
+        .style(palette.base())
+        .border_style(palette.base().fg(palette.muted));
     let inner = block.inner(area);
     let rows = Layout::vertical([
-        Constraint::Length(1),
+        Constraint::Length(2),
         Constraint::Min(0),
         Constraint::Length(1),
     ])
     .split(inner);
     frame.render_widget(block, area);
-    frame.render_widget(
-        Paragraph::new("+ New thread").style(palette.base().fg(palette.accent)),
-        rows[0],
-    );
-    app.targets.push(HitTarget {
-        area: rows[0],
-        action: Action::Create,
-    });
+    let buttons = Layout::horizontal([Constraint::Length(16), Constraint::Min(0)]).split(rows[0]);
+    for (label, area, action) in [
+        (
+            " n  New thread",
+            Rect::new(
+                buttons[0].x,
+                buttons[0].y,
+                buttons[0].width,
+                buttons[0].height.min(1),
+            ),
+            Action::Create,
+        ),
+        (
+            " l  Local",
+            Rect::new(
+                buttons[0].x,
+                buttons[0].y + 1,
+                buttons[0].width,
+                buttons[0].height.saturating_sub(1),
+            ),
+            Action::AddLocal,
+        ),
+        (
+            " s  SSH",
+            Rect::new(
+                buttons[1].x,
+                buttons[1].y + 1,
+                buttons[1].width,
+                buttons[1].height.saturating_sub(1),
+            ),
+            Action::AddSsh,
+        ),
+    ] {
+        frame.render_widget(
+            Paragraph::new(label).style(palette.base().fg(palette.accent)),
+            area,
+        );
+        app.targets.push(HitTarget { area, action });
+    }
     let Some(page) = &app.fleet else {
         let message = if app.job.is_some() {
             "Loading threads…"
@@ -486,60 +522,79 @@ fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
         frame.render_widget(Paragraph::new(message).style(palette.base()), rows[1]);
         return;
     };
-    if page.items.is_empty() {
-        frame.render_widget(Paragraph::new("No threads.").style(palette.base()), rows[1]);
-    } else {
-        let width = rows[1].width.saturating_sub(2) as usize;
-        let items = page.items.iter().map(|i| {
-            let caption = if i.reachability == "offline" {
-                format!("{} · Offline", i.label)
-            } else if i.waiting_for_decision {
-                format!("{} · Decision needed", i.label)
-            } else if i.status != "idle" {
-                format!("{} · {}", i.label, i.status)
-            } else {
-                i.label.clone()
-            };
-            let name = cell(&caption, width);
-            let location = model::label(&i.target);
-            let host = location.rsplit_once('@').map_or(location, |(_, host)| host);
-            let host = cell(
-                &format!("{host} · {} · {}", i.tool_name, i.workspace),
-                width,
-            );
-            ListItem::new(vec![
-                Line::from(name).style(palette.base().add_modifier(Modifier::BOLD)),
-                Line::from(host).style(palette.base().fg(palette.muted)),
-            ])
-        });
-        frame.render_stateful_widget(
-            List::new(items)
-                .style(palette.base())
-                .highlight_style(palette.selected())
-                .highlight_symbol("› "),
+    if page.rows.is_empty() {
+        frame.render_widget(
+            Paragraph::new("Connect a local tool or add an SSH host.")
+                .style(palette.base().fg(palette.muted)),
             rows[1],
-            &mut app.selection,
         );
-        for (row, instance) in page.items.iter().skip(app.selection.offset()).enumerate() {
-            let y = rows[1].y.saturating_add((row * 2) as u16);
-            let height = rows[1].bottom().saturating_sub(y).min(2);
-            if height == 0 {
-                break;
-            }
-            app.targets.push(HitTarget {
-                area: Rect::new(rows[1].x, y, rows[1].width, height),
-                action: Action::Navigate(instance.id.clone()),
-            });
-        }
+        return;
     }
-    let pagination = match (app.back.is_empty(), page.next_cursor.is_some()) {
-        (true, true) => "Page Down · Next",
-        (false, true) => "Page Up · Previous    Page Down · Next",
-        (false, false) => "Page Up · Previous",
-        (true, false) => "",
+    let width = rows[1].width.saturating_sub(2) as usize;
+    let items = page.rows.iter().map(|row| {
+        let (name, meta, color, secondary) = match row {
+            model::Row::Host(host, count) => (
+                format!("{}  ·  {}", host.label, count),
+                host.description(),
+                palette.accent,
+                if host.offline {
+                    palette.bad
+                } else {
+                    palette.good
+                },
+            ),
+            model::Row::Thread(i) => {
+                let caption = if i.reachability == "offline" {
+                    format!("{} · Offline", i.label)
+                } else if i.waiting_for_decision {
+                    format!("{} · Decision needed", i.label)
+                } else if i.status != "idle" {
+                    format!("{} · {}", i.label, i.status)
+                } else {
+                    i.label.clone()
+                };
+                (
+                    format!("  {caption}"),
+                    format!("  {}", i.workspace),
+                    palette.foreground,
+                    palette.muted,
+                )
+            }
+        };
+        ListItem::new(vec![
+            Line::from(cell(&name, width))
+                .style(palette.base().fg(color).add_modifier(Modifier::BOLD)),
+            Line::from(cell(&meta, width)).style(palette.base().fg(secondary)),
+        ])
+    });
+    frame.render_stateful_widget(
+        List::new(items)
+            .style(palette.base())
+            .highlight_style(palette.selected())
+            .highlight_symbol("› "),
+        rows[1],
+        &mut app.selection,
+    );
+    let first = app.selection.offset();
+    for row in 0..usize::from(rows[1].height / 2).min(page.rows.len().saturating_sub(first)) {
+        let y = rows[1].y.saturating_add((row * 2) as u16);
+        app.targets.push(HitTarget {
+            area: Rect::new(rows[1].x, y, rows[1].width, 2),
+            action: Action::Navigate(first + row),
+        });
+    }
+    let host = app
+        .selection
+        .selected()
+        .and_then(|index| page.rows.get(index))
+        .is_some_and(|row| matches!(row, model::Row::Host(..)));
+    let hint = if host {
+        "↵ New thread here"
+    } else {
+        "↵ Open thread"
     };
     frame.render_widget(
-        Paragraph::new(pagination).style(palette.base().fg(palette.muted)),
+        Paragraph::new(hint).style(palette.base().fg(palette.muted)),
         rows[2],
     );
 }

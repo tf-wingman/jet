@@ -266,14 +266,19 @@ pub struct Creation {
 }
 
 impl Creation {
-    pub async fn load(client: &ServiceClient) -> Result<Option<Self>> {
+    pub async fn load(client: &ServiceClient, target: Option<&str>) -> Result<Option<Self>> {
         let catalog = ConnectionCatalog::load(client).await?;
         if catalog.targets.is_empty() {
             return Ok(None);
         }
+        let selected = catalog
+            .targets
+            .iter()
+            .position(|option| Some(option.id.as_str()) == target)
+            .unwrap_or(0);
         let mut creation = Self {
             catalog,
-            selected: 0,
+            selected,
             model: ModelPicker::default(),
             pending: None,
         };
@@ -288,15 +293,15 @@ impl Creation {
 
     pub fn form(&self) -> Form {
         let mut form = Form::new(
-            "New coding thread",
+            "New thread",
             [
                 ("Thread name".into(), String::new()),
-                ("Workspace".into(), String::new()),
-                ("Connection · ← / →".into(), String::new()),
+                ("Project directory".into(), String::new()),
+                ("Destination · ← / →".into(), String::new()),
                 ("Model · ← / → or type to find".into(), String::new()),
                 ("Reasoning · ← / →".into(), String::new()),
             ],
-            "Create",
+            "Create thread",
         );
         self.update(&mut form);
         form
@@ -414,10 +419,22 @@ impl App {
         let Some(client) = self.client.clone() else {
             return;
         };
+        let target = if self.rail.is_some() || !self.reading {
+            self.selection
+                .selected()
+                .and_then(|index| self.fleet.as_ref()?.rows.get(index))
+                .map(|row| row.target().to_owned())
+        } else {
+            self.current().map(|item| item.target.id.clone())
+        };
         self.stop_read();
         self.error = None;
         self.job = Some(tokio::spawn(async move {
-            Ok(Reply::Catalog(Creation::load(&client).await?.map(Box::new)))
+            Ok(Reply::Catalog(
+                Creation::load(&client, target.as_deref())
+                    .await?
+                    .map(Box::new),
+            ))
         }));
     }
 
@@ -539,12 +556,16 @@ impl App {
                 Ok(file) => self.drafts.entry(scope).or_default().attachments.push(file),
                 Err(error) => self.error = Some(error.to_string()),
             },
-            WriteReply::SshAdded(Ok(_)) => {
+            WriteReply::HostAdded(Ok(host)) => {
                 self.error = None;
                 self.form = None;
-                self.fleet(super::Direction::First);
+                self.history = false;
+                if self.reading && self.rail.is_none() {
+                    self.toggle_threads();
+                }
+                self.load_hosts(Some(host.id));
             }
-            WriteReply::SshAdded(Err(error)) => self.error = Some(error.to_string()),
+            WriteReply::HostAdded(Err(error)) => self.error = Some(error.to_string()),
             WriteReply::Created(Ok(instance)) => {
                 self.creation = None;
                 self.form = None;
