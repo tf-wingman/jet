@@ -203,11 +203,9 @@ fn show(panel: &gtk::Box, file: Rc<File>, open: OpenFile) {
         bar.append(&tabs);
     }
     let source = file.source();
-    let summary = text(&format!(
-        "{}  ·  {} lines",
-        file.language,
-        source.lines().count()
-    ));
+    let count = source.lines().count();
+    let unit = if count == 1 { "line" } else { "lines" };
+    let summary = text(&format!("{}  ·  {count} {unit}", file.language));
     summary.set_ellipsize(gtk::pango::EllipsizeMode::End);
     summary.set_wrap(false);
     summary.set_hexpand(true);
@@ -230,7 +228,23 @@ fn show(panel: &gtk::Box, file: Rc<File>, open: OpenFile) {
             colors,
         )
     });
-    let scroll = gtk::ScrolledWindow::builder().child(&code).build();
+    let numbered = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    let numbers = gtk::Label::builder()
+        .label(
+            (1..=count)
+                .map(|n| n.to_string())
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+        .justify(gtk::Justification::Right)
+        .yalign(0.)
+        .build();
+    numbers.add_css_class("muted");
+    numbers.add_css_class("reply-source");
+    numbers.add_css_class("file-numbers");
+    numbered.append(&numbers);
+    numbered.append(&code);
+    let scroll = gtk::ScrolledWindow::builder().child(&numbered).build();
     scroll.add_css_class("file-source");
     stack.add_titled(&scroll, Some("source"), "Source");
     panel.append(&bar);
@@ -301,6 +315,19 @@ mod tests {
         assert_eq!(stack.visible_child_name().as_deref(), Some("preview"));
         stack.set_visible_child_name("source");
         assert_eq!(stack.visible_child_name().as_deref(), Some("source"));
+        let scroll = stack
+            .visible_child()
+            .and_downcast::<gtk::ScrolledWindow>()
+            .unwrap();
+        let numbers = scroll
+            .child()
+            .unwrap()
+            .first_child()
+            .unwrap()
+            .first_child()
+            .and_downcast::<gtk::Label>()
+            .unwrap();
+        assert_eq!(numbers.text(), "1\n2\n3");
         assert_eq!(preview.title.text(), "guide.md");
         preview.split.set_show_sidebar(false);
         assert!(preview.reopen.is_visible());

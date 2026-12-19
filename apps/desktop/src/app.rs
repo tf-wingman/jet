@@ -164,7 +164,7 @@ impl Desktop {
             .build();
         let preview = preview::Preview::new();
         let narrow = adw::Breakpoint::new(
-            adw::BreakpointCondition::parse("max-width: 1060px").expect("valid breakpoint"),
+            adw::BreakpointCondition::parse("max-width: 1000px").expect("valid breakpoint"),
         );
         narrow.add_setter(&preview.split, "collapsed", Some(&true.to_value()));
         window.add_breakpoint(narrow);
@@ -278,8 +278,18 @@ impl Desktop {
         let coding = coding::Composer::new();
         let timeline = gtk::Box::new(gtk::Orientation::Vertical, 10);
         timeline.add_css_class("timeline");
-        timeline.set_margin_start(48);
-        timeline.set_margin_end(48);
+        for panel in [&timeline, &coding.container] {
+            panel.set_margin_start(48);
+            panel.set_margin_end(48);
+            let weak = panel.downgrade();
+            preview.split.connect_show_sidebar_notify(move |layout| {
+                if let Some(panel) = weak.upgrade() {
+                    let margin = if layout.shows_sidebar() { 16 } else { 48 };
+                    panel.set_margin_start(margin);
+                    panel.set_margin_end(margin);
+                }
+            });
+        }
         timeline.append(&empty);
         timeline.append(&entries);
         timeline.append(coding.activity());
@@ -294,8 +304,6 @@ impl Desktop {
             }
         });
         content.append(&transcript_scroll);
-        coding.container.set_margin_start(48);
-        coding.container.set_margin_end(48);
         coding.container.set_margin_bottom(11);
         coding.container.set_hexpand(true);
         content.append(&coding.container);
