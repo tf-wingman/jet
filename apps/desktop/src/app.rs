@@ -273,8 +273,7 @@ impl Desktop {
         timeline.append(&entries);
         timeline.append(coding.activity());
         timeline.set_hexpand(true);
-        let transcript_scroll = scroller(&timeline);
-        transcript_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+        let transcript_scroll = transcript_scroller(&timeline);
         let adjust = transcript_scroll.vadjustment();
         let previous_max = Cell::new(0.0_f64);
         adjust.connect_changed(move |adjust| {
@@ -1119,6 +1118,16 @@ fn scroller(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
         .build()
 }
 
+fn transcript_scroller(timeline: &gtk::Box) -> gtk::ScrolledWindow {
+    // Use the natural height of nested code and output panels, up to their
+    // own scroll limits. The default viewport squeezes them to their minimum.
+    let viewport = gtk::Viewport::builder()
+        .vscroll_policy(gtk::ScrollablePolicy::Natural)
+        .child(timeline)
+        .build();
+    scroller(&viewport)
+}
+
 fn set_status(label: &gtk::Label, value: &str, error: bool) {
     label.set_text(value);
     if error {
@@ -1171,5 +1180,25 @@ mod tests {
             page_path("instances", Some("ended"), Some("a+b/=")),
             "instances?limit=50&lifecycle=ended&cursor=a%2Bb%2F%3D"
         );
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a GTK display"]
+    fn long_transcripts_preserve_snippet_height() {
+        let timeline = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        timeline.append(&text(&"Earlier reply\n".repeat(60)));
+        let snippets = [1, 12, 100].map(|lines| {
+            let markdown = format!("~~~\n{}~~~", "let value = 42;\n".repeat(lines));
+            reply::append_reply(&timeline, &markdown, &[], None);
+            timeline.last_child().unwrap()
+        });
+        let scroll = transcript_scroller(&timeline);
+        scroll.allocate(640, 360, -1, None);
+        for snippet in &snippets {
+            let (_, natural, _, _) = snippet.measure(gtk::Orientation::Vertical, 640);
+            assert_eq!(snippet.allocated_height(), natural);
+        }
+        assert!(snippets[0].allocated_height() < snippets[1].allocated_height());
+        assert!(snippets[1].allocated_height() < snippets[2].allocated_height());
     }
 }
