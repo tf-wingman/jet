@@ -34,7 +34,7 @@ class Runtime:
     @asynccontextmanager
     async def remote(self, target: Target):
         if (target.account, target.hostname) != await target.connector.identity(target):
-            raise Conflict("This SSH alias now resolves to a different account or host.")
+            raise Conflict("This connection now resolves to a different account or host.")
         async with target.connector.connect(target) as remote:
             yield remote
 

@@ -1,4 +1,4 @@
-"""OpenSSH transports using the operator's verified hosts and account."""
+"""Host commands and forwarding. Only an explicit local transport passes alias=None."""
 
 import asyncio
 import re
@@ -59,13 +59,11 @@ async def terminate(process: asyncio.subprocess.Process) -> None:
         await process.wait()
 
 
-async def command(alias: str, fixed_command: str) -> str:
+async def command(alias: str | None, fixed_command: str) -> str:
     """Run a fixed probe or a command assembled from separately shell-quoted arguments."""
+    transport = ("sh", "-c") if alias is None else ("ssh", *_OPTIONS, "--", validate_alias(alias))
     process = await asyncio.create_subprocess_exec(
-        "ssh",
-        *_OPTIONS,
-        "--",
-        validate_alias(alias),
+        *transport,
         fixed_command,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
@@ -76,16 +74,16 @@ async def command(alias: str, fixed_command: str) -> str:
             stdout, stderr = await process.communicate()
         if process.returncode:
             detail = stderr.decode(errors="replace").strip()[-500:]
-            raise SshError(detail or f"SSH command exited with code {process.returncode}")
+            raise SshError(detail or f"host command exited with code {process.returncode}")
         return stdout.decode()
     except TimeoutError as error:
-        raise SshError("The SSH command did not respond.") from error
+        raise SshError("The host command did not respond.") from error
     finally:
         await terminate(process)
 
 
-async def tool_command(alias: str, argv: tuple[str, ...]) -> str:
-    """Use the account's login environment only for tools missing from the SSH PATH."""
+async def tool_command(alias: str | None, argv: tuple[str, ...]) -> str:
+    """Use the account's login environment only for tools missing from PATH."""
     invocation = shlex.join(argv)
     # Test availability before running anything. Retrying a failed start could
     # launch the runtime twice. Keep login banners out of machine-readable output.
@@ -93,18 +91,18 @@ async def tool_command(alias: str, argv: tuple[str, ...]) -> str:
     return await command(
         alias,
         f"command -v {shlex.quote(argv[0])} >/dev/null 2>&1 || "
-        f'exec "$SHELL" -lc {login} 3>&1 >/dev/null; '
+        f'exec "${{SHELL:-/bin/sh}}" -lc {login} 3>&1 >/dev/null; '
         f"{invocation}",
     )
 
 
-async def workspace(alias: str, path: str) -> str:
+async def workspace(alias: str | None, path: str) -> str:
     if not path.startswith("/") or any(ord(char) < 32 for char in path):
-        raise ValueError("Enter an absolute directory on the selected SSH host.")
+        raise ValueError("Enter an absolute directory on the selected host.")
     resolved = await command(alias, f"cd {shlex.quote(path)} && pwd -P")
     directory = resolved.rstrip("\n")
     if not directory.startswith("/") or "\n" in directory:
-        raise SshError("The SSH host returned an invalid workspace.")
+        raise SshError("The host returned an invalid workspace.")
     return directory
 
 

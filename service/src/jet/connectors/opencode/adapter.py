@@ -31,7 +31,7 @@ class OpenCodeConnector(SshConnector[OpenCode]):
     retry_create = True
 
     def connect(self, settings):
-        return OpenCode.connect(settings.alias, settings.port, settings.password())
+        return OpenCode.connect(settings.ssh_alias, settings.port, settings.password())
 
     async def probe(self, remote):
         return remote.version

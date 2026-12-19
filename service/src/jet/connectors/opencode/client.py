@@ -1,7 +1,7 @@
-"""OpenCode v2 sessions on a remote user's existing server."""
+"""OpenCode v2 sessions on an existing local or remote server."""
 
 import json
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from urllib.parse import quote
 from uuid import UUID
 
@@ -25,16 +25,18 @@ class OpenCode:
 
     @classmethod
     @asynccontextmanager
-    async def connect(cls, alias: str, port: int, password: str):
+    async def connect(cls, alias: str | None, port: int, password: str):
         if not 1 <= port <= 65535:
             raise ValueError("Enter the OpenCode loopback port on the remote host.")
         if not password:
             raise ValueError("The OpenCode service password is required.")
         async with (
-            ssh.forward(alias, f"127.0.0.1:{port}") as socket,
+            (
+                ssh.forward(alias, f"127.0.0.1:{port}") if alias is not None else nullcontext()
+            ) as socket,
             httpx.AsyncClient(
-                base_url="http://localhost",
-                transport=httpx.AsyncHTTPTransport(uds=str(socket)),
+                base_url="http://localhost" if socket else f"http://127.0.0.1:{port}",
+                transport=httpx.AsyncHTTPTransport(uds=str(socket)) if socket else None,
                 auth=("opencode", password),
                 follow_redirects=False,
                 trust_env=False,

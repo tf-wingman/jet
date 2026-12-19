@@ -1,4 +1,4 @@
-"""The contract between Jet's session runtime and a coding tool over SSH."""
+"""The contract between Jet's session runtime and a coding tool."""
 
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
@@ -127,29 +127,33 @@ class Connector[Remote](ABC):
 
 
 class SshConnector[Remote](Connector[Remote]):
-    """SSH transport shared by tools running on a remote account."""
+    """Shared host operations for tools running locally or over SSH."""
 
     start_command: tuple[str, ...]
 
     async def identity(self, settings):
-        result = (await ssh.command(settings.alias, "id -un && uname -n")).strip().splitlines()
+        result = (await ssh.command(settings.ssh_alias, "id -un && uname -n")).strip().splitlines()
         if len(result) != 2 or not all(result):
-            raise ssh.SshError("The remote account and hostname could not be verified.")
+            raise ssh.SshError("The account and hostname could not be verified.")
         return result[0], result[1]
 
     async def start(self, settings):
         try:
-            await ssh.tool_command(settings.alias, self.start_command)
+            await ssh.tool_command(settings.ssh_alias, self.start_command)
         except ssh.SshError as error:
             raise ssh.SshError("The selected coding runtime did not confirm startup.") from error
 
     async def workspace(self, settings, path):
-        return await ssh.workspace(settings.alias, path)
+        return await ssh.workspace(settings.ssh_alias, path)
 
     async def stage(self, files, target, inputs):
+        if target.transport == "local":
+            return await files.local(inputs)
         return await files.remote(target, inputs)
 
     async def release(self, files, target, path):
+        if target.transport == "local":
+            return await files.remove_local(path)
         return await files.remove_remote(target, path)
 
 

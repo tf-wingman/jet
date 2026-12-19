@@ -25,7 +25,7 @@ class CodexConnector(SshConnector[Codex]):
     actions = ("interrupt", "steer")
 
     def connect(self, settings):
-        return Codex.connect(settings.alias)
+        return Codex.connect(settings.ssh_alias)
 
     async def probe(self, remote):
         account = await remote.call("account/read", {"refreshToken": False})

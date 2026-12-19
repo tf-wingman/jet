@@ -1,10 +1,11 @@
-"""Stage uploads for one thread and copy them to its selected SSH account."""
+"""Stage uploads for one thread and copy them to its selected account."""
 
 import asyncio
 import hashlib
 import os
 import re
 import shlex
+import shutil
 import tempfile
 from collections.abc import AsyncIterator
 from contextlib import suppress
@@ -79,6 +80,28 @@ class Files:
             inputs.append((source, attachment))
         return inputs
 
+    async def local(self, inputs):
+        if not inputs:
+            return []
+        directory = Path(tempfile.mkdtemp(prefix="turn-", dir=self.root))
+        copied = []
+        try:
+            for index, (source, attachment) in enumerate(inputs, 1):
+                destination = directory / f"{index}-{attachment.filename}"
+                await asyncio.to_thread(shutil.copyfile, source, destination)
+                copied.append((destination, attachment.filename))
+        except (OSError, asyncio.CancelledError):
+            await self.remove_local(str(directory))
+            raise
+        return copied
+
+    async def remove_local(self, directory: str):
+        path = Path(directory)
+        if path.parent != self.root or not path.name.startswith("turn-"):
+            return False
+        await asyncio.to_thread(shutil.rmtree, path)
+        return True
+
     async def remote(self, target: Target, inputs):
         if not inputs:
             return []
@@ -119,7 +142,7 @@ def sftp_argument(path: Path):
 
 def describe_attachments(files):
     paths = "\n".join(f"{name}: {path}" for path, name in files)
-    return f"Files attached to this message on the remote host:\n{paths}"
+    return f"Files attached to this message on the selected host:\n{paths}"
 
 
 async def sftp_put(alias: str, local: Path, remote: Path):

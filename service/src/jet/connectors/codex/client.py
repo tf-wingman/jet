@@ -1,8 +1,8 @@
-"""Codex app-server over SSH, with independent read and write lifecycles."""
+"""Codex app-server locally or over SSH, with independent read and write lifecycles."""
 
 import asyncio
 import json
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, nullcontext, suppress
 from itertools import count
 
 from websockets.asyncio.client import unix_connect
@@ -37,7 +37,7 @@ class Codex:
 
     @classmethod
     @asynccontextmanager
-    async def connect(cls, alias: str):
+    async def connect(cls, alias: str | None):
         daemon = json.loads(
             await ssh.tool_command(alias, ("codex", "app-server", "daemon", "version"))
         )
@@ -45,7 +45,7 @@ class Codex:
         if daemon.get("status") != "running" or not path:
             raise ssh.SshError("The selected host's Codex app-server daemon is stopped.")
         async with (
-            ssh.forward(alias, path) as local,
+            (ssh.forward(alias, path) if alias is not None else nullcontext(path)) as local,
             unix_connect(
                 local,
                 uri="ws://localhost",

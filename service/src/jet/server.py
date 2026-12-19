@@ -199,7 +199,7 @@ def application(
         await settings.connector.start(settings)
         observed = await runtime.probe(settings)
         if (observed.account, observed.hostname) != (account, hostname):
-            raise Conflict("This SSH alias now resolves to a different account or host.")
+            raise Conflict("This connection now resolves to a different account or host.")
         return observed.public()
 
     @app.post("/api/v1/targets", status_code=201)
@@ -220,7 +220,7 @@ def application(
             )
             observed = await runtime.probe(settings)
             if (observed.account, observed.hostname) != (current.account, current.hostname):
-                raise Conflict("This SSH alias now resolves to a different account or host.")
+                raise Conflict("This connection now resolves to a different account or host.")
             changes["version"] = observed.version
             current = target(target_id, include_inactive=True)
         return state.save_target(current.model_copy(update=changes)).public()

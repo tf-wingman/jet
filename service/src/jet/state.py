@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid5
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .ssh import validate_alias
 
@@ -32,18 +32,20 @@ class ConnectionUpdate(BaseModel):
 class SshSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     label: str = Field(min_length=1, max_length=100)
-    alias: str
+    transport: Literal["ssh", "local"] = "ssh"
+    alias: str = ""
     provider: str
     port: int | None = Field(default=None, ge=1, le=65535)
     password_file: Path | None = None
 
-    @field_validator("alias")
-    @classmethod
-    def alias_is_valid(cls, value):
-        return validate_alias(value)
-
     @model_validator(mode="after")
     def check_connector(self):
+        if self.transport == "local":
+            if self.alias not in ("", "localhost"):
+                raise ValueError("A local connection cannot specify an SSH host.")
+            self.alias = "localhost"
+        else:
+            validate_alias(self.alias)
         adapter = self.connector
         if adapter.default_port is None:
             self.port = None
@@ -52,6 +54,10 @@ class SshSettings(BaseModel):
         if not adapter.password_required:
             self.password_file = None
         return self
+
+    @property
+    def ssh_alias(self) -> str | None:
+        return self.alias if self.transport == "ssh" else None
 
     @property
     def connector(self):
