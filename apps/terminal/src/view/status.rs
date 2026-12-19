@@ -101,6 +101,21 @@ fn line(
     let room = remaining
         .saturating_sub(subject.width() + if mill { 3 } else { 0 })
         .min(27);
+    if scene.sky == "rainbow" && room >= 4 {
+        let (offset, _) = status::rainbow_position(frame, room);
+        let gradient = scene.trail.as_bytes();
+        let columns = room + subject.width();
+        for col in 0..columns {
+            if col == offset {
+                spans.push(Span::styled(subject.clone(), bold.fg(ink.foreground)));
+            } else if col < offset || col >= offset + subject.width() {
+                let key = gradient[col * gradient.len() / columns] as char;
+                let color = convert(status::color(key), colors.depth);
+                spans.push(Span::styled("━", bold.fg(color)));
+            }
+        }
+        return Line::from(spans);
+    }
     if room >= 4 {
         let length = room - ((frame % 60).abs_diff(30) * (room - 4) / 30);
         let trail = scene.trail.as_bytes();
@@ -261,6 +276,12 @@ mod tests {
             .unwrap()
         };
         let mut app = load();
+        let colors = SessionPalette::new("material-dark", ColorDepth::Rgb).unwrap();
+        for width in [28, 40, 80] {
+            let strip = line(&app, colors, width, "Working", "0:42", true);
+            assert_eq!(strip.width(), width.min(51));
+            assert!(strip.to_string().ends_with('━'));
+        }
         assert!(app.animation_delay().is_none());
         app.adjust_appearance(1, 1);
         assert_eq!(app.settings.status_theme, "heavy");

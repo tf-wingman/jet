@@ -331,6 +331,12 @@ test("shows elapsed work, previews all status themes, and remembers reading pref
   await expect(line).toContainText("Working");
   await expect(line.locator("time")).toHaveText(/1:1\d/);
   const frame = () => line.locator("canvas").evaluate(canvas => (canvas as HTMLCanvasElement).toDataURL());
+  const ends = await line.locator("canvas").evaluate(node => {
+    const canvas = node as HTMLCanvasElement;
+    const ctx = canvas.getContext("2d")!;
+    return [0, canvas.width - 1].map(x => [...ctx.getImageData(x, 8, 1, 1).data]);
+  });
+  expect(ends).toEqual([[0, 255, 0, 255], [0, 255, 0, 255]]);
   const initial = await frame();
   await expect.poll(frame).not.toBe(initial);
   await line.click();

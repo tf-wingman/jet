@@ -22,6 +22,25 @@ function paint(ctx: CanvasRenderingContext2D, scene: Scene, frame: number) {
         if (row[i] !== ".") pixel(x + i, y + j, row[i]);
     });
   };
+  if (scene.sky === "rainbow") {
+    const top = Math.floor((height - scene.trail.length) / 2);
+    for (let j = 0; j < scene.trail.length; j++) {
+      const edge = Math.min(j, scene.trail.length - j - 1);
+      const inset = [3, 1, 1][edge] ?? 0;
+      ctx.fillStyle = "#" + palette[scene.trail[j] as keyof typeof palette];
+      ctx.fillRect(inset, top + j, width - 2 * inset, 1);
+    }
+    const size = Math.max(...scene.sprite.map((row) => row.length));
+    const x = 1 + Math.floor(((frame % 60) * (width - size - 2)) / 60);
+    ctx.save();
+    if (frame % 120 >= 60) {
+      ctx.translate(width, 0);
+      ctx.scale(-1, 1);
+    }
+    stamp(scene.sprite, x, Math.floor((height - scene.sprite.length) / 2));
+    ctx.restore();
+    return;
+  }
   const wave = (n: number) => [0, 1, 1, 0, 0, -1, -1, 0][Math.floor(n) & 7];
   const sea = scene.sky === "sea";
   const chase = scene.sky === "mill";

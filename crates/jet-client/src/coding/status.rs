@@ -53,12 +53,56 @@ pub fn color(key: char) -> u32 {
     COLORS[&key]
 }
 
+fn stamp(rows: &[String], mut pixel: impl FnMut(i32, i32, u32)) {
+    for (j, row) in rows.iter().enumerate() {
+        for (i, key) in row.chars().enumerate() {
+            if key != '.' {
+                pixel(i as i32, j as i32, color(key));
+            }
+        }
+    }
+}
+
+pub fn rainbow_position(frame: usize, travel: usize) -> (usize, bool) {
+    let backwards = frame % 120 >= 60;
+    let offset = frame % 60 * travel / 60;
+    (if backwards { travel - offset } else { offset }, backwards)
+}
+
 impl Scene {
     pub fn paint(&self, width: i32, frame: u64, mut pixel: impl FnMut(i32, i32, u32)) {
         if width < 64 {
             return;
         }
         let time = (frame % 240) as i32;
+        if self.sky == "rainbow" {
+            let height = self.trail.len() as i32;
+            for (j, key) in self.trail.chars().enumerate() {
+                let edge = (j as i32).min(height - j as i32 - 1);
+                let inset = match edge {
+                    0 => 3,
+                    1 | 2 => 1,
+                    _ => 0,
+                };
+                let ink = color(key);
+                for x in inset..width - inset {
+                    pixel(x, (HEIGHT - height) / 2 + j as i32, ink);
+                }
+            }
+            let size = self
+                .sprite
+                .iter()
+                .map(String::len)
+                .max()
+                .unwrap_or_default();
+            let (offset, backwards) = rainbow_position(time as usize, width as usize - size - 2);
+            let y = (HEIGHT - self.sprite.len() as i32) / 2;
+            stamp(&self.sprite, |i, j, ink| {
+                let x = if backwards { size as i32 - 1 - i } else { i };
+                pixel(offset as i32 + 1 + x, y + j, ink);
+            });
+            return;
+        }
         let sea = self.sky == "sea";
         let mill = self.sky == "mill";
         let limit = width - if mill { 49 } else { 39 };
@@ -100,16 +144,7 @@ impl Scene {
                 pixel(col, row + drift + index as i32, color(key));
             }
         }
-        let mut stamp = |rows: &[String], left: i32, top: i32| {
-            for (j, row) in rows.iter().enumerate() {
-                for (i, key) in row.chars().enumerate() {
-                    if key != '.' {
-                        pixel(left + i as i32, top + j as i32, color(key));
-                    }
-                }
-            }
-        };
-        stamp(&self.sprite, x, y);
+        stamp(&self.sprite, |i, j, ink| pixel(x + i, y + j, ink));
         if mill {
             stamp(
                 if time % 8 < 4 {
@@ -117,8 +152,7 @@ impl Scene {
                 } else {
                     &ART.mill_turn
                 },
-                width - 15,
-                2,
+                |i, j, ink| pixel(width - 15 + i, 2 + j, ink),
             );
         }
     }
@@ -187,6 +221,29 @@ mod tests {
             assert!(frame(0).len() > 70);
             assert_ne!(frame(0), frame(14));
             assert_eq!(frame(0), frame(240));
+        }
+    }
+
+    #[test]
+    fn rainbow_fills_the_track_and_mirrors_at_each_end() {
+        let scene = scene("comet").unwrap();
+        for width in [64, 120] {
+            let frame = |time| {
+                let mut pixels = vec![0; (width * HEIGHT) as usize];
+                scene.paint(width, time, |x, y, ink| {
+                    pixels[(y * width + x) as usize] = ink;
+                });
+                pixels
+            };
+            let left = frame(0);
+            let mut right = frame(60);
+            assert_ne!(left, right);
+            assert_eq!(left[(width * 8) as usize], color('G'));
+            assert_eq!(left[(width * 9 - 1) as usize], color('G'));
+            for row in right.chunks_mut(width as usize) {
+                row.reverse();
+            }
+            assert_eq!(left, right);
         }
     }
 
