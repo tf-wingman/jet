@@ -25,20 +25,24 @@ start the installed `jet.service` user unit if it is stopped.
 
 ### Run a build directly
 
-From the repository root, prepare the service and build the native clients.
+From the repository root, prepare the service and build the three clients.
+Repeat these commands to replace each release in place.
 
 ```sh
 uv sync --project service --locked
-cargo build --workspace --locked
-./target/debug/jet
+npm --prefix web ci
+npm --prefix web run build
+cargo build --locked --release -p jet -p jet-desktop
+./target/release/jet
 ```
 
-Use `./target/debug/jet-desktop` for the desktop app. Both checkout builds
+Use `./target/release/jet-desktop` for the desktop app. Both checkout builds
 start the service from `service/.venv` if needed. It stays running in the
 background so other clients can use it. If `web/dist` exists at startup,
 run `service/.venv/bin/jet-service login-url` to open the web app.
 Setting `JET_SOCKET` selects an externally managed service and disables
-automatic startup.
+automatic startup. The browser tests use a temporary build and remove it
+when the test server closes.
 
 ## Connect a coding tool
 
