@@ -30,6 +30,7 @@ credentials and active turns scoped to the selected connection.
 | --- | --- |
 | Connect | Verify account and host with `identity`. Open and close the protocol client in `connect`. Check authentication and report the version in `probe`. |
 | Browse | Return normalized threads using `summary()` from `directory`, `read`, `create` and `manage`. Return history entries with stable IDs, a user or assistant role and text. Supply a cursor when more rows are available. |
+| Observe | Optionally implement `observe(remote, thread)` to report an `ObservedTurn` for external work, or `None` when idle. Change its revision when history changes. Observation must leave approvals and turn ownership with the original client. |
 | Models | Return an ID, display label and list of reasoning efforts per model. Return an empty list of efforts if the tool has no such setting. |
 | Send | Validate the thread before calling `stage()`. Call `record("running", turn_id=id)` when the tool acknowledges a turn. Update live reply text and decisions on the turn. Report the final state through `record()`. |
 | Recover | Use the original request key to look up the submission in `find_turn`. Return the observed status and references, or `None` when ownership is uncertain. |

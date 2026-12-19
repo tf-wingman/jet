@@ -15,6 +15,7 @@ from . import ssh
 from .attachments import Attachment
 from .connectors import descriptions
 from .connectors.base import ConnectorError, Disconnected
+from .state import Conflict
 
 
 def now():
@@ -26,6 +27,7 @@ def page(items, cursor=None):
 
 
 def native_instance(key, target, thread, reachability="reachable"):
+    active = reachability == "reachable" and thread.get("activity") == "active"
     return {
         "id": key,
         "label": thread["title"],
@@ -34,7 +36,7 @@ def native_instance(key, target, thread, reachability="reachable"):
         "tool_name": target.connector.name,
         "model": thread.get("model") or "",
         "effort": thread.get("effort") or "",
-        "status": "ended" if thread.get("archived") else "idle",
+        "status": "ended" if thread.get("archived") else "running" if active else "idle",
         "reachability": reachability,
     }
 
@@ -90,8 +92,20 @@ def router(runtime):
             "error_code": recorded.get("message"),
         }
 
-    def reading_state(instance_id, target, thread):
-        current = runtime.turns.get((target.id, thread["id"]))
+    async def reading_state(instance_id, target, thread):
+        if not thread["archived"] and (
+            observed := await runtime.observed_turn(target, thread["id"])
+        ):
+            return {
+                "actions": [],
+                "turn": None,
+                "observed_revision": observed.revision,
+                "started_at_ms": observed.started_at_ms,
+                "waiting_for_input": observed.waiting_for_input,
+                "requests": [],
+                "text": "",
+            }
+        current = runtime.active_turn(target, thread["id"])
         latest = None
         for key, operation in reversed(state.commands.items()):
             if (
@@ -99,6 +113,13 @@ def router(runtime):
                 and operation.get("thread_id") == thread["id"]
             ):
                 latest = receipt(instance_id, key, operation)
+                if (
+                    not current
+                    and target.connector.observe
+                    and latest["state"] in ("pending", "running")
+                ):
+                    # An old journal entry cannot keep a finished thread busy after restart.
+                    latest = None
                 break
         actions = [] if current or thread["archived"] else ["send"]
         decisions = []
@@ -288,16 +309,30 @@ def router(runtime):
     @api.get("/instances/{instance_id}/coding")
     async def coding(instance_id: str):
         target, thread = resolve(instance_id)
-        return reading_state(instance_id, target, thread)
+        return await reading_state(instance_id, target, thread)
 
     @api.get("/instances/{instance_id}/events")
     async def events(instance_id: str):
-        target, thread = resolve(instance_id)
+        resolve(instance_id)
 
         async def stream():
             previous = None
             while True:
-                snapshot = reading_state(instance_id, target, thread)
+                try:
+                    snapshot = await reading_state(instance_id, *resolve(instance_id))
+                except (
+                    HTTPException,
+                    ssh.SshError,
+                    ConnectorError,
+                    Conflict,
+                    Disconnected,
+                    ValueError,
+                    httpx.TransportError,
+                    OSError,
+                    TimeoutError,
+                ):
+                    yield 'event: unavailable\ndata: {"message":"Thread status unavailable."}\n\n'
+                    return
                 if snapshot == previous:
                     yield ": keep-alive\n\n"
                 else:

@@ -4,6 +4,7 @@ import asyncio
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from datetime import datetime
+from time import monotonic
 from uuid import UUID, uuid4
 from weakref import WeakValueDictionary
 
@@ -11,8 +12,23 @@ import httpx
 
 from . import preview, ssh, work
 from .attachments import Files
-from .connectors.base import ConnectorError, Disconnected
+from .connectors.base import ConnectorError, Disconnected, ObservedTurn
 from .state import Conflict, SshSettings, State, Target
+
+
+class ThreadWatch:
+    """Share one read-only connection while clients are polling a thread."""
+
+    def __init__(self):
+        self.request = asyncio.Event()
+        self.result = asyncio.get_running_loop().create_future()
+        self.refresh_at = 0
+
+    async def read(self):
+        if self.result.done() and monotonic() >= self.refresh_at:
+            self.result = asyncio.get_running_loop().create_future()
+            self.request.set()
+        return await asyncio.shield(self.result)
 
 
 class Runtime:
@@ -20,6 +36,7 @@ class Runtime:
         self.state = state
         self.files = Files(state.journal_file.parent)
         self.turns = {}
+        self.watches = {}
         self.jobs = set()
         self.settings_locks = WeakValueDictionary()
         self.work_reports = OrderedDict()
@@ -290,6 +307,56 @@ class Runtime:
 
     def active_turn(self, target: Target, thread: str):
         return self.turns.get((target.id, thread))
+
+    async def observed_turn(self, target: Target, thread: str) -> ObservedTurn | None:
+        if not target.connector.observe or self.active_turn(target, thread):
+            return None
+        scope = (target.id, thread)
+        if scope not in self.watches:
+            watch = self.watches[scope] = ThreadWatch()
+            job = asyncio.create_task(self.watch(target, thread, watch))
+            self.jobs.add(job)
+            job.add_done_callback(self.jobs.discard)
+        observed = await self.watches[scope].read()
+        return None if self.active_turn(target, thread) else observed
+
+    async def watch(self, target, thread, watch):
+        scope = (target.id, thread)
+        try:
+            async with self.remote(target) as remote:
+                while True:
+                    if self.state.active_targets.get(target.id) != target:
+                        raise Conflict("The connection changed. Reopen the thread.")
+                    turn = await target.connector.observe(remote, thread)
+                    watch.refresh_at = monotonic() + (1 if turn else 4)
+                    watch.result.set_result(turn)
+                    try:
+                        async with asyncio.timeout(8):
+                            await watch.request.wait()
+                    except TimeoutError:
+                        break
+                    watch.request.clear()
+                # Don't leave an expiring connection available during SSH teardown.
+                self.watches.pop(scope, None)
+        except (
+            Conflict,
+            ConnectorError,
+            Disconnected,
+            ssh.SshError,
+            httpx.TransportError,
+            OSError,
+            TimeoutError,
+            ValueError,
+            KeyError,
+            TypeError,
+        ) as error:
+            if not watch.result.done():
+                watch.result.set_exception(error)
+        finally:
+            if self.watches.get(scope) is watch:
+                self.watches.pop(scope)
+            if not watch.result.done():
+                watch.result.cancel()
 
     async def control(
         self,

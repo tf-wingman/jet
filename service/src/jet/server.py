@@ -281,6 +281,17 @@ def application(
     @app.get("/api/v1/targets/{target_id}/threads/{thread_id}/activity")
     async def activity(target_id: UUID, thread_id: str):
         source = target(target_id)
+        observed = await runtime.observed_turn(source, thread_id)
+        if observed:
+            return {
+                "state": "running",
+                "observed_revision": observed.revision,
+                "started_at_ms": observed.started_at_ms,
+                "waiting_for_input": observed.waiting_for_input,
+                "reply": "",
+                "actions": [],
+                "decisions": [],
+            }
         turn = runtime.active_turn(source, thread_id)
         if turn is None:
             return {"state": "idle", "reply": "", "decisions": []}

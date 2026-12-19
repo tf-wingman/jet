@@ -1,10 +1,18 @@
+import asyncio
+import json
+from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
+import httpx
 import pytest
 
+from jet import native
 from jet.connectors import connector
 from jet.connectors.codex.client import Codex
-from jet.state import Conflict
+from jet.runtime import Runtime
+from jet.server import application
+from jet.state import Conflict, State, Target
 
 
 def external_codex(status="active"):
@@ -87,3 +95,112 @@ async def test_rollout_check_stays_on_the_selected_host(monkeypatch):
     assert alias == "build" and "'/tmp/a b/rollout-date-id.jsonl'" in probe
     command.return_value = "closed\n"
     assert not await remote.writing_rollout(thread)
+
+
+@pytest.mark.asyncio
+async def test_observation_is_shared_read_only_and_refreshes_through_completion(
+    tmp_path, monkeypatch
+):
+    state = State(tmp_path / "config", tmp_path / "state")
+    target = state.add(
+        Target(
+            id=uuid4(),
+            account="dev",
+            hostname="host",
+            alias="host",
+            label="Test",
+            provider="codex",
+            version="1",
+        )
+    )
+    thread = {
+        "id": "thread",
+        "title": "Example",
+        "archived": False,
+        "target": str(target.id),
+        "workspace": "/work",
+        "activity": "active",
+    }
+    instance = next(iter(state.remember_threads([thread])))
+    assert native.native_instance(instance, target, thread)["status"] == "running"
+    remote = external_codex()
+    opened = 0
+    now = 0
+
+    @asynccontextmanager
+    async def connect(self, source):
+        nonlocal opened
+        assert source == target
+        opened += 1
+        yield remote
+
+    monkeypatch.setattr(Runtime, "remote", connect)
+    monkeypatch.setattr("jet.runtime.monotonic", lambda: now)
+    socket = tmp_path / "test.sock"
+    app = application(state, None, 58426, socket)
+
+    async def on_socket(scope, receive, send):
+        await app({**scope, "server": (str(socket), None)}, receive, send)
+
+    web = f"/api/v1/targets/{target.id}/threads/thread/activity"
+    coding = f"/native/v1/instances/{instance}/coding"
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=on_socket), base_url="http://localhost"
+        ) as client,
+    ):
+        browser, desktop = await asyncio.gather(client.get(web), client.get(coding))
+        activity, snapshot = browser.json(), desktop.json()
+        assert opened == remote.read_thread.await_count == 1
+        assert activity["state"] == "running"
+        assert activity["observed_revision"] == snapshot["observed_revision"]
+        assert activity["started_at_ms"] == snapshot["started_at_ms"] == 1234000
+        assert activity["actions"] == snapshot["actions"] == []
+        assert snapshot["turn"] is None and not state.commands
+
+        now += 2
+        remote.read_thread.return_value["status"]["activeFlags"] = ["waitingOnApproval"]
+        assert (await client.get(web)).json()["waiting_for_input"]
+        assert (await client.get(coding)).json()["waiting_for_input"]
+        now += 2
+        remote.read_thread.return_value["status"]["type"] = "idle"
+        assert (await client.get(web)).json()["state"] == "idle"
+        assert (await client.get(coding)).json()["actions"] == ["send"]
+        assert opened == 1
+
+
+@pytest.mark.asyncio
+async def test_event_stream_tracks_external_work_and_recovers_from_disconnect(
+    tmp_path, monkeypatch
+):
+    state = State(tmp_path / "config", tmp_path / "state")
+    target = state.add(
+        Target(
+            id=uuid4(),
+            account="dev",
+            hostname="host",
+            alias="host",
+            label="Test",
+            provider="codex",
+            version="1",
+        )
+    )
+    instance = next(
+        iter(
+            state.remember_threads([{"id": "thread", "archived": False, "target": str(target.id)}])
+        )
+    )
+    runtime = Runtime(state)
+    remote = external_codex()
+    turn = await target.connector.observe(remote, "thread")
+    runtime.observed_turn = AsyncMock(side_effect=[turn, None, OSError()])
+    events = next(
+        route.endpoint for route in native.router(runtime).routes if route.name == "events"
+    )
+    stream = (await events(instance)).body_iterator
+    first = json.loads((await anext(stream)).split("data: ")[1])
+    assert first["observed_revision"] == turn.revision
+    assert '"observed_revision"' not in await anext(stream)
+    assert "event: unavailable" in await anext(stream)
+    await stream.aclose()
