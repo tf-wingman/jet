@@ -1,3 +1,4 @@
+mod appearance;
 mod coding;
 mod creation;
 mod inbox;
@@ -94,6 +95,7 @@ struct Desktop {
     fleet_request: Request,
     transcript_request: Request,
     preview: preview::Preview,
+    working: appearance::Line,
     work_rows: RefCell<HashMap<String, Rc<work::WorkRow>>>,
     transcript_rows: RefCell<HashMap<Vec<u64>, gtk::Widget>>,
     fleet: RefCell<Fleet>,
@@ -188,8 +190,7 @@ impl Desktop {
         let fleet_status = text("");
         fleet_status.add_css_class("muted");
         let refresh = inbox::navigation("view-refresh-symbolic", "Refresh threads");
-        let themes = gtk::DropDown::from_strings(&theme::LABELS);
-        themes.update_property(&[gtk::accessible::Property::Label("Color theme")]);
+        let preferences = inbox::navigation("preferences-system-symbolic", "Preferences");
         let inbox = inbox::Inbox::new(
             &split,
             &form,
@@ -197,7 +198,7 @@ impl Desktop {
             &fleet_status,
             &add_host,
             &refresh,
-            &themes,
+            &preferences,
         );
         let instance_title = text("Jet");
         instance_title.add_css_class("session-title");
@@ -278,7 +279,8 @@ impl Desktop {
         let coding = coding::Composer::new();
         let timeline = gtk::Box::new(gtk::Orientation::Vertical, 10);
         timeline.add_css_class("timeline");
-        for panel in [&timeline, &coding.container] {
+        let working = appearance::Line::new();
+        for panel in [&timeline, &coding.container, &working.widget] {
             panel.set_margin_start(48);
             panel.set_margin_end(48);
             let weak = panel.downgrade();
@@ -304,6 +306,7 @@ impl Desktop {
             }
         });
         content.append(&transcript_scroll);
+        content.append(&working.widget);
         coding.container.set_margin_bottom(11);
         coding.container.set_hexpand(true);
         content.append(&coding.container);
@@ -317,6 +320,7 @@ impl Desktop {
             fleet_request: Request::default(),
             transcript_request: Request::default(),
             preview,
+            working,
             work_rows: RefCell::default(),
             transcript_rows: RefCell::default(),
             fleet: RefCell::default(),
@@ -352,7 +356,7 @@ impl Desktop {
         desktop.wire_coding();
         desktop.fleet_buttons(false);
         desktop.transcript_buttons(false);
-        desktop.setup_theme(&themes);
+        desktop.preferences(&preferences);
         desktop.on_click(&copy_id, {
             let details = details.downgrade();
             move |app| {
@@ -416,7 +420,7 @@ impl Desktop {
         });
     }
 
-    fn setup_theme(&self, themes: &gtk::DropDown) {
+    fn setup_theme(&self, themes: &gtk::DropDown, controls: &gtk::Box, font: &gtk::SpinButton) {
         let path = self.connection.path.with_file_name("coding-desktop-theme");
         let index = theme::load(Some(&path)).unwrap_or_else(|error| {
             set_status(
@@ -441,8 +445,19 @@ impl Desktop {
                 .unwrap_or(100)
                 .clamp(50, 200),
         ));
-        theme::apply(&provider, index, zoom.get());
-        let controls = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let size = Rc::new(Cell::new(font.value_as_int()));
+        theme::apply(&provider, index, zoom.get(), size.get());
+        font.connect_value_changed({
+            let size = size.clone();
+            let themes = themes.clone();
+            let zoom = zoom.clone();
+            let provider = provider.clone();
+            move |font| {
+                size.set(font.value_as_int());
+                theme::apply(&provider, themes.selected(), zoom.get(), size.get());
+            }
+        });
+        let reset = gtk::Button::with_label(&format!("{}%", zoom.get()));
         let group = gtk::gio::SimpleActionGroup::new();
         for (name, label, delta) in [("out", "−", -10i32), ("reset", "100%", 0), ("in", "+", 10)]
         {
@@ -452,6 +467,8 @@ impl Desktop {
             let themes = themes.clone();
             let path = zoom_path.clone();
             let status = self.connection_label.downgrade();
+            let size = size.clone();
+            let indicator = reset.downgrade();
             action.connect_activate(move |_, _| {
                 let next = if delta == 0 {
                     100
@@ -459,7 +476,10 @@ impl Desktop {
                     (zoom.get() as i32 + delta).clamp(50, 200) as u32
                 };
                 zoom.set(next);
-                theme::apply(&provider, themes.selected(), next);
+                if let Some(button) = indicator.upgrade() {
+                    button.set_label(&format!("{next}%"));
+                }
+                theme::apply(&provider, themes.selected(), next, size.get());
                 let saved = (|| -> std::io::Result<()> {
                     if let Some(parent) = path.parent() {
                         std::fs::create_dir_all(parent)?;
@@ -471,7 +491,11 @@ impl Desktop {
                 }
             });
             group.add_action(&action);
-            let button = gtk::Button::with_label(label);
+            let button = if name == "reset" {
+                reset.clone()
+            } else {
+                gtk::Button::with_label(label)
+            };
             button.set_tooltip_text(Some(match name {
                 "out" => "Zoom out",
                 "in" => "Zoom in",
@@ -481,9 +505,7 @@ impl Desktop {
             controls.append(&button);
         }
         self.window.insert_action_group("zoom", Some(&group));
-        if let Some(parent) = themes.parent().and_downcast::<gtk::Box>() {
-            parent.append(&controls);
-        }
+        controls.insert_action_group("zoom", Some(&group));
         let shortcuts = gtk::ShortcutController::new();
         shortcuts.set_scope(gtk::ShortcutScope::Global);
         for (trigger, action) in [
@@ -502,8 +524,9 @@ impl Desktop {
         themes.connect_selected_notify({
             let provider = provider.clone();
             let zoom = zoom.clone();
+            let size = size.clone();
             move |themes| {
-                theme::apply(&provider, themes.selected(), zoom.get());
+                theme::apply(&provider, themes.selected(), zoom.get(), size.get());
                 if let (Err(error), Some(status)) = (
                     theme::save(Some(&path), themes.selected()),
                     status.upgrade(),
@@ -518,7 +541,7 @@ impl Desktop {
                 .upgrade()
                 .is_some_and(|themes| themes.selected() == 0)
             {
-                theme::apply(&provider, 0, zoom.get());
+                theme::apply(&provider, 0, zoom.get(), size.get());
             }
         });
         let handler = RefCell::new(Some(handler));

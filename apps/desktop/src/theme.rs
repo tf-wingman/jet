@@ -67,7 +67,7 @@ pub fn reply_markup(label: &gtk::Label, render: impl Fn(&ReplyPalette<u32>) -> S
     });
 }
 
-pub fn apply(provider: &gtk::CssProvider, index: u32, zoom: u32) {
+pub fn apply(provider: &gtk::CssProvider, index: u32, zoom: u32, text_size: i32) {
     let manager = StyleManager::default();
     let choice = theme_id(index);
     manager.set_color_scheme(match choice {
@@ -141,6 +141,12 @@ pub fn apply(provider: &gtk::CssProvider, index: u32, zoom: u32) {
         @define-color error_color {error};
         window.coding {{ background: {rail}; color: {foreground}; }}
         .coding {{ font-family: Inter, "Noto Sans", sans-serif; font-size: 13px; color: {foreground}; }}
+        .appearance {{ padding: 16px 22px 24px; }}
+        .turn-line {{ min-height: 42px; padding: 0 7px; font-weight: 600; }}
+        .turn-line .turn-light {{ color: {accent}; }}
+        .turn-line.paused .turn-light {{ color: {error}; }}
+        .turn-line .muted {{ font-size: 12px; font-weight: 400; color: {muted}; }}
+        .turn-line.turn-sample {{ background: {composer}; border: 1px solid {edge}; padding: 6px 12px; border-radius: 10px; }}
         .coding .conversation {{ background: {canvas}; border-radius: 10px; border: 1px solid {edge}; }}
         .coding .coding-inbox, .coding .coding-inbox scrolledwindow {{ background: {rail}; }}
         .coding .coding-inbox {{ padding: 8px 2px 8px 8px; }}
@@ -174,13 +180,13 @@ pub fn apply(provider: &gtk::CssProvider, index: u32, zoom: u32) {
         .coding .thread-glyph, .coding .thread-status {{ color: {muted}; margin-top: 1px; }}
         .coding .thread-status {{ color: {accent}; }}
         .coding .conversation .timeline {{ padding-top: 19px; }}
-        .coding .timeline label {{ font-size: 14px; line-height: 1.12; }}
+        .coding .timeline label {{ font-size: {code_size}px; line-height: 1.12; }}
         .coding .coding-work {{ margin: 5px 0 8px 0; }}
         .coding .coding-work > box {{ padding: 4px 8px 4px 10px; }}
         .coding .coding-work label {{ font-size: 12px; color: {muted}; }}
         .coding .coding-excerpt {{ padding: 12px 16px; background: {composer}; }}
         .coding .coding-excerpt label, .coding .timeline .reply-source {{
-            font-family: monospace; font-size: 14px; line-height: 1.45;
+            font-family: monospace; font-size: {code_size}px; line-height: 1.45;
         }}
         .coding .muted {{ color: {muted}; }}
         .coding .coding-error {{ color: {error}; }}
@@ -189,13 +195,13 @@ pub fn apply(provider: &gtk::CssProvider, index: u32, zoom: u32) {
         .coding .conversation-prompt {{ background: {prompt}; border-radius: 10px; padding: 8px 12px; margin-bottom: 18px; }}
         .coding .coding-composer {{ background: {composer}; border: 1px solid {edge}; border-radius: 10px; padding: 7px 8px; min-height: 73px; }}
         .coding .coding-input, .coding .coding-input textview, .coding .coding-input textview text {{ background: transparent; color: {foreground}; }}
-        .coding .coding-input textview {{ font-size: 14px; }}
+        .coding .coding-input textview {{ font-size: {code_size}px; }}
         .coding .coding-input textview:focus:focus-visible {{ outline-offset: -1px; }}
         .coding .composer-toolbar > button {{ min-height: 27px; padding: 0 7px; border-radius: 5px; }}
         .coding .composer-toolbar .composer-role {{ color: {muted}; margin: 0 5px; }}
         .coding .composer-toolbar .coding-send {{ color: {rail}; background: {accent}; min-width: 26px; padding: 0 2px; }}
         .coding .composer-toolbar .coding-send:disabled {{ opacity: .55; }}
-        .coding .timeline .reply-prose {{ font-size: 15px; line-height: 1.38; }}
+        .coding .timeline .reply-prose {{ font-size: {text_size}px; line-height: 1.38; }}
         .coding .reply-code {{ background: #{panel:06x}; border: 1px solid {edge}; border-radius: 10px; margin: 8px 0; }}
         .coding .reply-code-bar {{ border-bottom: 1px solid {edge}; padding: 4px 10px; }}
         .coding .timeline .reply-code-bar label {{ font-size: 12px; color: #{heading:06x}; font-weight: 600; }}
@@ -212,6 +218,7 @@ pub fn apply(provider: &gtk::CssProvider, index: u32, zoom: u32) {
         /* GTK propagates :focus-visible to ancestors; :focus limits the ring to its owner. */
         .coding :focus:focus-visible {{ outline: 2px solid {accent}; outline-offset: -2px; }}
         "#,
+        code_size = text_size - 1,
         hover = selection,
         error = colors.bad,
         good = colors.good,

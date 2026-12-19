@@ -31,7 +31,7 @@ impl Inbox {
         status: &gtk::Label,
         add_host: &gtk::Button,
         refresh: &gtk::Button,
-        themes: &gtk::DropDown,
+        preferences: &gtk::Button,
     ) -> Self {
         let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
         sidebar.add_css_class("coding-inbox");
@@ -44,10 +44,9 @@ impl Inbox {
         let history = navigation("document-open-recent-symbolic", "Ended threads");
         menu_contents.append(&history);
         menu_contents.append(refresh);
-        let settings = navigation("preferences-system-symbolic", "Connection");
+        let settings = navigation("network-server-symbolic", "Connection");
         menu_contents.append(&settings);
-        themes.add_css_class("inbox-theme");
-        menu_contents.append(themes);
+        menu_contents.append(preferences);
         let menu = popover(&menu_contents);
         let menu_button = gtk::MenuButton::builder()
             .icon_name("open-menu-symbolic")

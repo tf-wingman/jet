@@ -50,6 +50,10 @@ pub(super) struct Live {
 }
 
 impl Live {
+    pub(super) fn unavailable(&self) -> bool {
+        !self.stream_status.text().is_empty()
+    }
+
     pub(super) fn new() -> Self {
         let activity = gtk::Box::new(gtk::Orientation::Vertical, 4);
         let decisions = gtk::Box::new(gtk::Orientation::Vertical, 10);
@@ -209,7 +213,7 @@ impl Desktop {
                                 .work
                                 .as_ref()
                                 .and_then(|summary| summary.current.as_deref())
-                                .unwrap_or("Working…")
+                                .unwrap_or("")
                         } else {
                             ""
                         },

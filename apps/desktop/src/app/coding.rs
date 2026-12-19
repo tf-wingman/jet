@@ -380,6 +380,14 @@ impl Desktop {
             (String::new(), false)
         };
         set_status(&self.coding.status, &status, error);
+        let mut working = state.as_ref().and_then(CodingState::working);
+        if let Some(turn) = &mut working
+            && (activity.is_some() || self.coding.live.unavailable())
+        {
+            turn.label = "Reconnecting";
+            turn.paused = true;
+        }
+        self.working.update(working);
         self.render_live_controls(state.as_ref(), target.as_ref());
         let files = draft
             .map(|draft| {
