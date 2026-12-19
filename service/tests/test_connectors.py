@@ -188,6 +188,32 @@ async def test_native_clients_create_threads_from_the_shared_target_catalog(tmp_
         assert restored.raise_for_status().json()["model"] == model["id"]
         repeated = await client.post("/native/v1/instances", json=draft, headers=headers)
         assert repeated.raise_for_status().json() == thread
+        # Both APIs must report the original start time even on re-opening a thread.
+        finish = asyncio.Event()
+
+        async def hold(self, remote, thread, turn, model, effort, stage, record):
+            record("running", turn_id="test")
+            await finish.wait()
+            record("completed")
+
+        monkeypatch.setattr(FixtureTool, "run", hold)
+        instance = f"/native/v1/instances/{thread['id']}"
+        activity = f"/api/v1/targets/{target['id']}/threads/local/activity"
+        try:
+            await client.post(
+                f"{instance}/turns", json={"text": "hello"},
+                headers={"Idempotency-Key": str(uuid4())},
+            )
+            snapshot = (await client.get(f"{instance}/coding")).raise_for_status().json()
+            start = snapshot["started_at_ms"]
+            assert start > 0
+            for _ in range(2):
+                assert (await client.get(activity)).json()["started_at_ms"] == start
+        finally:
+            finish.set()
+            await asyncio.sleep(0)
+        assert (await client.get(f"{instance}/coding")).json()["started_at_ms"] is None
+        assert (await client.get(activity)).json()["state"] == "idle"
         missing = await client.post(
             "/native/v1/instances", json={**draft, "target_id": str(uuid4())}, headers=headers
         )

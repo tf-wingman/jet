@@ -114,6 +114,7 @@ def router(runtime):
         return {
             "actions": actions,
             "turn": latest,
+            "started_at_ms": current["started_at_ms"] if current else None,
             "requests": decisions,
             "text": current["reply"] if current else "",
         }

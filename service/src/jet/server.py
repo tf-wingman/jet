@@ -287,6 +287,7 @@ def application(
         return {
             "state": turn["state"],
             "turn_id": turn.get("turn_id"),
+            "started_at_ms": turn["started_at_ms"],
             "reply": turn["reply"],
             "actions": source.connector.actions if turn.get("turn_id") else [],
             "decisions": [

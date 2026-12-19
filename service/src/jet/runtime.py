@@ -3,6 +3,7 @@
 import asyncio
 from collections import OrderedDict
 from contextlib import asynccontextmanager
+from datetime import datetime
 from uuid import UUID, uuid4
 from weakref import WeakValueDictionary
 
@@ -177,6 +178,7 @@ class Runtime:
             return self.state.settle(key, "rejected", message=str(error))
         turn = self.turns[scope] = {
             "key": key,
+            "started_at_ms": int(datetime.fromisoformat(previous["created_at"]).timestamp() * 1000),
             "text": text,
             "state": "pending",
             "reply": "",
