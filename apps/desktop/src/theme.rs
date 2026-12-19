@@ -151,6 +151,12 @@ pub fn apply(provider: &gtk::CssProvider, index: u32, zoom: u32) {
         .coding .session-details {{ padding: 8px; }}
         .coding .inbox-action {{ min-height: 30px; padding: 0 9px; border-radius: 5px; }}
         .coding .inbox-action label, .coding .inbox-action image {{ color: {muted}; font-weight: 400; }}
+        .coding .host-form {{ padding: 10px; }}
+        .coding .host-form entry, .coding .host-form dropdown button {{ border-radius: 8px; min-height: 38px; }}
+        .coding .host-header {{ margin: 12px 7px 0 8px; color: #{heading:06x}; font-weight: 650; }}
+        .coding .host-header button {{ padding: 0; min-height: 24px; min-width: 24px; }}
+        .coding .host-state {{ color: {good}; font-size: 12px; margin: 0 6px 5px 8px; }}
+        .coding .host-summary {{ background: {composer}; padding: 16px; border: 1px solid {edge}; border-radius: 12px; }}
         .coding .fleet-item:hover, .coding .inbox-action:hover {{ background: {hover}; }}
         .coding .inbox-section {{ color: {muted}; font-weight: 500; margin: 16px 0 9px 11px; }}
         .coding .inbox-find, .coding .inbox-status {{ margin: 5px 7px; }}

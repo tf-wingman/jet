@@ -9,9 +9,10 @@ use crate::theme;
 use anyhow::{Context, Result};
 use clap::Parser;
 use jet_client::{
-    api::{Meta, Page, ServiceClient, ThreadSelection},
+    api::{Meta, ServiceClient, ThreadSelection},
     coding::{
         Instance,
+        directory::Directory as Fleet,
         transcript::{Entry, Transcript},
     },
     profile,
@@ -77,12 +78,6 @@ impl Request {
     }
 }
 
-#[derive(Default)]
-struct Fleet {
-    items: Vec<Instance>,
-    next: Option<String>,
-}
-
 #[derive(Clone, Copy)]
 struct ReadingPosition {
     page_start: Option<u64>,
@@ -108,7 +103,7 @@ struct Desktop {
     window: adw::ApplicationWindow,
     split: adw::OverlaySplitView,
     inbox: inbox::Inbox,
-    empty: gtk::Button,
+    empty: gtk::Box,
     restore_request: Request,
     startup: Cell<bool>,
     connect_button: gtk::Button,
@@ -116,7 +111,6 @@ struct Desktop {
     new_instance: gtk::Button,
     coding: coding::Composer,
     fleet_status: gtk::Label,
-    next_page: gtk::Button,
     refresh: gtk::Button,
     instance_title: gtk::Label,
     instance_details: gtk::Label,
@@ -161,8 +155,8 @@ impl Desktop {
         window.add_css_class("coding");
 
         let split = adw::OverlaySplitView::builder()
-            .min_sidebar_width(240.0)
-            .max_sidebar_width(240.0)
+            .min_sidebar_width(272.0)
+            .max_sidebar_width(272.0)
             .sidebar_width_unit(adw::LengthUnit::Px)
             .show_sidebar(true)
             .build();
@@ -179,13 +173,11 @@ impl Desktop {
         form.append(&connection_label);
         let connect_button = gtk::Button::with_label("Reconnect");
         form.append(&connect_button);
-        let add_host = gtk::Button::with_label("Add SSH connection");
-        form.append(&add_host);
+        let add_host = inbox::navigation("list-add-symbolic", "Add host");
         let new_instance = inbox::navigation("document-new-symbolic", "New thread");
         new_instance.set_sensitive(false);
         let fleet_status = text("");
         fleet_status.add_css_class("muted");
-        let next_page = inbox::navigation("go-down-symbolic", "Load more threads");
         let refresh = inbox::navigation("view-refresh-symbolic", "Refresh threads");
         let themes = gtk::DropDown::from_strings(&theme::LABELS);
         themes.update_property(&[gtk::accessible::Property::Label("Color theme")]);
@@ -194,7 +186,7 @@ impl Desktop {
             &form,
             &new_instance,
             &fleet_status,
-            &next_page,
+            &add_host,
             &refresh,
             &themes,
         );
@@ -255,9 +247,9 @@ impl Desktop {
         content.add_css_class("conversation");
         content.append(&handle);
         split.set_content(Some(&content));
-        let empty = gtk::Button::with_label("New thread");
+        let empty = column(14);
         empty.set_visible(false);
-        empty.set_halign(gtk::Align::Center);
+        empty.set_hexpand(true);
         empty.set_valign(gtk::Align::Center);
         let transcript_status = text("");
         content.append(&transcript_status);
@@ -325,7 +317,6 @@ impl Desktop {
             new_instance,
             coding,
             fleet_status,
-            next_page,
             refresh,
             instance_title,
             instance_details,
@@ -367,14 +358,7 @@ impl Desktop {
         self.wire_inbox();
         self.on_click(&self.connect_button, Self::connect);
         self.on_click(&self.new_instance, Self::create_instance);
-        self.on_click(&self.empty, Self::create_instance);
         self.on_click(&self.refresh, Self::refresh_fleet);
-        self.on_click(&self.next_page, |app| {
-            let cursor = app.fleet.borrow().next.clone();
-            if let Some(cursor) = cursor {
-                app.load_fleet(Some(cursor));
-            }
-        });
         self.on_click(&self.previous_entries, |app| app.page_transcript(false));
         self.on_click(&self.next_entries, |app| app.page_transcript(true));
         self.on_click(&self.latest_entries, |app| {
@@ -543,13 +527,36 @@ impl Desktop {
         };
         self.inbox.close_settings();
         let dialog = gtk::Window::builder()
-            .title("Add SSH connection")
+            .title("Add host")
             .transient_for(&self.window)
             .modal(true)
             .default_width(440)
             .build();
-        let fields = column(6);
-        let alias = gtk::Entry::new();
+        dialog.add_css_class("coding");
+        let fields = column(10);
+        fields.add_css_class("host-form");
+        let transport = creation::dropdown(
+            &fields,
+            "Connection",
+            ["SSH".into(), "Local".into()].into_iter(),
+        );
+        let alias = gtk::Entry::builder()
+            .placeholder_text("user@host or SSH alias")
+            .build();
+        let host_label = field_label("SSH host or alias", &alias);
+        fields.append(&host_label);
+        fields.append(&alias);
+        let hint = text("Use the coding tool on the machine running Jet.");
+        hint.add_css_class("muted");
+        hint.set_visible(false);
+        fields.append(&hint);
+        let address = alias.clone();
+        transport.connect_selected_notify(move |picker| {
+            let local = picker.selected() == 1;
+            address.set_visible(!local);
+            host_label.set_visible(!local);
+            hint.set_visible(local);
+        });
         let name = gtk::Entry::new();
         let provider = creation::dropdown(
             &fields,
@@ -558,10 +565,9 @@ impl Desktop {
         );
         let port = gtk::Entry::new();
         let secret = gtk::Entry::new();
-        for (label, value) in [("SSH alias", &alias), ("Connection name", &name)] {
-            fields.append(&field_label(label, value));
-            fields.append(value);
-        }
+        name.set_placeholder_text(Some("Optional display name"));
+        fields.append(&field_label("Connection name", &name));
+        fields.append(&name);
         let port_label = field_label("Server port", &port);
         let secret_label = field_label("Local password file", &secret);
         fields.append(&port_label);
@@ -608,13 +614,22 @@ impl Desktop {
                 let Some(choice) = tools.get(provider.selected() as usize) else {
                     return;
                 };
-                let connection = jet_client::ssh::SshConnection::from_fields(
-                    &name.text(),
-                    &alias.text(),
-                    choice,
-                    &port.text(),
-                    &secret.text(),
-                );
+                let connection = if transport.selected() == 1 {
+                    jet_client::ssh::SshConnection::local(
+                        &name.text(),
+                        choice,
+                        &port.text(),
+                        &secret.text(),
+                    )
+                } else {
+                    jet_client::ssh::SshConnection::from_fields(
+                        &name.text(),
+                        &alias.text(),
+                        choice,
+                        &port.text(),
+                        &secret.text(),
+                    )
+                };
                 let connection = match connection {
                     Ok(connection) => connection,
                     Err(error) => {
@@ -623,7 +638,7 @@ impl Desktop {
                     }
                 };
                 save.set_sensitive(false);
-                set_status(&status, "Verifying SSH connection…", false);
+                set_status(&status, "Verifying connection…", false);
                 let dialog = weak_dialog.clone();
                 let status = status.clone();
                 app.start(
@@ -644,7 +659,7 @@ impl Desktop {
                                 if let Some(dialog) = dialog.upgrade() {
                                     dialog.close();
                                 }
-                                app.refresh_fleet();
+                                app.show_hosts();
                             }
                             Err(error) => set_status(&status, &error.to_string(), true),
                         }
@@ -734,34 +749,19 @@ impl Desktop {
     }
 
     fn refresh_fleet(self: &Rc<Self>) {
-        self.load_fleet(None);
-    }
-
-    fn load_fleet(self: &Rc<Self>, cursor: Option<String>) {
         let Some(client) = self.client.borrow().clone() else {
             return;
         };
-        let lifecycle = if self.inbox.ended.get() {
-            "ended"
-        } else {
-            "open"
-        };
-        let path = page_path("instances", Some(lifecycle), cursor.as_deref());
+        let ended = self.inbox.ended.get();
         self.fleet_buttons(true);
         set_status(&self.fleet_status, "Loading threads…", false);
         self.start(
             |app| &app.fleet_request,
-            async move { client.get::<Page<Instance>>(&path).await },
+            async move { Fleet::load(&client, ended).await },
             move |app, result| {
                 match result {
                     Ok(page) => {
-                        let mut fleet = app.fleet.borrow_mut();
-                        if cursor.is_none() {
-                            fleet.items.clear();
-                        }
-                        fleet.items.extend(page.items);
-                        fleet.next = page.next_cursor;
-                        drop(fleet);
+                        app.fleet.replace(page);
                         app.render_inbox();
                         app.restore_selection();
                     }
@@ -777,10 +777,8 @@ impl Desktop {
     }
 
     fn fleet_buttons(&self, loading: bool) {
-        let has_next = self.fleet.borrow().next.is_some();
-        self.next_page.set_visible(has_next);
-        self.next_page.set_sensitive(!loading && has_next);
-        self.refresh.set_sensitive(self.client.borrow().is_some());
+        self.refresh
+            .set_sensitive(!loading && self.client.borrow().is_some());
     }
 
     fn open_instance(self: &Rc<Self>, instance: Instance) {

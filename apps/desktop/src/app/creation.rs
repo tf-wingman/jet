@@ -25,6 +25,15 @@ struct Form {
 
 impl Desktop {
     pub(super) fn create_instance(self: &Rc<Self>) {
+        let target = self
+            .selected
+            .borrow()
+            .as_ref()
+            .map(|item| item.target.id.clone());
+        self.create_on(target);
+    }
+
+    pub(super) fn create_on(self: &Rc<Self>, target: Option<String>) {
         let (Some(client), Some(meta)) = (self.client.borrow().clone(), self.meta.borrow().clone())
         else {
             return;
@@ -47,7 +56,12 @@ impl Desktop {
             app.new_instance.set_sensitive(true);
             match result {
                 Ok(catalog) if catalog.targets.is_empty() => app.add_host(),
-                Ok(catalog) => Form::present(&app, catalog, owner, meta.deployment.id),
+                Ok(mut catalog) => {
+                    catalog
+                        .targets
+                        .sort_by_key(|option| Some(&option.id) != target.as_ref());
+                    Form::present(&app, catalog, owner, meta.deployment.id)
+                }
                 Err(error) => set_status(
                     &app.fleet_status,
                     &format!("Loading connections · {error:#}"),
@@ -78,32 +92,35 @@ impl Form {
         deployment: String,
     ) {
         let dialog = gtk::Window::builder()
-            .title("New coding thread")
+            .title("New thread")
             .transient_for(&app.window)
             .modal(true)
             .default_width(495)
             .build();
         dialog.add_css_class("coding");
         let cancel = gtk::Button::with_label("Cancel");
-        let create = gtk::Button::with_label("Create");
+        let create = gtk::Button::with_label("Create thread");
         create.add_css_class("suggested-action");
         dialog.set_default_widget(Some(&create));
 
         let body = column(8);
-        let fields = column(6);
-        let label = gtk::Entry::new();
+        body.add_css_class("host-form");
+        let fields = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        let label = gtk::Entry::builder()
+            .placeholder_text("What are you working on?")
+            .build();
         let workspace = gtk::Entry::builder()
             .placeholder_text("/path/to/workspace")
             .build();
-        fields.append(&field_label("Thread name", &label));
-        fields.append(&label);
-        fields.append(&field_label("Workspace", &workspace));
-        fields.append(&workspace);
         let target = dropdown(
             &fields,
-            "Connection",
+            "Destination",
             catalog.targets.iter().map(|target| target.name()),
         );
+        fields.append(&field_label("Thread name", &label));
+        fields.append(&label);
+        fields.append(&field_label("Project directory", &workspace));
+        fields.append(&workspace);
         let models = ModelFields::new(&fields);
         let status = text("");
         body.append(&fields);

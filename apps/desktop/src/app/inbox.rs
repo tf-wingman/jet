@@ -18,18 +18,24 @@ pub(super) struct Inbox {
 }
 
 impl Inbox {
+    pub(super) fn show_open_hosts(&self) {
+        self.ended.set(false);
+        self.search.set_text("");
+        self.search.set_visible(false);
+    }
+
     pub fn new(
         split: &adw::OverlaySplitView,
         form: &gtk::Box,
         new: &gtk::Button,
         status: &gtk::Label,
-        next: &gtk::Button,
+        add_host: &gtk::Button,
         refresh: &gtk::Button,
         themes: &gtk::DropDown,
     ) -> Self {
         let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
         sidebar.add_css_class("coding-inbox");
-        sidebar.set_width_request(240);
+        sidebar.set_width_request(272);
         split.set_sidebar(Some(&sidebar));
 
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 4);
@@ -80,7 +86,7 @@ impl Inbox {
         handle.set_child(Some(&header));
         sidebar.append(&handle);
 
-        let threads = navigation("view-list-symbolic", "Threads");
+        let threads = navigation("network-server-symbolic", "Hosts");
         let find = navigation("system-search-symbolic", "Find thread");
         let search = gtk::SearchEntry::builder()
             .placeholder_text("Find thread")
@@ -88,9 +94,10 @@ impl Inbox {
             .build();
         search.add_css_class("inbox-find");
         search.update_property(&[gtk::accessible::Property::Label("Find thread")]);
+        sidebar.append(new);
+        sidebar.append(add_host);
         sidebar.append(&threads);
         sidebar.append(&find);
-        sidebar.append(new);
         sidebar.append(&search);
 
         let rows = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -104,7 +111,6 @@ impl Inbox {
         rows.append(&open_rows);
         status.add_css_class("inbox-status");
         rows.append(status);
-        rows.append(next);
         sidebar.append(&scroller(&rows));
         draft_label.set_visible(false);
         draft_rows.set_visible(false);
@@ -144,13 +150,7 @@ impl Desktop {
             app.inbox.search.grab_focus();
         });
         self.on_click(&self.inbox.threads, |app| {
-            app.inbox.search.set_text("");
-            app.inbox.search.set_visible(false);
-            if app.inbox.ended.replace(false) {
-                app.refresh_fleet();
-            } else {
-                app.render_inbox();
-            }
+            app.show_hosts();
         });
         self.on_click(&self.inbox.history, |app| {
             app.inbox.ended.set(!app.inbox.ended.get());
@@ -189,8 +189,6 @@ impl Desktop {
             };
             if let Some(instance) = instance {
                 app.choose_thread(instance);
-            } else if app.next_page.is_sensitive() && app.next_page.is_visible() {
-                app.next_page.emit_clicked();
             }
         });
         let sidebar_keys = gtk::EventControllerKey::new();
@@ -225,6 +223,17 @@ impl Desktop {
                 gtk::glib::Propagation::Proceed
             }
         });
+    }
+
+    pub(super) fn show_hosts(self: &Rc<Self>) {
+        self.restore_request.cancel();
+        self.startup.set(false);
+        self.save_draft();
+        self.save_reading_position();
+        self.reset_selection();
+        self.inbox.show_open_hosts();
+        self.split.set_show_sidebar(!self.split.is_collapsed());
+        self.refresh_fleet();
     }
 
     pub(super) fn open_connection_settings(&self) {
@@ -262,17 +271,63 @@ impl Desktop {
         clear(&inbox.draft_rows);
         let ended = inbox.ended.get();
         let mut count = 0;
-        for instance in &fleet.items {
-            if !matches_query(instance, &query) {
+        for host in &fleet.hosts {
+            let instances = fleet
+                .items
+                .iter()
+                .filter(|instance| instance.target.id == host.id && matches_query(instance, &query))
+                .collect::<Vec<_>>();
+            if instances.is_empty() && !query.is_empty() {
                 continue;
             }
-            if !ended && draft_ids.contains(&instance.id) {
-                continue;
+            let heading = gtk::Box::new(gtk::Orientation::Horizontal, 7);
+            heading.add_css_class("host-header");
+            let icon = if host.transport == "local" {
+                "computer-symbolic"
+            } else {
+                "network-server-symbolic"
+            };
+            heading.append(&gtk::Image::from_icon_name(icon));
+            let name = ellipsized(&host.label);
+            name.set_hexpand(true);
+            heading.append(&name);
+            let id = host.id.clone();
+            let add = icon_button("list-add-symbolic", "New thread here");
+            self.on_click(&add, move |app| app.create_on(Some(id.clone())));
+            heading.append(&add);
+            heading.set_tooltip_text(Some(&host.address));
+            inbox.open_rows.append(&heading);
+            let status = ellipsized(&host.description());
+            status.add_css_class(if host.offline {
+                "coding-error"
+            } else {
+                "host-state"
+            });
+            inbox.open_rows.append(&status);
+            if instances.is_empty() && !host.offline {
+                let note = text(if ended {
+                    "No ended threads"
+                } else {
+                    "No open threads"
+                });
+                note.add_css_class("muted");
+                note.add_css_class("inbox-status");
+                inbox.open_rows.append(&note);
             }
-            self.add_thread(&inbox.open_rows, instance, selected.as_ref());
-            count += 1;
+            for instance in instances {
+                self.add_thread(&inbox.open_rows, instance, selected.as_ref());
+                count += 1;
+            }
         }
-        let mut drafts: Vec<_> = draft_instances.values().collect();
+        let loaded = fleet
+            .items
+            .iter()
+            .map(|item| &item.id)
+            .collect::<HashSet<_>>();
+        let mut drafts: Vec<_> = draft_instances
+            .values()
+            .filter(|item| !loaded.contains(&item.id))
+            .collect();
         drafts.sort_unstable_by(|left, right| {
             left.label
                 .cmp(&right.label)
@@ -301,18 +356,8 @@ impl Desktop {
                 "Ended threads"
             },
         );
-        navigation_label(
-            &self.next_page,
-            if query.is_empty() {
-                "Load more threads"
-            } else {
-                "Search next page"
-            },
-        );
         let status = if count > 0 {
             ""
-        } else if fleet.next.is_some() {
-            "No matches on loaded pages."
         } else if !query.is_empty() {
             "No matching threads."
         } else if ended {
@@ -321,13 +366,56 @@ impl Desktop {
             ""
         };
         set_status(&self.fleet_status, status, false);
-        self.empty.set_visible(
-            self.client.borrow().is_some()
-                && selected.is_none()
-                && fleet.items.is_empty()
-                && !ended
-                && self.new_instance.is_sensitive(),
-        );
+        let overview = self.client.borrow().is_some() && selected.is_none() && !ended;
+        self.empty.set_visible(overview);
+        if overview {
+            clear(&self.empty);
+            let heading = text(if fleet.hosts.is_empty() {
+                "Where do you work?"
+            } else {
+                "Hosts"
+            });
+            heading.add_css_class("title-1");
+            self.empty.append(&heading);
+            if fleet.hosts.is_empty() {
+                self.empty.append(&text(
+                    "Connect a local coding tool or a remote SSH host to see its threads here.",
+                ));
+            }
+            for host in &fleet.hosts {
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+                row.add_css_class("host-summary");
+                let details = gtk::Box::new(gtk::Orientation::Vertical, 5);
+                details.set_hexpand(true);
+                let title = text(&format!("{}  ·  {}", host.label, host.address));
+                title.add_css_class("heading");
+                details.append(&title);
+                let total = fleet
+                    .items
+                    .iter()
+                    .filter(|item| item.target.id == host.id)
+                    .count();
+                let info = text(&format!("{}  ·  {total} threads", host.description()));
+                info.add_css_class(if host.offline {
+                    "coding-error"
+                } else {
+                    "host-state"
+                });
+                details.append(&info);
+                row.append(&details);
+                let create = gtk::Button::with_label("New thread");
+                create.set_valign(gtk::Align::Center);
+                let id = host.id.clone();
+                self.on_click(&create, move |app| app.create_on(Some(id.clone())));
+                row.append(&create);
+                self.empty.append(&row);
+            }
+            let add = gtk::Button::with_label("Add host");
+            add.set_halign(gtk::Align::Start);
+            add.add_css_class("suggested-action");
+            self.on_click(&add, Self::add_host);
+            self.empty.append(&add);
+        }
     }
 
     fn add_thread(
@@ -336,7 +424,10 @@ impl Desktop {
         instance: &Instance,
         selected: Option<&Instance>,
     ) {
-        let button = instance_row(instance);
+        let button = instance_row(
+            instance,
+            self.inbox.draft_ids.borrow().contains(&instance.id),
+        );
         if selected.is_some_and(|selected| selected.id == instance.id) {
             button.add_css_class("current");
         }
@@ -473,7 +564,7 @@ fn matches_query(instance: &Instance, query: &str) -> bool {
     query.split_whitespace().all(|word| fields.contains(word))
 }
 
-fn instance_row(instance: &Instance) -> gtk::Button {
+fn instance_row(instance: &Instance, draft: bool) -> gtk::Button {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let glyph = gtk::Image::from_icon_name("utilities-terminal-symbolic");
     glyph.set_pixel_size(16);
@@ -495,7 +586,11 @@ fn instance_row(instance: &Instance) -> gtk::Button {
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("/");
-    let meta = ellipsized(&format!("{workspace} · {host} · {}", instance.tool_name));
+    let meta = if draft {
+        ellipsized(&format!("Draft · {workspace}"))
+    } else {
+        ellipsized(workspace)
+    };
     meta.add_css_class("muted");
     lines.append(&meta);
     row.append(&lines);
