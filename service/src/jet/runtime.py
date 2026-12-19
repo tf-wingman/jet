@@ -128,9 +128,13 @@ class Runtime:
             return self.state.settle(
                 key, "uncertain", message="The remote creation was not confirmed."
             )
+        thread = {**native, "target": str(target.id)}
         if model or effort:
-            self.state.change_settings(target.id, native["id"], {"model": model, "effort": effort})
-        return self.state.settle(key, "completed", thread={**native, "target": str(target.id)})
+            preferences = self.state.change_settings(
+                target.id, native["id"], {"model": model, "effort": effort}
+            )
+            thread.update(preferences)
+        return self.state.settle(key, "completed", thread=thread)
 
     @staticmethod
     def recover(key, record):

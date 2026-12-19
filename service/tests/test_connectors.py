@@ -147,10 +147,11 @@ async def test_native_clients_create_threads_from_the_shared_target_catalog(tmp_
         thread = created.raise_for_status().json()
         assert thread["target"] == {"id": target["id"], "label": target["label"]}
         assert thread["tool_name"] == tool["name"]
+        assert thread["model"] == model["id"]
         restored = await client.get(f"/native/v1/instances/{thread['id']}")
         assert restored.raise_for_status().json()["model"] == model["id"]
         repeated = await client.post("/native/v1/instances", json=draft, headers=headers)
-        assert repeated.raise_for_status().json()["id"] == thread["id"]
+        assert repeated.raise_for_status().json() == thread
         missing = await client.post(
             "/native/v1/instances", json={**draft, "target_id": str(uuid4())}, headers=headers
         )
