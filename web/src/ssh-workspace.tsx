@@ -403,8 +403,8 @@ function Conversation({ target, id }: { target: Target; id: string }) {
         </form>
       )}
       </div>
-      {file && !collapsed && (
-        <FilePreview key={file} thread={path} path={file} openFile={openFile} collapse={collapse} />
+      {file && (
+        <FilePreview key={file} thread={path} path={file} openFile={openFile} collapse={collapse} collapsed={collapsed} />
       )}
     </div>
   );

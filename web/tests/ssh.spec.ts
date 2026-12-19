@@ -286,6 +286,9 @@ test("opens workspace files beside the thread and renders documents safely on na
   await expect(panel.locator("strong").last()).toHaveText("launch window");
   await panel.getByRole("button", {name: "Source", exact: true}).click();
   await expect(panel.locator("pre code")).toHaveText(md);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", {name: "Reopen file preview"}).click();
+  await expect(panel.locator("pre code")).toHaveText(md);
   await panel.getByRole("button", {name: "Preview", exact: true}).click();
   await panel.getByText("open the report").click();
   await expect(page.frameLocator("iframe").locator("h1")).toHaveText("Results");
@@ -293,7 +296,7 @@ test("opens workspace files beside the thread and renders documents safely on na
   await expect(panel.locator("pre code span")).toHaveText("const");
   expect(await page.locator(".reply-code pre").evaluate(n => n.clientHeight)).toBeGreaterThan(240);
   await page.keyboard.press("Escape");
-  await expect(panel).toHaveCount(0);
+  await expect(panel).toBeHidden();
   await page.getByRole("button", {name: "Reopen file preview"}).click();
   await expect(panel.getByText("12 lines")).toBeVisible();
   await page.getByText("missing.md").click();

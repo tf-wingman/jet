@@ -9,7 +9,7 @@ import {
   PanelRightClose,
   RotateCw,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { sshApi } from "./ssh-api";
 import { Reply } from "./reply";
 import "./file-preview.css";
@@ -22,16 +22,18 @@ type FileData = {
   html?: string;
 };
 
-export function FilePreview({
+export const FilePreview = memo(function FilePreview({
   thread,
   path,
   openFile,
   collapse,
+  collapsed,
 }: {
   thread: string;
   path: string;
   openFile: (path: string) => void;
   collapse: () => void;
+  collapsed: boolean;
 }) {
   const { data, error, refetch, isFetching } = useQuery({
     queryKey: ["file", thread, path],
@@ -43,20 +45,21 @@ export function FilePreview({
     gcTime: 0,
   });
   const [sourceMode, setSourceMode] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState("");
   useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 1800);
+    if (!copyStatus) return;
+    const timer = window.setTimeout(() => setCopyStatus(""), 1800);
     return () => window.clearTimeout(timer);
-  }, [copied]);
+  }, [copyStatus]);
   useEffect(() => {
+    if (collapsed) return;
     function dismiss(event: KeyboardEvent) {
       if (event.key === "Escape" && !document.querySelector("dialog[open]"))
         collapse();
     }
     window.addEventListener("keydown", dismiss);
     return () => window.removeEventListener("keydown", dismiss);
-  }, [collapse]);
+  }, [collapsed, collapse]);
 
   const filename = data?.path ?? path;
   const directory = filename
@@ -67,7 +70,11 @@ export function FilePreview({
   const rendered = data?.kind !== "code" && !sourceMode;
   const Icon = data?.kind === "markdown" ? FileText : FileCode2;
   return (
-    <aside className="file-preview" aria-label="File preview">
+    <aside
+      className="file-preview"
+      aria-label="File preview"
+      hidden={collapsed}
+    >
       <div className="file-header">
         <Icon size={20} />
         <div className="file-title" title={filename}>
@@ -129,15 +136,23 @@ export function FilePreview({
             </span>
             <button
               type="button"
-              aria-label={copied ? "Copied" : "Copy source"}
+              aria-label={copyStatus || "Copy source"}
               title="Copy source"
               disabled={!navigator.clipboard}
               onClick={async () => {
-                await navigator.clipboard.writeText(source);
-                setCopied(true);
+                try {
+                  await navigator.clipboard.writeText(source);
+                  setCopyStatus("Copied");
+                } catch {
+                  setCopyStatus("Copy failed");
+                }
               }}
             >
-              {copied ? <Check size={15} /> : <Copy size={15} />}
+              {copyStatus === "Copied" ? (
+                <Check size={15} />
+              ) : (
+                copyStatus || <Copy size={15} />
+              )}
             </button>
           </div>
           {rendered && data.kind === "html" ? (
@@ -178,4 +193,4 @@ export function FilePreview({
       )}
     </aside>
   );
-}
+});
