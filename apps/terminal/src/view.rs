@@ -263,8 +263,24 @@ pub fn draw(frame: &mut Frame, app: &mut App, colors: SessionPalette) {
             Action::LiveForm,
         );
     } else if let Some(form) = &app.form {
+        let width = body.width.min(68);
+        let height = body.height.min(3 * form.fields.len() as u16 + 5);
+        let panel = Rect::new(
+            body.x + (body.width - width) / 2,
+            body.y + (body.height - height) / 2,
+            width,
+            height,
+        );
         app.targets = form
-            .draw(frame, body, palette)
+            .draw(
+                frame,
+                panel,
+                Palette {
+                    background: colors.popup,
+                    border: colors.composer,
+                    ..palette
+                },
+            )
             .into_iter()
             .map(|target| HitTarget {
                 area: target.area,

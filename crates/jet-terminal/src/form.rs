@@ -7,7 +7,8 @@ use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     Frame,
     layout::Rect,
-    widgets::{Block, Clear, Paragraph},
+    style::Modifier,
+    widgets::{Block, BorderType, Clear, Paragraph},
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -88,30 +89,52 @@ impl Form {
         area: Rect,
         palette: Palette,
     ) -> Vec<HitTarget<FormAction>> {
+        if area.width < 6 || area.height < 6 {
+            frame.render_widget(
+                Paragraph::new("Enlarge the terminal").style(palette.base()),
+                area,
+            );
+            return vec![];
+        }
         frame.render_widget(Clear, area);
         frame.render_widget(
             Block::bordered()
-                .title(cell(&self.title, area.width.saturating_sub(2).into()))
+                .border_type(BorderType::Rounded)
+                .border_style(palette.base().fg(palette.accent))
+                .title(format!(
+                    " {} ",
+                    cell(&self.title, area.width.saturating_sub(4).into())
+                ))
                 .style(palette.base()),
             area,
         );
+        let spacious = area.height as usize >= self.fields.len() * 3 + 5;
+        let padding = if area.width >= 38 { 3 } else { 1 };
+        let top = if spacious { 2 } else { 1 };
+        let stride = if spacious { 3 } else { 2 };
         let inner = Rect::new(
-            area.x + 1,
-            area.y + 1,
-            area.width.saturating_sub(2),
-            area.height.saturating_sub(2),
+            area.x + padding,
+            area.y + top,
+            area.width.saturating_sub(2 * padding),
+            area.height.saturating_sub(2 * top),
         );
-        let visible = (inner.height.saturating_sub(2) / 2).max(1) as usize;
+        let visible = (inner.height.saturating_sub(1) / stride).max(1) as usize;
         let first = self
             .focus
             .min(self.fields.len().saturating_sub(1))
             .saturating_sub(visible - 1);
         let mut hits = vec![];
         for (index, (label, input)) in self.fields.iter().enumerate().skip(first).take(visible) {
-            let y = inner.y + (index - first) as u16 * 2;
+            let y = inner.y + (index - first) as u16 * stride;
             frame.render_widget(
-                Paragraph::new(cell(label, inner.width.into()))
-                    .style(palette.base().fg(palette.muted)),
+                Paragraph::new(cell(label, inner.width.into())).style(if self.focus == index {
+                    palette
+                        .base()
+                        .fg(palette.accent)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    palette.base().fg(palette.muted)
+                }),
                 Rect::new(inner.x, y, inner.width, 1),
             );
             let area = Rect::new(inner.x, y + 1, inner.width, 1);
@@ -122,7 +145,7 @@ impl Form {
                     if self.focus == index {
                         palette.selected()
                     } else {
-                        palette.base()
+                        palette.base().bg(palette.border)
                     },
                 ),
                 area,

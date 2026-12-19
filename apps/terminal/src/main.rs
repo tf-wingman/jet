@@ -1373,7 +1373,7 @@ async fn run(args: Options) -> Result<()> {
                                 let over_fleet = app.targets.iter().any(|t| {
                                     t.area.contains(position) && matches!(t.action, Action::Navigate(_))
                                 });
-                                if app.rail.is_some() && over_fleet {
+                                if over_fleet {
                                     app.select(delta);
                                 } else if app.reading && app.theme_picker.is_none() && app.menu.is_none() {
                                     app.reader.scroll(delta * 3, app.detail_rows);
