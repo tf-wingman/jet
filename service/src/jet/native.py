@@ -36,8 +36,6 @@ def native_instance(key, target, thread, reachability="reachable"):
         "effort": thread.get("effort") or "",
         "status": "ended" if thread.get("archived") else "idle",
         "reachability": reachability,
-        "conversation_id": key,
-        "ended_at": None,
     }
 
 
@@ -87,12 +85,9 @@ def router(runtime):
         return {
             "request_id": str(key),
             "instance_id": instance_id,
-            "conversation_id": instance_id,
-            "input_entry_id": str(key),
             "output_entry_id": recorded.get("output_entry_id"),
             "state": status,
             "error_code": recorded.get("message"),
-            "created_at": recorded.get("created_at", now()),
         }
 
     def reading_state(instance_id, target, thread):
@@ -175,7 +170,12 @@ def router(runtime):
             if result["next_cursor"]:
                 next_cursors[key] = result["next_cursor"]
             return [
-                native_instance(ref, target, item)
+                {
+                    **native_instance(ref, target, item),
+                    "waiting_for_decision": bool(
+                        (runtime.active_turn(target, item["id"]) or {}).get("decisions")
+                    ),
+                }
                 for ref, item in state.remember_threads(result["items"]).items()
             ]
 

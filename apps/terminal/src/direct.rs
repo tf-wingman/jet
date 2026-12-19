@@ -212,7 +212,7 @@ impl SettingsEditor {
         ensure!(instance.id == id, "Jet returned a different thread");
         let etag = version
             .etag
-            .ok_or_else(|| anyhow::anyhow!("Jet did not return the instance version"))?;
+            .ok_or_else(|| anyhow::anyhow!("Jet did not return the thread version"))?;
         let available = models(client, &instance.target.id).await?;
         let initial = Selection {
             model: instance.model,
@@ -401,15 +401,9 @@ impl App {
             return;
         };
         let id = instance.id.clone();
-        let refresh_instance = instance.status == "provisioning";
         self.job = Some(tokio::spawn(async move {
             let state = client.get(&format!("instances/{id}/coding")).await?;
-            let instance = if refresh_instance {
-                Some(Box::new(client.get(&format!("instances/{id}")).await?))
-            } else {
-                None
-            };
-            Ok(Reply::Coding(state, instance))
+            Ok(Reply::Coding(state))
         }));
     }
 

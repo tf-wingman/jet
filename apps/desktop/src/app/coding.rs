@@ -354,7 +354,7 @@ impl Desktop {
         let drafts = self.coding.drafts.borrow();
         let draft = target.as_ref().and_then(|target| drafts.get(target));
         let state = self.coding.state.borrow();
-        let direct = target.is_some();
+        let has_thread = target.is_some();
         let send_allowed = state
             .as_ref()
             .is_some_and(|state| state.actions.iter().any(|action| action == "send"));
@@ -372,31 +372,10 @@ impl Desktop {
             .or(activity.as_ref())
         {
             (error.clone(), true)
-        } else if let Some(turn) =
-            state
-                .as_ref()
-                .and_then(|state| state.turn.as_ref())
-                .filter(|turn| {
-                    turn.state == "uncertain"
-                        || turn.error_code.is_some()
-                        || turn.stop_reason.as_deref() == Some("cancelled")
-                })
+        } else if let Some(turn) = state.as_ref().and_then(|state| state.turn.as_ref())
+            && let Some(notice) = turn.notice()
         {
-            (
-                format!(
-                    "Turn {}{}",
-                    if turn.stop_reason.as_deref() == Some("cancelled") {
-                        "cancelled"
-                    } else {
-                        &turn.state
-                    },
-                    turn.error_code
-                        .as_ref()
-                        .map(|code| format!(" · {code}"))
-                        .unwrap_or_default()
-                ),
-                turn.error_code.is_some(),
-            )
+            (notice, turn.error_code.is_some())
         } else {
             (String::new(), false)
         };
@@ -413,7 +392,7 @@ impl Desktop {
             })
             .unwrap_or_default();
         set_status(&self.coding.attachments, &files, false);
-        let show_editor = (direct || send_allowed || pending)
+        let show_editor = (has_thread || send_allowed || pending)
             && !self
                 .selected
                 .borrow()
@@ -431,7 +410,7 @@ impl Desktop {
         self.coding.input.set_editable(!pending);
         self.coding
             .send
-            .set_visible(direct || send_allowed || pending);
+            .set_visible(has_thread || send_allowed || pending);
         let selected = self.selected.borrow();
         if let Some(instance) = selected.as_ref() {
             self.coding.role.set_text(
@@ -478,7 +457,7 @@ impl Desktop {
                 && (pending
                     || send_allowed && (count > 0 || !self.coding.message().trim().is_empty())),
         );
-        self.coding.attach.set_visible(direct || send_allowed);
+        self.coding.attach.set_visible(has_thread || send_allowed);
         self.coding
             .attach
             .set_sensitive(!pending && !uploading && count < 32);

@@ -911,8 +911,8 @@ impl Desktop {
         }
     }
 
-    fn conversation_id(&self) -> Option<String> {
-        self.selected.borrow().as_ref()?.conversation_id.clone()
+    fn thread_id(&self) -> Option<String> {
+        Some(self.selected.borrow().as_ref()?.id.clone())
     }
 
     fn load_transcript(self: &Rc<Self>, cursor: Option<String>) {
@@ -920,11 +920,10 @@ impl Desktop {
     }
 
     fn load_transcript_page(self: &Rc<Self>, cursor: Option<String>, page_start: Option<u64>) {
-        let (Some(client), Some(id)) = (self.client.borrow().clone(), self.conversation_id())
-        else {
+        let (Some(client), Some(id)) = (self.client.borrow().clone(), self.thread_id()) else {
             set_status(
                 &self.transcript_status,
-                "No Conversation has been recorded for this instance.",
+                "Open a thread to view its history.",
                 false,
             );
             self.transcript_buttons(false);
@@ -1034,7 +1033,7 @@ impl Desktop {
         self.latest_entries
             .set_visible(later || adjust.value() < adjust.upper() - adjust.page_size() - 32.0);
         self.latest_entries
-            .set_sensitive(!loading && self.conversation_id().is_some());
+            .set_sensitive(!loading && self.thread_id().is_some());
     }
 
     fn start<T: Send + 'static>(

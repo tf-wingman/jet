@@ -608,23 +608,8 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette) 
                 .style(palette.base().fg(palette.accent)),
             );
         }
-        if let Some(turn) = &state.turn
-            && (app.active_turn()
-                || turn.error_code.is_some()
-                || turn.stop_reason.as_deref() == Some("cancelled"))
-        {
-            let state = if turn.stop_reason.as_deref() == Some("cancelled") {
-                "cancelled"
-            } else {
-                &turn.state
-            };
-            let status = match &turn.error_code {
-                Some(error) => format!("Turn {state} · {error}"),
-                None => format!("Turn {state}"),
-            };
-            if turn.error_code.is_some() || state == "cancelled" {
-                heading.push(Line::from(cell(&status, width)));
-            }
+        if let Some(notice) = state.turn.as_ref().and_then(|turn| turn.notice()) {
+            heading.push(Line::from(cell(&notice, width)));
         }
     }
     if app.reading
@@ -668,14 +653,7 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette) 
         Paragraph::new(heading).style(palette.base().fg(palette.muted)),
         rows[0],
     );
-    if !app.reading {
-        frame.render_widget(
-            Paragraph::new("Enter to open thread").style(palette.base().fg(palette.accent)),
-            rows[1],
-        );
-    } else if instance.conversation_id.is_none() {
-        frame.render_widget(Paragraph::new("No Conversation attached."), rows[1]);
-    } else if app.transcript.is_some() {
+    if app.transcript.is_some() {
         app.detail_rows = rows[1].height.into();
         if app.timeline.width != width {
             app.detail_cols = width;

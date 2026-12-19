@@ -187,7 +187,7 @@ impl Desktop {
             anyhow::ensure!(version.data.id == id, "Jet returned a different thread");
             let etag = version
                 .etag
-                .context("Jet did not return the instance version")?;
+                .context("Jet did not return the thread version")?;
             let available = models(&reader, &version.data.target.id).await?;
             let current = Selection {
                 model: version.data.model,

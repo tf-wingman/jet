@@ -26,13 +26,21 @@ pub struct CodingState {
 pub struct TurnReceipt {
     pub request_id: String,
     pub instance_id: String,
-    pub conversation_id: String,
-    pub input_entry_id: String,
     pub output_entry_id: Option<String>,
     pub state: String,
     pub error_code: Option<String>,
-    pub stop_reason: Option<String>,
-    pub created_at: String,
+}
+
+impl TurnReceipt {
+    pub fn notice(&self) -> Option<String> {
+        match &self.error_code {
+            Some(message) => Some(format!("Turn {} · {message}", self.state)),
+            None if matches!(self.state.as_str(), "interrupted" | "failed" | "uncertain") => {
+                Some(format!("Turn {}", self.state))
+            }
+            None => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -215,7 +223,6 @@ pub struct Instance {
     #[serde(default)]
     pub waiting_for_decision: bool,
     pub reachability: String,
-    pub conversation_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
@@ -415,4 +422,28 @@ pub async fn upload(client: &ServiceClient, instance: &str, path: &Path) -> Resu
         hash,
         filename: filename.to_owned(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turn_notices_follow_the_adapter_outcome() {
+        let mut receipt: TurnReceipt = serde_json::from_value(json!({
+            "request_id": "request",
+            "instance_id": "thread",
+            "state": "running"
+        }))
+        .unwrap();
+        assert!(receipt.notice().is_none());
+        receipt.state = "interrupted".into();
+        assert_eq!(receipt.notice().as_deref(), Some("Turn interrupted"));
+        receipt.state = "failed".into();
+        receipt.error_code = Some("Tool unavailable".into());
+        assert_eq!(
+            receipt.notice().as_deref(),
+            Some("Turn failed · Tool unavailable")
+        );
+    }
 }

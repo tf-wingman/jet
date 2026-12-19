@@ -78,7 +78,7 @@ enum Reply {
     Connected(ServiceClient, Meta),
     Fleet(Page<Instance>, Option<String>, Direction),
     Transcript(Conversation, Option<String>),
-    Coding(CodingState, Option<Box<Instance>>),
+    Coding(CodingState),
     Catalog(Option<Box<Creation>>),
     Initial(Box<InitialThread>),
     Settings(Box<SettingsEditor>),
@@ -296,7 +296,7 @@ impl App {
         let Some(client) = self.client.clone() else {
             return;
         };
-        let Some(id) = self.current().and_then(|i| i.conversation_id.as_deref()) else {
+        let Some(id) = self.current().map(|thread| thread.id.as_str()) else {
             return;
         };
         let restoring = self.transcript.is_none() && matches!(direction, Direction::First);
@@ -438,21 +438,14 @@ impl App {
                     self.pending_end = true;
                 }
             }
-            Ok(Reply::Coding(state, instance)) => {
-                if let Some(instance) = instance {
-                    self.inspected = Some(*instance);
-                }
+            Ok(Reply::Coding(state)) => {
                 if !self.live.connected {
                     self.apply_coding(state);
-                }
-                if self
-                    .current()
-                    .is_some_and(|instance| instance.status == "provisioning")
-                    || (!self.live.connected
-                        && (self.active_turn()
-                            || self.draft().is_some_and(|draft| draft.pending.is_some())))
-                {
-                    self.poll_at = Some(Instant::now() + Duration::from_secs(2));
+                    if self.active_turn()
+                        || self.draft().is_some_and(|draft| draft.pending.is_some())
+                    {
+                        self.poll_at = Some(Instant::now() + Duration::from_secs(2));
+                    }
                 }
             }
             Ok(Reply::Catalog(None)) => self.ssh_form(),
@@ -595,12 +588,7 @@ impl App {
                 if work_changed {
                     self.refresh_open_work();
                 }
-                if self
-                    .current()
-                    .is_none_or(|instance| instance.status != "provisioning")
-                {
-                    self.poll_at = None;
-                }
+                self.poll_at = None;
             }
             Update::Disconnected(error) => {
                 self.live.connected = false;
