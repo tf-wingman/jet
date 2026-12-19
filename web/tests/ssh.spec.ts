@@ -162,6 +162,10 @@ test("renders styled history and unfinished code in live replies", async ({ page
     "```ts\n" + code + "```",
     "> **Tip** · The default keeps your workspace *local*.",
     "| Route | Status |\n|---|---|\n| Local | **Ready** |",
+    "```julia\nfunction square(x)\n  x^2\nend\n```",
+    "```r\ntotal <- c(1, 2)\n```",
+    "```zig\npub fn main() void {}\n```",
+    "```prolog\n% facts\nchild(X) :- parent(Y,X).\n```",
     "```unknown\n<script>bad()</script>\n```",
   ].join("\n\n");
   await page.route("**/api/v1/**", (route) => {
@@ -185,7 +189,11 @@ test("renders styled history and unfinished code in live replies", async ({ page
   await expect(reply.locator("em").first()).toHaveCSS("font-style", "italic");
   await expect(reply.locator("pre").last()).toHaveText("<script>bad()</script>");
   await expect(page.getByLabel("Live reply").locator(".hljs-number")).toHaveText("123");
-  await expect(reply.locator(".hljs-number")).toHaveText("42");
+  await expect(reply.locator(".hljs-number").first()).toHaveText("42");
+  for (const language of ["julia", "r", "zig", "prolog"]) {
+    const block = reply.locator(".reply-code").filter({ has: page.getByText(language, { exact: true }) });
+    await expect(block.locator('pre [class^="hljs-"]').first()).toBeVisible();
+  }
   for (const theme of ["material", "monokai", "solarized"]) {
     for (const shade of ["dark", "light"]) {
       await page.evaluate((value) => document.documentElement.dataset.theme = value, theme + "-" + shade);
