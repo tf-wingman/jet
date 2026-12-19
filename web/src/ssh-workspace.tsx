@@ -6,10 +6,11 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Reply } from "./reply";
 import { HostOverview, HostRail } from "./hosts";
-import { ArrowUp, PanelLeft, SlidersHorizontal } from "lucide-react";
+import { FilePreview } from "./file-preview";
+import { ArrowUp, PanelLeft, PanelRightOpen, SlidersHorizontal } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { commandKey, useAttachmentUpload, useStoredSubmission } from "./coding-api";
 import { AttachmentList, AttachmentPicker } from "./attachment-fields";
@@ -134,6 +135,13 @@ type Submission = Draft & { key: string };
 
 function Conversation({ target, id }: { target: Target; id: string }) {
   const path = threadPath(target.id, id);
+  const [file, setFile] = useState<string>();
+  const [collapsed, setCollapsed] = useState(false);
+  const openFile = useCallback((name: string) => {
+    setFile(name);
+    setCollapsed(false);
+  }, []);
+  const collapse = useCallback(() => setCollapsed(true), []);
   const cache = useQueryClient();
   const [draft, saveDraft] = useStoredSubmission<Draft>(
     `jet-ssh-draft:${path}`,
@@ -246,7 +254,8 @@ function Conversation({ target, id }: { target: Target; id: string }) {
     .reverse()
     .flatMap((page) => page.items);
   return (
-    <>
+    <div className="conversation-split">
+      <div className="coding-thread">
       <header className="coding-thread-heading">
         <div className="coding-thread-title">
           <span className="coding-location">
@@ -258,10 +267,15 @@ function Conversation({ target, id }: { target: Target; id: string }) {
           <button
             type="button"
             disabled={running}
+            aria-label="Thread settings"
             onClick={() => setSettingsOpen(true)}
           >
-            <SlidersHorizontal size={16}/> Thread settings
+            <SlidersHorizontal size={16}/> <span>Thread settings</span>
           </button>
+        )}
+        {collapsed && file && (
+          <button type="button" aria-label="Reopen file preview" title={file}
+            onClick={() => setCollapsed(false)}><PanelRightOpen size={17} /></button>
         )}
       </header>
       {thread && settingsOpen && (
@@ -312,7 +326,7 @@ function Conversation({ target, id }: { target: Target; id: string }) {
                 {message.role === "user" ? (
                   <div className="coding-message-text">{message.text}</div>
                 ) : (
-                  <Reply text={message.text} />
+                  <Reply text={message.text} paths={message.work?.paths} openFile={openFile} />
                 )}
                 {message.work && (
                   <div className="coding-work">
@@ -320,6 +334,7 @@ function Conversation({ target, id }: { target: Target; id: string }) {
                       api={sshApi}
                       path={`${path}/work/${message.work.request_id}`}
                       work={message.work}
+                      openFile={openFile}
                     />
                   </div>
                 )}
@@ -327,7 +342,7 @@ function Conversation({ target, id }: { target: Target; id: string }) {
             ))}
             {running && (
               <article className="coding-message" aria-label="Live reply">
-                <Reply text={status.data?.reply || "Working…"} />
+                <Reply text={status.data?.reply || "Working…"} openFile={openFile} />
               </article>
             )}
           </div>
@@ -387,7 +402,11 @@ function Conversation({ target, id }: { target: Target; id: string }) {
           )}
         </form>
       )}
-    </>
+      </div>
+      {file && !collapsed && (
+        <FilePreview key={file} thread={path} path={file} openFile={openFile} collapse={collapse} />
+      )}
+    </div>
   );
 }
 

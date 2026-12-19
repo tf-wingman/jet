@@ -63,12 +63,14 @@ export function WorkEvidencePanel({
   api,
   path,
   work,
+  openFile,
   active = false,
   target,
 }: {
   api: Api;
   path: string;
   work: WorkSummary;
+  openFile: (path: string) => void;
   active?: boolean;
   target?: { path: string };
 }) {
@@ -149,7 +151,17 @@ export function WorkEvidencePanel({
                       className="coding-work-item"
                     >
                       <summary>
-                        <code title={file.path}>{file.path}</code>
+                        <button
+                          type="button"
+                          className="file-link"
+                          title={file.path}
+                          onClick={(event) => {
+                            event.preventDefault();
+                            openFile(file.path);
+                          }}
+                        >
+                          <code>{file.path}</code>
+                        </button>
                         <span
                           className="coding-work-state"
                           data-state={item.state}

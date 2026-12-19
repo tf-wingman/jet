@@ -247,3 +247,64 @@ test("adding a local host opens its directory and loads every thread page", asyn
   await host.getByRole("button", { name: /New thread/ }).click();
   await expect(page.getByLabel("Destination")).toHaveValue("one");
 });
+
+test("opens workspace files beside the thread and renders documents safely on narrow screens", async ({ page }) => {
+  const md = "# Flight plan\n\nReview the **launch window** and [open the report](report.html).";
+  const code = Array.from({length: 12}, (_, i) => "const step_" + i + " = " + i + ";").join("\n");
+  const files = {
+    "docs/guide.md": {kind: "markdown", language: "Markdown", tokens: [[null, md]]},
+    "docs/report.html": {kind: "html", language: "HTML", tokens: [[null, "<h1>Results</h1>"]],
+      html: "<h1>Results</h1><script>document.body.textContent = 'unsafe'</script>"},
+    "src/launch.zig": {kind: "code", language: "Zig", tokens: [["keyword", "const"], [null, code.slice(5)]]},
+  };
+  await page.route("**/api/v1/**", route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/targets")) return route.fulfill({ json: { items: [targets[0]] } });
+    if (url.pathname.endsWith("/threads")) return route.fulfill({ json: { items: [summary("one")], next_cursor: null } });
+    if (url.pathname.endsWith("/activity")) return route.fulfill({json: null});
+    if (url.pathname.endsWith("/work/request")) return route.fulfill({json: {
+      items: [{id: "edit", kind: "files", state: "done", files: [{path: "src/launch.zig", diff: "+new"}]}],
+    }});
+    if (url.pathname.endsWith("/threads/ses_same/preview")) {
+      const path = url.searchParams.get("path") as keyof typeof files;
+      return files[path] ? route.fulfill({json: {path, ...files[path]}}) :
+        route.fulfill({status: 400, json: {message: "File not found in this workspace."}});
+    }
+    return route.fulfill({json: {
+      thread: summary("one"),
+      items: [
+        {id: "prompt", text: "How does the launch sequence work?", role: "user"},
+        {id: "reply", role: "assistant", text: "## Launch sequence\n\nRead [the guide](docs/guide.md) and `src/launch.zig:4`. Check missing.md.\n\n```zig\n" + code + "\n```",
+          work: {request_id: "request", files_changed: 1, paths: ["src/launch.zig"]}},
+      ], next_cursor: null,
+    }});
+  });
+  await page.setViewportSize({width: 1390, height: 860});
+  await page.goto("./threads/one/ses_same");
+  const panel = page.getByLabel("File preview", {exact: true});
+  await page.getByRole("button", {name: "the guide"}).click();
+  await expect(panel.locator("strong").last()).toHaveText("launch window");
+  await panel.getByRole("button", {name: "Source", exact: true}).click();
+  await expect(panel.locator("pre code")).toHaveText(md);
+  await panel.getByRole("button", {name: "Preview", exact: true}).click();
+  await panel.getByText("open the report").click();
+  await expect(page.frameLocator("iframe").locator("h1")).toHaveText("Results");
+  await page.getByText("src/launch.zig:4").click();
+  await expect(panel.locator("pre code span")).toHaveText("const");
+  expect(await page.locator(".reply-code pre").evaluate(n => n.clientHeight)).toBeGreaterThan(240);
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await page.getByRole("button", {name: "Reopen file preview"}).click();
+  await expect(panel.getByText("12 lines")).toBeVisible();
+  await page.getByText("missing.md").click();
+  await expect(panel.getByRole("alert")).toContainText("File not found");
+  await page.getByText("1 file changed").click();
+  await page.getByRole("button", {name: "src/launch.zig", exact: true}).click();
+  await expect(panel.getByText("12 lines")).toBeVisible();
+  await page.setViewportSize({width: 390, height: 800});
+  await expect(panel).toBeInViewport();
+  await panel.getByRole("button", {name: "Collapse file preview"}).click();
+  await page.getByText("the guide").click();
+  await expect(panel.getByRole("heading")).toHaveText("Flight plan");
+  expect(await panel.evaluate(n => n.scrollWidth <= n.clientWidth)).toBe(true);
+});

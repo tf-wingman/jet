@@ -1,6 +1,7 @@
 import { Check, CodeXml, Copy } from "lucide-react";
 import { lazy, memo, Suspense, useEffect, useRef, useState } from "react";
-import Markdown, { type Components } from "react-markdown";
+import { fileLinks, localPath } from "./file-links";
+import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import "./reply.css";
 
@@ -74,10 +75,53 @@ const components: Components = {
   },
 };
 
-export const Reply = memo(function Reply({ text }: { text: string }) {
+export const Reply = memo(function Reply({
+  text,
+  paths,
+  openFile,
+  directory,
+}: {
+  text: string;
+  paths?: string[];
+  openFile: (path: string) => void;
+  directory?: string;
+}) {
   return (
     <div className="coding-markdown">
-      <Markdown remarkPlugins={[remarkGfm]} components={components}>
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        rehypePlugins={[[fileLinks, paths ?? []]]}
+        urlTransform={(url, key) =>
+          key === "href" && url.startsWith("file:///")
+            ? url
+            : defaultUrlTransform(url)
+        }
+        components={{
+          ...components,
+          img: ({ alt }) => <span>{alt}</span>,
+          a({ href, children }) {
+            const path = localPath(href ?? "", directory ?? "");
+            if (!path)
+              return href && /^(https?:|mailto:)/i.test(href) ? (
+                <a href={href} target="_blank" rel="noopener noreferrer">
+                  {children}
+                </a>
+              ) : (
+                <>{children}</>
+              );
+            return (
+              <button
+                type="button"
+                className="file-link"
+                title={`Open ${path}`}
+                onClick={() => openFile(path)}
+              >
+                {children}
+              </button>
+            );
+          },
+        }}
+      >
         {text}
       </Markdown>
     </div>

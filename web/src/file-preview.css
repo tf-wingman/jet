@@ -1,0 +1,201 @@
+.conversation-split {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  container-type: inline-size;
+}
+.conversation-split .coding-thread-title {
+  margin-right: auto;
+}
+.coding-app button.file-link {
+  display: inline;
+  font: inherit;
+  text-align: inherit;
+  color: var(--accent);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  min-height: 0;
+  border-radius: 3px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 42%, transparent);
+  text-underline-offset: 3px;
+}
+.coding-app button.file-link:is(:hover, :focus-visible) {
+  background: var(--selection);
+  text-decoration-color: currentColor;
+}
+.file-preview {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 clamp(355px, 44%, 800px);
+  min-width: 0;
+  border-left: 1px solid var(--line);
+  background: var(--coding-canvas);
+  color: var(--text);
+  overflow: hidden;
+}
+.file-header,
+.file-toolbar,
+.file-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.file-header {
+  min-height: 60px;
+  padding: 8px 12px 8px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.file-header > svg {
+  margin-right: 7px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.file-title {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  margin-right: auto;
+}
+.file-title > * {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.file-title strong {
+  font-weight: 620;
+  font-size: 14px;
+}
+.file-title span,
+.file-toolbar {
+  font:
+    12px/1.45 "IBM Plex Mono",
+    monospace;
+  color: var(--muted);
+}
+.file-toolbar {
+  padding: 7px 12px 7px 16px;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--coding-composer);
+}
+.file-toolbar > span:first-of-type {
+  color: var(--accent);
+  font-weight: 500;
+}
+.file-toolbar > button {
+  margin-left: auto;
+}
+.file-preview button:not(.file-link) {
+  color: var(--muted);
+  border: 0;
+  min-height: 30px;
+  padding: 7px;
+  background: transparent;
+  gap: 5px;
+  font:
+    500 12px Inter,
+    sans-serif;
+}
+.file-preview
+  button:not(.file-link):is(:hover, :focus-visible, [aria-pressed="true"]) {
+  background: var(--selection);
+  color: var(--accent);
+}
+.file-tabs {
+  margin-left: -6px;
+  gap: 1px;
+}
+.file-notice,
+.file-document {
+  padding: 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.file-notice {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.file-source {
+  display: flex;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  tab-size: 4;
+  background: var(--md-panel);
+}
+.file-source pre,
+.file-source code {
+  font:
+    14px/1.65 "IBM Plex Mono",
+    monospace;
+  white-space: pre;
+  margin: 0;
+}
+.file-source pre {
+  padding: 16px;
+  height: max-content;
+}
+.file-source pre:first-child {
+  position: sticky;
+  left: 0;
+  min-height: 100%;
+  background: var(--md-panel);
+  color: var(--md-comment);
+  border-right: 1px solid var(--line);
+  text-align: right;
+  user-select: none;
+  padding-inline: 14px;
+}
+.file-preview iframe {
+  border: 0;
+  background: white;
+  width: 100%;
+  flex: 1;
+}
+@container (max-width: 966px) {
+  .conversation-split:has(.file-preview) .coding-thread-heading button span {
+    display: none;
+  }
+}
+@container (max-width: 775px) {
+  .file-preview {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    border: 0;
+  }
+  .conversation-split:has(.file-preview) .coding-thread {
+    visibility: hidden;
+  }
+}
+@container (max-width: 470px) {
+  .conversation-split .coding-thread-heading button span,
+  .file-toolbar:has(.file-tabs) > span:first-of-type {
+    display: none;
+  }
+  .file-document {
+    padding: 18px;
+  }
+}
+@media (max-width: 700px) {
+  .coding-detail:has(.file-preview) .mobile-menu {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .file-preview {
+    animation: reveal-file 150ms ease-out;
+  }
+  @keyframes reveal-file {
+    from {
+      opacity: 0.4;
+      transform: translateX(12px);
+    }
+  }
+}
