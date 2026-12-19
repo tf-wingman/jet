@@ -171,6 +171,19 @@ async def test_native_clients_create_threads_from_the_shared_target_catalog(tmp_
         assert thread["target"] == {"id": target["id"], "label": target["label"]}
         assert thread["tool_name"] == tool["name"]
         assert thread["model"] == model["id"]
+
+        async def mock_preview(alias, workspace, path):
+            assert (alias, workspace, path) == ("host", "/work", "app.rs")
+            return {"path": path}
+
+        monkeypatch.setattr("jet.preview.preview", mock_preview)
+        for prefix in (
+            f"/native/v1/instances/{thread['id']}",
+            f"/api/v1/targets/{target['id']}/threads/local",
+        ):
+            view = await client.get(f"{prefix}/preview", params={"path": "app.rs"})
+            assert view.raise_for_status().json() == {"path": "app.rs"}
+
         restored = await client.get(f"/native/v1/instances/{thread['id']}")
         assert restored.raise_for_status().json()["model"] == model["id"]
         repeated = await client.post("/native/v1/instances", json=draft, headers=headers)

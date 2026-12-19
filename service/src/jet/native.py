@@ -259,6 +259,11 @@ def router(runtime):
         state.remember_threads([updated])
         return native_instance(instance_id, target, updated)
 
+    @api.get("/instances/{instance_id}/preview")
+    async def preview(instance_id: str, path: str):
+        target, thread = resolve(instance_id)
+        return await runtime.preview(target, thread["id"], path)
+
     @api.get("/conversations/{instance_id}/entries")
     async def history(instance_id: str, cursor: str | None = None):
         target, thread = resolve(instance_id)

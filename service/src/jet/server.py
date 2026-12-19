@@ -243,6 +243,10 @@ def application(
     async def history(target_id: UUID, thread_id: str, cursor: str | None = None):
         return await runtime.history(target(target_id), thread_id, cursor)
 
+    @app.get("/api/v1/targets/{target_id}/threads/{thread_id}/preview")
+    async def preview(target_id: UUID, thread_id: str, path: str):
+        return await runtime.preview(target(target_id), thread_id, path)
+
     @app.patch("/api/v1/targets/{target_id}/threads/{thread_id}")
     async def settings(target_id: UUID, thread_id: str, body: ThreadSettings):
         changes = body.model_dump(exclude={"revision"}, exclude_unset=True, exclude_none=True)

@@ -8,7 +8,7 @@ from weakref import WeakValueDictionary
 
 import httpx
 
-from . import ssh, work
+from . import preview, ssh, work
 from .attachments import Files
 from .connectors.base import ConnectorError, Disconnected
 from .state import Conflict, SshSettings, State, Target
@@ -48,6 +48,11 @@ class Runtime:
                 continue
             items.append({**row, "target": str(target.id), "archived": archived, **chosen})
         return {"items": items, "next_cursor": next_cursor}
+
+    async def preview(self, target: Target, native_id: str, path: str):
+        async with self.remote(target) as remote:
+            thread = await target.connector.read(remote, native_id)
+        return await preview.preview(target.ssh_alias, thread["workspace"], path)
 
     async def history(self, target: Target, native_id: str, cursor=None):
         def attach_work(entry, parts):
