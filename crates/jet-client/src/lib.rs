@@ -1,7 +1,6 @@
-//! Connection profiles and typed Wingman HTTPS requests for native clients.
+//! Shared Jet service client and native connection preferences.
 
 pub mod api;
 pub mod coding;
-pub mod formation;
 pub mod profile;
 pub mod ssh;

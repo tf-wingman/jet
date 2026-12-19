@@ -9,7 +9,7 @@ use crate::theme;
 use anyhow::{Context, Result};
 use clap::Parser;
 use jet_client::{
-    api::{Meta, Page, Reference, ServiceClient, ThreadSelection, web_link},
+    api::{Meta, Page, Reference, ServiceClient, ThreadSelection},
     coding::{
         tool_name,
         transcript::{Entry, Transcript},
@@ -100,8 +100,6 @@ struct Instance {
     template: Option<Reference>,
     workspace: String,
     connector: String,
-    #[serde(default)]
-    base_group: String,
     model: String,
     #[serde(default)]
     effort: String,
@@ -109,7 +107,6 @@ struct Instance {
     #[serde(default)]
     waiting_for_decision: bool,
     reachability: String,
-    project_id: Option<String>,
     conversation_id: Option<String>,
     cluster_url: Option<String>,
 }
@@ -915,13 +912,8 @@ impl Desktop {
             .label
             .as_deref()
             .unwrap_or(&instance.group.id);
-        let project = instance
-            .project_id
-            .as_ref()
-            .map(|id| format!("\nProject {id}"))
-            .unwrap_or_default();
         self.instance_details.set_text(&format!(
-            "{host} · {role} · {} / {} · {} · {}\n{}{project}",
+            "{host} · {role} · {} / {} · {} · {}\n{}",
             tool_name(&instance.connector),
             instance.model,
             instance.status,
@@ -1025,7 +1017,6 @@ impl Desktop {
             |app, result| {
                 match result {
                     Ok(page) => {
-                        let meta = app.meta.borrow();
                         let mut existing = app.transcript_rows.take();
                         let mut rendered = HashMap::new();
                         let mut saved = std::collections::HashSet::new();
@@ -1043,7 +1034,7 @@ impl Desktop {
                                 let widget: gtk::Widget = if row[0].activity() {
                                     let details = gtk::Box::new(gtk::Orientation::Vertical, 4);
                                     for entry in row {
-                                        details.append(&entry_widget(entry, meta.as_ref(), None));
+                                        details.append(&entry_widget(entry, None));
                                     }
                                     let expander = gtk::Expander::builder()
                                         .label(format!("Conversation details · {}", row.len()))
@@ -1055,7 +1046,7 @@ impl Desktop {
                                     let work = row[0].work.as_ref().and_then(|summary| {
                                         app.work_rows.borrow().get(&summary.request_id).cloned()
                                     });
-                                    entry_widget(&row[0], meta.as_ref(), work).upcast()
+                                    entry_widget(&row[0], work).upcast()
                                 };
                                 app.entries.append(&widget);
                                 widget
@@ -1212,7 +1203,7 @@ fn set_status(label: &gtk::Label, value: &str, error: bool) {
     label.set_visible(!value.is_empty());
 }
 
-fn entry_widget(entry: &Entry, meta: Option<&Meta>, work: Option<Rc<work::WorkRow>>) -> gtk::Box {
+fn entry_widget(entry: &Entry, work: Option<Rc<work::WorkRow>>) -> gtk::Box {
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 7);
     panel.add_css_class("conversation-entry");
     if entry.prompt() {
@@ -1231,28 +1222,6 @@ fn entry_widget(entry: &Entry, meta: Option<&Meta>, work: Option<Rc<work::WorkRo
         message.set_selectable(true);
         let bubble_row = gtk::Box::new(gtk::Orientation::Horizontal, 3);
         bubble_row.append(&message);
-        if let Some(prepared) = entry.prepared() {
-            let prepared = text(prepared);
-            prepared.set_selectable(true);
-            prepared.set_max_width_chars(46);
-            let scroll = gtk::ScrolledWindow::builder()
-                .propagate_natural_height(true)
-                .max_content_height(225)
-                .hscrollbar_policy(gtk::PolicyType::Never)
-                .child(&prepared)
-                .build();
-            let popup = inbox::popover(&scroll);
-            let button = gtk::MenuButton::builder()
-                .icon_name("document-properties-symbolic")
-                .tooltip_text("Prepared input")
-                .popover(&popup)
-                .valign(gtk::Align::Start)
-                .build();
-            button.add_css_class("flat");
-            button.add_css_class("prepared-input");
-            button.update_property(&[gtk::accessible::Property::Label("Prepared input")]);
-            bubble_row.append(&button);
-        }
         panel.append(
             &adw::Clamp::builder()
                 .maximum_size(546)
@@ -1263,39 +1232,7 @@ fn entry_widget(entry: &Entry, meta: Option<&Meta>, work: Option<Rc<work::WorkRo
     } else {
         reply::append_entry_content(&panel, entry, work);
     }
-    for file in &entry.attachments {
-        let path = ["files", file.hash.as_str()];
-        let query = [("filename", file.filename.as_str())];
-        let uri = web_link(meta, "file_store", &path, &query);
-        panel.append(&reference_row(&file.filename, &file.hash, uri));
-    }
-    if let Some(task) = &entry.task_ref {
-        let path = ["tasks", task.task_id.as_str()];
-        let query: Vec<_> = task
-            .entry_id
-            .as_deref()
-            .map(|id| ("entry", id))
-            .into_iter()
-            .collect();
-        let uri = web_link(meta, "formation", &path, &query);
-        panel.append(&reference_row("Task", &task.task_id, uri));
-    }
     panel
-}
-
-fn reference_row(name: &str, id: &str, uri: Option<url::Url>) -> gtk::Box {
-    let row = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    if let Some(uri) = uri {
-        let link = gtk::LinkButton::with_label(uri.as_str(), name);
-        link.set_halign(gtk::Align::Start);
-        row.append(&link);
-    } else {
-        let identifier = text(name);
-        identifier.set_selectable(true);
-        row.append(&identifier);
-    }
-    row.set_tooltip_text(Some(id));
-    row
 }
 
 #[cfg(test)]

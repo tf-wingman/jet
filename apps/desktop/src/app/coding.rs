@@ -1,10 +1,9 @@
 mod live;
-mod managed;
 
 use super::*;
 use jet_client::{
     api::ApiFailure,
-    coding::{Attachment, CodingState, PendingInput, ProjectLaunch, TurnReceipt, upload},
+    coding::{Attachment, CodingState, PendingInput, TurnReceipt, upload},
 };
 use std::{collections::HashMap, time::Duration};
 
@@ -40,10 +39,7 @@ pub(super) struct Composer {
     attach: gtk::Button,
     clear_files: gtk::Button,
     status: gtk::Label,
-    project_receipt: gtk::Box,
-    displayed_project: RefCell<Option<ProjectLaunch>>,
     attachments: gtk::Label,
-    managed: managed::Managed,
     drafts: RefCell<HashMap<Target, Draft>>,
     state: RefCell<Option<CodingState>>,
     request: Request,
@@ -95,14 +91,10 @@ impl Composer {
         let attach = inbox::icon_button("list-add-symbolic", "Attach file");
         let clear_files = inbox::icon_button("edit-clear-symbolic", "Clear attachments");
         let status = text("");
-        let project_receipt = gtk::Box::new(gtk::Orientation::Vertical, 3);
         let attachments = text("");
-        let managed = managed::Managed::new();
         let live = live::Live::new();
-        container.append(&managed.panel);
         container.append(&live.decisions);
         container.append(&status);
-        container.append(&project_receipt);
         container.append(&buttons(&[&live.steer, &live.interrupt, &live.recover]));
         let surface = gtk::Box::new(gtk::Orientation::Vertical, 0);
         surface.add_css_class("coding-composer");
@@ -134,10 +126,7 @@ impl Composer {
             attach,
             clear_files,
             status,
-            project_receipt,
-            displayed_project: RefCell::default(),
             attachments,
-            managed,
             drafts: RefCell::default(),
             state: RefCell::default(),
             request: Request::default(),
@@ -159,7 +148,6 @@ impl Composer {
 impl Desktop {
     pub(super) fn wire_coding(self: &Rc<Self>) {
         self.wire_live();
-        self.wire_managed();
         self.on_click(&self.coding.send, Self::send_input);
         let send = self.coding.send.downgrade();
         let keys = gtk::EventControllerKey::new();
@@ -277,7 +265,6 @@ impl Desktop {
     pub(super) fn open_composer(self: &Rc<Self>) {
         self.coding.request.cancel();
         self.reset_live();
-        self.reset_managed();
         self.coding.state.take();
         self.coding.read_error.take();
         let text = self
@@ -299,7 +286,6 @@ impl Desktop {
         self.coding
             .container
             .set_visible(supported && self.target().is_some());
-        self.sync_managed();
         self.render_composer();
         if self.coding.container.is_visible() {
             self.refresh_coding();
@@ -351,7 +337,6 @@ impl Desktop {
             });
         *previous = Some(state);
         drop(previous);
-        self.sync_managed();
         self.show_decisions();
         if changed
             && self
@@ -369,17 +354,11 @@ impl Desktop {
         let drafts = self.coding.drafts.borrow();
         let draft = target.as_ref().and_then(|target| drafts.get(target));
         let state = self.coding.state.borrow();
+        let direct = target.is_some();
         let send_allowed = state
             .as_ref()
             .is_some_and(|state| state.actions.iter().any(|action| action == "send"));
-        let direct = self.selected.borrow().as_ref().is_some_and(|instance| {
-            matches!(
-                instance.base_group.as_str(),
-                "direct" | "wingman" | "coordinator"
-            )
-        });
         let pending = draft.is_some_and(|draft| draft.pending.is_some());
-        let managed = self.managed_editor();
         let sending = draft.is_some_and(|draft| draft.sending);
         let uploading = draft.is_some_and(|draft| draft.uploading);
         let count = draft.map_or(0, |draft| draft.attachments.len());
@@ -422,14 +401,7 @@ impl Desktop {
             (String::new(), false)
         };
         set_status(&self.coding.status, &status, error);
-        self.render_project_receipt(
-            state
-                .as_ref()
-                .and_then(|state| state.turn.as_ref())
-                .and_then(|turn| turn.project_launch.as_ref()),
-        );
         self.render_live_controls(state.as_ref(), target.as_ref());
-        self.render_managed();
         let files = draft
             .map(|draft| {
                 draft
@@ -441,7 +413,7 @@ impl Desktop {
             })
             .unwrap_or_default();
         set_status(&self.coding.attachments, &files, false);
-        let show_editor = (direct || send_allowed || pending || managed.is_some())
+        let show_editor = (direct || send_allowed || pending)
             && !self
                 .selected
                 .borrow()
@@ -456,9 +428,7 @@ impl Desktop {
         self.coding
             .placeholder
             .set_visible(self.coding.message().is_empty());
-        self.coding
-            .input
-            .set_editable(!pending && managed.is_none_or(|locked| !locked));
+        self.coding.input.set_editable(!pending);
         self.coding
             .send
             .set_visible(direct || send_allowed || pending);
@@ -470,14 +440,13 @@ impl Desktop {
                     .as_ref()
                     .and_then(|template| template.label.as_deref())
                     .or(instance.group.label.as_deref())
-                    .unwrap_or(&instance.base_group),
+                    .unwrap_or(&instance.connector),
             );
         }
-        let tunable = selected.as_ref().filter(|instance| {
-            matches!(instance.connector.as_str(), "codex" | "opencode")
-                && instance.status != "ended"
-        });
-        self.coding.model.set_visible(direct && tunable.is_some());
+        let tunable = selected
+            .as_ref()
+            .filter(|instance| instance.status != "ended");
+        self.coding.model.set_visible(tunable.is_some());
         self.coding
             .model
             .set_sensitive(send_allowed && !pending && !sending && !uploading);
@@ -512,42 +481,14 @@ impl Desktop {
                 && (pending
                     || send_allowed && (count > 0 || !self.coding.message().trim().is_empty())),
         );
+        self.coding.attach.set_visible(direct || send_allowed);
         self.coding
             .attach
-            .set_visible(direct || send_allowed || managed.is_some());
-        self.coding.attach.set_sensitive(
-            !pending && !uploading && count < 32 && managed.is_none_or(|locked| !locked),
-        );
+            .set_sensitive(!pending && !uploading && count < 32);
         self.coding.clear_files.set_visible(count > 0);
         self.coding
             .clear_files
-            .set_sensitive(!pending && !uploading && managed.is_none_or(|locked| !locked));
-    }
-
-    fn render_project_receipt(&self, project: Option<&ProjectLaunch>) {
-        let mut previous = self.coding.displayed_project.borrow_mut();
-        if previous.as_ref() == project {
-            return;
-        }
-        *previous = project.cloned();
-        let receipt = &self.coding.project_receipt;
-        while let Some(child) = receipt.first_child() {
-            receipt.remove(&child);
-        }
-        if let Some(project) = project {
-            let url = web_link(
-                self.meta.borrow().as_ref(),
-                "formation",
-                &["projects", &project.project_id],
-                &[],
-            );
-            receipt.append(&reference_row(
-                &format!("Project created · {}", project.name),
-                &project.project_id,
-                url,
-            ));
-            receipt.append(&text(&project.delegation_status()));
-        }
+            .set_sensitive(!pending && !uploading);
     }
 
     fn send_input(self: &Rc<Self>) {

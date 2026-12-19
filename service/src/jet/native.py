@@ -325,11 +325,8 @@ def router(runtime):
                     "id": item["id"],
                     "sequence": index,
                     "kind": "input" if item["role"] == "user" else "result",
-                    "actor": {"kind": "commander" if item["role"] == "user" else "agent"},
                     "text": item["text"],
-                    "commander_text": item["text"] if item["role"] == "user" else None,
                     "at": item.get("at") or now(),
-                    "attachments": [],
                     "work": item.get("work"),
                 }
                 for index, item in enumerate(entries["items"], 1)

@@ -1,11 +1,7 @@
 //! Hangar records displayed in the fleet and Conversation views.
 
-use jet_client::{
-    api::{Meta, Reference, web_link},
-    coding::transcript::{Entry, Transcript},
-};
+use jet_client::{api::Reference, coding::transcript::Transcript};
 use serde::Deserialize;
-use std::fmt::Write as _;
 
 #[derive(Clone, Deserialize)]
 pub struct Instance {
@@ -14,8 +10,6 @@ pub struct Instance {
     pub node: Reference,
     pub group: Reference,
     pub template: Option<Reference>,
-    #[serde(default)]
-    pub base_group: String,
     pub workspace: String,
     pub connector: String,
     pub model: String,
@@ -25,7 +19,6 @@ pub struct Instance {
     #[serde(default)]
     pub waiting_for_decision: bool,
     pub reachability: String,
-    pub project_id: Option<String>,
     pub conversation_id: Option<String>,
     pub cluster_url: Option<String>,
 }
@@ -35,40 +28,6 @@ pub fn label(reference: &Reference) -> &str {
 }
 
 pub type Conversation = Transcript;
-
-pub fn entry_references(entry: &Entry, meta: Option<&Meta>) -> String {
-    let mut text = String::new();
-    if let Some(task) = &entry.task_ref {
-        let entry = task.entry_id.as_deref().map(|id| ("entry", id));
-        let url = web_link(
-            meta,
-            "formation",
-            &["tasks", &task.task_id],
-            entry.as_slice(),
-        );
-        let _ = writeln!(
-            text,
-            "Task {}",
-            url.as_ref()
-                .map_or(task.task_id.as_str(), |url| url.as_str())
-        );
-    }
-    for file in &entry.attachments {
-        let url = web_link(
-            meta,
-            "file_store",
-            &["files", &file.hash],
-            &[("filename", &file.filename)],
-        );
-        let _ = writeln!(
-            text,
-            "Attachment · {}{}",
-            file.filename,
-            url.map(|url| format!(" · {url}")).unwrap_or_default()
-        );
-    }
-    text
-}
 
 pub fn page_path(resource: &str, lifecycle: Option<&str>, cursor: Option<&str>) -> String {
     let mut query = url::form_urlencoded::Serializer::new(String::new());

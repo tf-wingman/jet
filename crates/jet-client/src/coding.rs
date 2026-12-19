@@ -18,7 +18,6 @@ use uuid::Uuid;
 pub struct CodingState {
     pub actions: Vec<String>,
     pub turn: Option<TurnReceipt>,
-    pub task_id: Option<String>,
     #[serde(default)]
     pub requests: Vec<Decision>,
 }
@@ -34,28 +33,6 @@ pub struct TurnReceipt {
     pub error_code: Option<String>,
     pub stop_reason: Option<String>,
     pub created_at: String,
-    pub project_launch: Option<ProjectLaunch>,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-pub struct ProjectLaunch {
-    pub project_id: String,
-    pub name: String,
-    pub request_id: Option<String>,
-    pub delegation_state: Option<String>,
-    pub delegation_error: Option<String>,
-}
-
-impl ProjectLaunch {
-    pub fn delegation_status(&self) -> String {
-        let state = self.delegation_state.as_deref().unwrap_or("none");
-        let mut status = format!("Manager request · {}", state.replace('_', " "));
-        if let Some(error) = &self.delegation_error {
-            status.push_str(" · ");
-            status.push_str(&error.replace('_', " "));
-        }
-        status
-    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -393,13 +370,15 @@ impl SettingsCommand {
     }
 
     pub async fn send<T: serde::de::DeserializeOwned>(&self, client: &ServiceClient) -> Result<T> {
-        client.command(
-            Method::PATCH,
-            &format!("instances/{}/settings", self.instance),
-            &json!({"actor": {"kind": "commander"}, "model": self.selection.model, "effort": self.selection.effort}),
-            &self.key.to_string(),
-            Some(&self.etag),
-        ).await
+        client
+            .command(
+                Method::PATCH,
+                &format!("instances/{}/settings", self.instance),
+                &json!({"model": self.selection.model, "effort": self.selection.effort}),
+                &self.key.to_string(),
+                Some(&self.etag),
+            )
+            .await
     }
 }
 
@@ -508,8 +487,7 @@ impl InstanceDraft {
         client: &ServiceClient,
         key: Uuid,
     ) -> Result<T> {
-        let mut body = serde_json::to_value(self)?;
-        body["actor"] = json!({"kind": "commander"});
+        let body = serde_json::to_value(self)?;
         client
             .command(Method::POST, "instances", &body, &key.to_string(), None)
             .await

@@ -126,7 +126,6 @@ pub fn apply(provider: &gtk::CssProvider, index: u32, zoom: u32) {
         .coding .coding-work {{ margin: 5px 0 8px 0; }}
         .coding .coding-work > box {{ padding: 4px 8px 4px 10px; }}
         .coding .coding-work label {{ font-size: 12px; color: {muted}; }}
-        .coding .prepared-input > button {{ min-width: 18px; min-height: 19px; padding: 0; color: {muted}; }}
         .coding .coding-excerpt {{ padding: 8px 12px; background: {composer}; }}
         .coding .coding-excerpt label {{ font-family: monospace; }}
         .coding .muted {{ color: {muted}; }}

@@ -1,5 +1,4 @@
 use crate::{Action, App, live::Control, markdown::Accent, model, timeline::Tone};
-use jet_client::api::web_link;
 use jet_client::coding::tool_name;
 use jet_terminal::{
     form::{Form, FormAction},
@@ -241,7 +240,6 @@ pub fn draw(frame: &mut Frame, app: &mut App, colors: SessionPalette) {
                 Line::from("o          Change model and reasoning (idle thread)"),
                 Line::from("s / b      Steer / Interrupt active turn"),
                 Line::from("d / u      Requests / Retry control"),
-                Line::from("w          Project or Task workflow"),
                 Line::from("c          Hangar connection"),
                 Line::from(format!("t          Next theme · {}", app.settings.theme)),
                 Line::from("q          Quit"),
@@ -256,17 +254,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, colors: SessionPalette) {
         );
         app.targets.clear();
     }
-    if let Some(dialog) = &mut app.managed.dialog {
-        app.targets = overlay(
-            frame,
-            body,
-            palette,
-            (&dialog.form, &mut dialog.details),
-            "Formation details · PgUp/PgDn",
-            7,
-            Action::ManagedForm,
-        );
-    } else if let Some(dialog) = &mut app.live_dialog {
+    if let Some(dialog) = &mut app.live_dialog {
         app.targets = overlay(
             frame,
             body,
@@ -308,7 +296,6 @@ fn footer(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
         .error
         .clone()
         .or_else(|| app.control_status.clone())
-        .or_else(|| app.managed.notice.clone())
         .unwrap_or_else(|| {
             if app.write.is_some() {
                 "Working…".into()
@@ -601,7 +588,7 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette) 
     };
     let width = usize::from(inner.width.saturating_sub(3)).max(1);
     let mut heading = Vec::new();
-    if app.prepared {
+    if app.details {
         for context in [
             format!(
                 "{} · {}",
@@ -612,9 +599,6 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette) 
             instance.id.clone(),
         ] {
             heading.push(Line::from(cell(&context, width)));
-        }
-        if let Some(project) = &instance.project_id {
-            heading.push(Line::from(cell(&format!("Project {project}"), width)));
         }
     }
     if app.reading
@@ -629,17 +613,10 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette) 
                 .style(palette.base().fg(palette.accent)),
             );
         }
-        if let Some(id) = &state.task_id
-            && app.managed.records.is_none()
-            && !app.managed.loading()
-        {
-            heading.push(Line::from(cell(&format!("Assigned Task {id}"), width)));
-        }
         if let Some(turn) = &state.turn
             && (app.active_turn()
                 || turn.error_code.is_some()
-                || turn.stop_reason.as_deref() == Some("cancelled")
-                || turn.project_launch.is_some())
+                || turn.stop_reason.as_deref() == Some("cancelled"))
         {
             let state = if turn.stop_reason.as_deref() == Some("cancelled") {
                 "cancelled"
@@ -653,41 +630,15 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette) 
             if turn.error_code.is_some() || state == "cancelled" {
                 heading.push(Line::from(cell(&status, width)));
             }
-            if let Some(project) = &turn.project_launch {
-                let url = web_link(
-                    app.meta.as_ref(),
-                    "formation",
-                    &["projects", &project.project_id],
-                    &[],
-                );
-                let id = url
-                    .as_ref()
-                    .map_or(project.project_id.as_str(), |url| url.as_str());
-                for row in [
-                    format!("Project created · {}", project.name),
-                    id.into(),
-                    project.delegation_status(),
-                ] {
-                    heading.push(Line::from(cell(&row, width)));
-                }
-            }
         }
     }
-    if app.reading {
-        heading.extend(
-            app.managed
-                .summary()
-                .into_iter()
-                .map(|text| Line::from(cell(&text, width))),
-        );
-        if let Some(count) = app
+    if app.reading
+        && let Some(count) = app
             .draft()
             .map(|draft| draft.attachments.len())
             .filter(|count| *count > 0)
-            && app.managed.attachments_enabled()
-        {
-            heading.push(Line::from(format!("Attachments · {count}")));
-        }
+    {
+        heading.push(Line::from(format!("Attachments · {count}")));
     }
     if app.reading
         && let Some(error) = &app.live.unavailable
@@ -880,12 +831,6 @@ fn turn_buttons(app: &App) -> Vec<(&'static str, Action)> {
                 "[d Decisions]"
             };
             buttons.insert(0, (label, Action::Decisions(turn.request_id.clone())));
-        }
-    }
-    if let Some(target) = &app.managed.target {
-        buttons.push(("[w Work]", Action::Manage(target.clone())));
-        if app.managed.attachments_enabled() {
-            buttons.push(("[a Attach]", Action::Attach));
         }
     }
     if app

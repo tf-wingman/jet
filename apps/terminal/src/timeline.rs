@@ -3,7 +3,6 @@
 use crate::{
     App,
     markdown::{self, Accent, Fragments},
-    model,
 };
 use anyhow::Result;
 use jet_client::coding::{
@@ -21,7 +20,6 @@ use tokio::task::JoinHandle;
 pub enum Disclosure {
     Work(String),
     Item(String, String, Option<usize>),
-    Prepared(u64),
     Conversation(u64),
 }
 
@@ -135,18 +133,6 @@ impl Builder {
             for line in entry.content().lines() {
                 self.row(line, Tone::Failed, None);
             }
-        }
-        if let Some(prepared) = entry.prepared()
-            && detailed
-        {
-            let key = Disclosure::Prepared(entry.sequence);
-            let open = app.timeline.open.contains(&key);
-            self.disclosure("Prepared input", key, open, Tone::Detail);
-            self.row(prepared, Tone::Detail, None);
-        }
-        let references = model::entry_references(entry, app.meta.as_ref());
-        if !references.is_empty() {
-            self.row(references.trim_end(), Tone::Detail, None);
         }
         self.row("", Tone::Body, None);
     }
@@ -270,7 +256,7 @@ impl App {
                     }
                 }
                 for entry in group {
-                    output.entry(self, entry, entry.activity() || self.prepared);
+                    output.entry(self, entry, entry.activity() || self.details);
                 }
             }
         }

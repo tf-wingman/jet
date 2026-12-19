@@ -403,11 +403,7 @@ impl Creation {
 
 impl App {
     pub(super) fn model_settings_available(&self) -> bool {
-        self.can_send()
-            && self
-                .current()
-                .is_some_and(|instance| matches!(instance.connector.as_str(), "codex" | "opencode"))
-            && self.draft().is_none_or(|draft| draft.pending.is_none())
+        self.can_send() && self.draft().is_none_or(|draft| draft.pending.is_none())
     }
 
     pub(super) fn model_settings_form(&mut self) {
@@ -459,12 +455,11 @@ impl App {
         self.coding = None;
         self.live.close();
         self.timeline = Default::default();
-        self.managed.clear();
         self.live_dialog = None;
         self.control_status = None;
         self.poll_at = None;
         self.composing = false;
-        self.prepared = false;
+        self.details = false;
     }
 
     pub(super) fn poll_thread(&mut self) {
@@ -506,14 +501,7 @@ impl App {
         {
             return false;
         }
-        self.can_send()
-            || self.draft().is_some() && self.managed.target.is_none()
-            || self.current().is_some_and(|instance| {
-                matches!(
-                    instance.base_group.as_str(),
-                    "direct" | "wingman" | "coordinator"
-                ) && self.coding_enabled
-            })
+        self.coding_enabled || self.draft().is_some()
     }
 
     pub(super) fn compose(&mut self) {
@@ -559,11 +547,8 @@ impl App {
     pub(super) fn attach(&mut self) {
         if !self.reading
             || self.write.is_some()
-            || (!self.can_send() && !self.managed.attachments_enabled())
+            || !self.can_send()
             || self.draft().is_some_and(|draft| draft.pending.is_some())
-            || self
-                .scope()
-                .is_some_and(|scope| self.pending_managed.contains_key(&scope))
         {
             return;
         }
@@ -600,7 +585,6 @@ impl App {
                 self.error = Some(error.to_string());
             }
             WriteReply::Live(scope, result) => self.live_reply(scope, result),
-            WriteReply::Managed(scope, result) => self.managed_reply(scope, result),
             WriteReply::Sent(scope, Ok(receipt)) => {
                 self.drafts.remove(&scope);
                 if self.reading && self.scope().as_ref() == Some(&scope) {

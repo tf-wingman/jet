@@ -1,4 +1,4 @@
-use super::{Attachment, work::WorkSummary};
+use super::work::WorkSummary;
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::Deserialize;
 use std::fmt::Write as _;
@@ -16,25 +16,8 @@ pub struct Entry {
     pub sequence: u64,
     pub kind: String,
     pub at: String,
-    pub actor: Actor,
-    pub actor_label: Option<String>,
     pub text: String,
-    pub commander_text: Option<String>,
-    pub source_text: Option<String>,
     pub work: Option<WorkSummary>,
-    pub attachments: Vec<Attachment>,
-    pub task_ref: Option<TaskReference>,
-}
-
-#[derive(Deserialize)]
-pub struct Actor {
-    pub kind: String,
-}
-
-#[derive(Deserialize)]
-pub struct TaskReference {
-    pub task_id: String,
-    pub entry_id: Option<String>,
 }
 
 impl Transcript {
@@ -52,7 +35,7 @@ impl Transcript {
 
 impl Entry {
     pub fn prompt(&self) -> bool {
-        self.kind == "input" && self.actor.kind == "commander"
+        self.kind == "input"
     }
 
     pub fn reply(&self) -> bool {
@@ -67,22 +50,7 @@ impl Entry {
     }
 
     pub fn content(&self) -> &str {
-        self.commander_text
-            .as_deref()
-            .or(self.source_text.as_deref())
-            .unwrap_or_else(|| {
-                if self.prompt() && self.text.starts_with("Wingman agent:") {
-                    self.text
-                        .split_once("\n\nCommander message:\n")
-                        .map_or("", |(_, text)| text)
-                } else {
-                    &self.text
-                }
-            })
-    }
-
-    pub fn prepared(&self) -> Option<&str> {
-        (self.content() != self.text).then_some(&self.text)
+        &self.text
     }
 }
 

@@ -1,6 +1,5 @@
 mod direct;
 mod live;
-mod managed;
 mod markdown;
 mod model;
 mod session;
@@ -28,7 +27,6 @@ use jet_terminal::{
     theme::{ColorDepth, THEMES},
 };
 use live::{Control, Dialog, Live, Pending, Receipt, Update};
-use managed::{Command as ManagedCommand, Managed, PageMove, Receipt as ManagedReceipt, Target};
 use model::{Conversation, Instance, page_path};
 use ratatui::{layout::Position, widgets::ListState};
 use session::{LastThread, Options, ThemePicker};
@@ -49,7 +47,7 @@ enum Action {
     Theme,
     ChooseTheme(&'static str),
     MenuItem(usize),
-    Prepared,
+    Details,
     Refresh,
     Connection,
     AddSsh,
@@ -66,8 +64,6 @@ enum Action {
     Decisions(String),
     RetryControl,
     LiveForm(FormAction),
-    Manage(Target),
-    ManagedForm(FormAction),
     Form(FormAction),
 }
 
@@ -108,7 +104,6 @@ enum WriteReply {
     SshAdded(Result<jet_client::ssh::VerifiedHost>),
     Settings(Result<Instance>),
     Live(Scope, Result<Receipt>),
-    Managed(Scope, Result<ManagedReceipt>),
 }
 
 #[derive(Clone, Copy)]
@@ -137,13 +132,9 @@ struct App {
     poll_at: Option<Instant>,
     drafts: HashMap<Scope, Draft>,
     composing: bool,
-    prepared: bool,
+    details: bool,
     file_store: ConnectionSettings,
     configured_file_store: ConnectionSettings,
-    formation_settings: ConnectionSettings,
-    configured_formation: ConnectionSettings,
-    managed: Managed,
-    pending_managed: HashMap<Scope, ManagedCommand>,
     form_mode: FormMode,
     creation: Option<Creation>,
     model_settings: Option<SettingsEditor>,
@@ -193,14 +184,6 @@ impl App {
                 .as_deref(),
             file_store.url.as_deref(),
         );
-        let mut formation_settings = profile::load(&path, &args.profile, Service::Formation)?;
-        formation_settings.url = profile::resolve_endpoint(
-            None,
-            std::env::var(Service::Formation.environment_key())
-                .ok()
-                .as_deref(),
-            formation_settings.url.as_deref(),
-        );
         let prefs = path.with_extension("coding-terminal.toml");
         let saved = profile::load(&prefs, &args.profile, Service::Hangar)?;
         let mut settings = saved.clone();
@@ -237,13 +220,9 @@ impl App {
             poll_at: None,
             drafts: HashMap::new(),
             composing: false,
-            prepared: false,
+            details: false,
             configured_file_store: file_store.clone(),
             file_store,
-            configured_formation: formation_settings.clone(),
-            formation_settings,
-            managed: Managed::default(),
-            pending_managed: HashMap::new(),
             form_mode: FormMode::Connection,
             creation: None,
             model_settings: None,
@@ -404,10 +383,8 @@ impl App {
                 self.coding_enabled = meta.capabilities.iter().any(|item| item == "coding_turns");
                 self.deployment = model::label(&meta.deployment).into();
                 self.file_store = self.configured_file_store.clone();
-                self.formation_settings = self.configured_formation.clone();
                 if let Some(cluster) = client.saved_cluster() {
                     self.file_store.url = Some(cluster.clone());
-                    self.formation_settings.url = Some(cluster);
                 }
                 self.client = Some(client);
                 self.meta = Some(meta);
@@ -618,18 +595,10 @@ impl App {
             self.error = None;
         }
         self.coding = Some(state);
-        self.sync_managed();
         if focus_new_editor && self.can_send() {
             self.compose();
         }
         self.refresh_timeline();
-        if changed
-            && matches!(self.managed.target, Some(Target::Task(_)))
-            && !self.managed.loading()
-        {
-            self.managed
-                .load(&self.formation_settings, PageMove::Current);
-        }
     }
 
     fn on_live_update(&mut self, update: Update) {
@@ -914,24 +883,20 @@ impl App {
         self.rail = None;
         let id = instance.id.clone();
         self.file_store = self.configured_file_store.clone();
-        self.formation_settings = self.configured_formation.clone();
         let cluster = instance
             .cluster_url
             .clone()
             .or_else(|| self.client.as_ref().and_then(ServiceClient::saved_cluster));
         if let Some(cluster) = cluster {
             self.file_store.url = Some(cluster.clone());
-            self.formation_settings.url = Some(cluster);
         } else if self
             .meta
             .as_ref()
             .is_some_and(|meta| meta.service == Service::Jet)
         {
             self.file_store.url = Some(format!("ssh-files:{id}"));
-            self.formation_settings.url = None;
         }
         self.inspected = Some(instance);
-        self.sync_managed();
         if let Some(index) = self
             .fleet
             .as_ref()
@@ -1009,7 +974,7 @@ impl App {
         ];
         if self.reading {
             if self.file_store.url.is_some()
-                && (self.can_send() || self.managed.attachments_enabled())
+                && self.can_send()
                 && self.draft().is_none_or(|draft| draft.pending.is_none())
             {
                 commands.push(("Attach file", Action::Attach));
@@ -1036,16 +1001,13 @@ impl App {
                     commands.push(("Turn requests", Action::Decisions(turn.request_id.clone())));
                 }
             }
-            if let Some(target) = &self.managed.target {
-                commands.push(("Formation work", Action::Manage(target.clone())));
-            }
             if self
                 .scope()
                 .is_some_and(|scope| self.pending_control.contains_key(&scope))
             {
                 commands.push(("Retry turn control", Action::RetryControl));
             }
-            commands.push(("Prepared input", Action::Prepared));
+            commands.push(("Thread details", Action::Details));
         }
         commands.extend([
             (
@@ -1088,8 +1050,8 @@ impl App {
                 self.theme_picker = Some(ThemePicker::new(&self.settings.theme, false))
             }
             Action::ChooseTheme(theme) => self.change_theme(theme),
-            Action::Prepared => {
-                self.prepared = !self.prepared;
+            Action::Details => {
+                self.details = !self.details;
                 self.refresh_timeline();
             }
             Action::Refresh if self.client.is_none() => self.connect(),
@@ -1098,8 +1060,6 @@ impl App {
                     self.poll_at = Some(Instant::now());
                 }
                 self.load_transcript(Direction::First);
-                self.managed
-                    .load(&self.formation_settings, PageMove::Current);
             }
             Action::Refresh => self.fleet(Direction::First),
             Action::Help => self.help = !self.help,
@@ -1124,8 +1084,6 @@ impl App {
             Action::Decisions(id) => self.decisions_dialog(Some(&id)),
             Action::RetryControl => self.retry_control(),
             Action::LiveForm(action) => self.live_form_action(action, column, width),
-            Action::Manage(target) => self.open_managed(Some(&target)),
-            Action::ManagedForm(action) => self.managed_form_action(action, column, width),
             Action::Form(action) => self.form_action(action, column, width),
         }
     }
@@ -1161,10 +1119,6 @@ impl App {
                 }
                 _ => {}
             }
-            return true;
-        }
-        if self.managed.dialog.is_some() {
-            self.managed_key(key);
             return true;
         }
         if let Some(dialog) = &mut self.live_dialog {
@@ -1296,7 +1250,6 @@ impl App {
             KeyCode::Char('b') if self.reading => self.control_dialog(Control::Interrupt, None),
             KeyCode::Char('d') if self.reading => self.decisions_dialog(None),
             KeyCode::Char('u') if self.reading => self.action(Action::RetryControl, 0, 0),
-            KeyCode::Char('w') if self.reading => self.open_managed(None),
             KeyCode::Char('x') if self.reading => {
                 if let Some(scope) = self.scope()
                     && let Some(draft) = self.drafts.get_mut(&scope)
@@ -1305,7 +1258,7 @@ impl App {
                     draft.attachments.pop();
                 }
             }
-            KeyCode::Char('p') if self.reading => self.action(Action::Prepared, 0, 0),
+            KeyCode::Char('p') if self.reading => self.action(Action::Details, 0, 0),
             KeyCode::Char('l') if self.reading => self.action(Action::Rail, 0, 0),
             KeyCode::Tab | KeyCode::BackTab if self.reading => {
                 self.select_disclosure(key.code == KeyCode::BackTab)
@@ -1403,13 +1356,6 @@ async fn run(args: Options) -> Result<()> {
                         app.update_work(request, result);
                     }
                 }
-            result = async { app.managed.job.as_mut().expect("pending Formation read").await },
-                if app.managed.job.is_some() => {
-                    app.managed.job = None;
-                    app.managed_loaded(result.map_err(|e| anyhow!(e)).and_then(|r| r));
-                }
-            _ = async { tokio::time::sleep_until(app.managed.due.expect("scheduled Formation read")).await },
-                if app.managed.due.is_some() => app.managed.load(&app.formation_settings, PageMove::Current),
             result = async { app.write.as_mut().expect("pending command").await }, if app.write.is_some() => {
                 app.write = None;
                 match result {
@@ -1442,10 +1388,6 @@ async fn run(args: Options) -> Result<()> {
                     Event::Paste(text) => {
                         if let Some(picker) = &mut app.theme_picker {
                             picker.paste(&text);
-                        } else if let Some(dialog) = &mut app.managed.dialog {
-                            if dialog.accepts_text() {
-                                dialog.form.paste(&text);
-                            }
                         } else if let Some(dialog) = &mut app.live_dialog {
                             dialog.paste(&text);
                         } else if let Some(form) = &mut app.form {
@@ -1500,7 +1442,6 @@ async fn run(args: Options) -> Result<()> {
     }
     app.stop_read();
     app.live.close();
-    app.managed.clear();
     Ok(())
 }
 
