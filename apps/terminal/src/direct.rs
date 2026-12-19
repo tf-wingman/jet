@@ -266,12 +266,11 @@ pub struct Creation {
 }
 
 impl Creation {
-    pub async fn load(client: &ServiceClient) -> Result<Self> {
+    pub async fn load(client: &ServiceClient) -> Result<Option<Self>> {
         let catalog = ConnectionCatalog::load(client).await?;
-        ensure!(
-            !catalog.targets.is_empty(),
-            "Add a connection before creating a thread"
-        );
+        if catalog.targets.is_empty() {
+            return Ok(None);
+        }
         let mut creation = Self {
             catalog,
             selected: 0,
@@ -279,7 +278,7 @@ impl Creation {
             pending: None,
         };
         creation.reset_model();
-        Ok(creation)
+        Ok(Some(creation))
     }
 
     fn reset_model(&mut self) {
@@ -424,7 +423,7 @@ impl App {
         self.stop_read();
         self.error = None;
         self.job = Some(tokio::spawn(async move {
-            Ok(Reply::Catalog(Box::new(Creation::load(&client).await?)))
+            Ok(Reply::Catalog(Creation::load(&client).await?.map(Box::new)))
         }));
     }
 

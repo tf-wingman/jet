@@ -46,6 +46,7 @@ impl Desktop {
             }
             app.new_instance.set_sensitive(true);
             match result {
+                Ok(catalog) if catalog.targets.is_empty() => app.add_host(),
                 Ok(catalog) => Form::present(&app, catalog, owner, meta.deployment.id),
                 Err(error) => set_status(
                     &app.fleet_status,
@@ -177,13 +178,6 @@ impl Form {
         if let Some(target) = self.catalog.targets.get(self.target.selected() as usize) {
             self.models
                 .set(target.models.clone(), &Selection::default());
-        } else {
-            self.create.set_sensitive(false);
-            set_status(
-                &self.status,
-                "Add a connection before creating a thread.",
-                true,
-            );
         }
     }
 

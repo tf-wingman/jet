@@ -79,7 +79,7 @@ enum Reply {
     Fleet(Page<Instance>, Option<String>, Direction),
     Transcript(Conversation, Option<String>),
     Coding(CodingState, Option<Box<Instance>>),
-    Catalog(Box<Creation>),
+    Catalog(Option<Box<Creation>>),
     Initial(Box<InitialThread>),
     Settings(Box<SettingsEditor>),
 }
@@ -455,7 +455,8 @@ impl App {
                     self.poll_at = Some(Instant::now() + Duration::from_secs(2));
                 }
             }
-            Ok(Reply::Catalog(creation)) => {
+            Ok(Reply::Catalog(None)) => self.ssh_form(),
+            Ok(Reply::Catalog(Some(creation))) => {
                 self.form_mode = FormMode::Creation;
                 self.form = Some(creation.form());
                 self.creation = Some(*creation);

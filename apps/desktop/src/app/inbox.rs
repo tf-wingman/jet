@@ -459,8 +459,9 @@ fn section_label(name: &str) -> gtk::Label {
 
 fn matches_query(instance: &Instance, query: &str) -> bool {
     let fields = format!(
-        "{} {} {}",
+        "{} {} {} {}",
         instance.label,
+        instance.tool_name,
         instance.workspace,
         instance
             .target
@@ -494,7 +495,7 @@ fn instance_row(instance: &Instance) -> gtk::Button {
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("/");
-    let meta = ellipsized(&format!("{workspace} · {host}"));
+    let meta = ellipsized(&format!("{workspace} · {host} · {}", instance.tool_name));
     meta.add_css_class("muted");
     lines.append(&meta);
     row.append(&lines);

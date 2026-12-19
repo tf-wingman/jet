@@ -221,21 +221,21 @@ pub fn draw(frame: &mut Frame, app: &mut App, colors: SessionPalette) {
         frame.render_widget(
             Paragraph::new(vec![
                 Line::from("↑↓ / j k   Select or scroll"),
-                Line::from("Enter / →  Open Conversation"),
-                Line::from("Esc / ←    Back to fleet"),
+                Line::from("Enter / →  Open thread"),
+                Line::from("Esc / ←    Back to threads"),
                 Line::from("[ / ]      Earlier or later page"),
-                Line::from("PgUp/Dn    Fleet pages or scroll by a screen"),
+                Line::from("PgUp/Dn    Page through threads or messages"),
                 Line::from("Home / End Start or end"),
-                Line::from("r          Refresh fleet or open latest messages"),
-                Line::from("h          Open / ended instances"),
-                Line::from("n          New thread"),
+                Line::from("r          Refresh threads or open latest messages"),
+                Line::from("h          Open / ended threads"),
+                Line::from("n          New thread or first connection"),
                 Line::from("i          Edit message"),
                 Line::from("a / x      Attach file / Remove last attachment"),
                 Line::from("Ctrl-S     Send or recover submission"),
-                Line::from(
-                    "Tab / Enter  Select and expand one work item
-                l          Toggle thread list on wide terminals",
-                ),
+                Line::from("Tab / Enter  Select and expand one work item"),
+                Line::from("l          Toggle thread list"),
+                Line::from("p          Thread details"),
+                Line::from("Ctrl-P     Commands, including Add SSH connection"),
                 Line::from("o          Change model and reasoning (idle thread)"),
                 Line::from("s / b      Steer / Interrupt active turn"),
                 Line::from("d / u      Requests / Retry control"),
@@ -482,7 +482,7 @@ fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
     });
     let Some(page) = &app.fleet else {
         let message = if app.job.is_some() {
-            "Loading fleet…"
+            "Loading threads…"
         } else {
             "Reconnect to Jet."
         };
@@ -490,10 +490,7 @@ fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
         return;
     };
     if page.items.is_empty() {
-        frame.render_widget(
-            Paragraph::new("No instances.").style(palette.base()),
-            rows[1],
-        );
+        frame.render_widget(Paragraph::new("No threads.").style(palette.base()), rows[1]);
     } else {
         let width = rows[1].width.saturating_sub(2) as usize;
         let items = page.items.iter().map(|i| {
@@ -509,7 +506,10 @@ fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
             let name = cell(&caption, width);
             let location = model::label(&i.target);
             let host = location.rsplit_once('@').map_or(location, |(_, host)| host);
-            let host = cell(&format!("{host} · {}", i.workspace), width);
+            let host = cell(
+                &format!("{host} · {} · {}", i.tool_name, i.workspace),
+                width,
+            );
             ListItem::new(vec![
                 Line::from(name).style(palette.base().add_modifier(Modifier::BOLD)),
                 Line::from(host).style(palette.base().fg(palette.muted)),
@@ -670,7 +670,7 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette) 
     );
     if !app.reading {
         frame.render_widget(
-            Paragraph::new("Enter to open Conversation").style(palette.base().fg(palette.accent)),
+            Paragraph::new("Enter to open thread").style(palette.base().fg(palette.accent)),
             rows[1],
         );
     } else if instance.conversation_id.is_none() {
