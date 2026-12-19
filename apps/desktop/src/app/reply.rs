@@ -1,4 +1,4 @@
-use super::{text, work::WorkRow};
+use super::{snippet_scroller, text, work::WorkRow};
 use crate::theme;
 use jet_client::coding::highlight::{Ink, Palette, highlight};
 use jet_client::coding::transcript::{Entry, ReplyBlock, reply_blocks};
@@ -156,13 +156,7 @@ fn code_block(language: &str, source: String) -> gtk::Box {
             }
         });
     });
-    let scroll = gtk::ScrolledWindow::builder()
-        .hexpand(true)
-        .propagate_natural_height(true)
-        .max_content_height(480)
-        .child(&code)
-        .build();
-    panel.append(&scroll);
+    panel.append(&snippet_scroller(&code));
     panel
 }
 

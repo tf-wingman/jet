@@ -221,13 +221,8 @@ fn work_detail(
         }
         content.append(&line);
     }
-    let scroll = gtk::ScrolledWindow::builder()
-        .propagate_natural_height(true)
-        .max_content_height(300)
-        .child(&content)
-        .build();
     let body = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    body.append(&scroll);
+    body.append(&snippet_scroller(&content));
     let copy = gtk::Button::with_label("Copy excerpt");
     copy.add_css_class("flat");
     copy.set_halign(gtk::Align::Start);
@@ -259,5 +254,50 @@ impl Desktop {
         row.place(parent);
         row.update(summary);
         Some(row.widget.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gtk::test]
+    #[ignore = "requires a GTK display"]
+    fn expanded_output_and_diffs_use_their_full_preview_height() {
+        let timeline = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        timeline.append(&text(&"Earlier output\n".repeat(60)));
+        let details = [false, true].map(|diff| {
+            let lines = if diff {
+                "+added\n-removed\n"
+            } else {
+                "output\n"
+            };
+            let detail = work_detail(
+                "item",
+                "Details",
+                &lines.repeat(50),
+                diff,
+                &Default::default(),
+            );
+            timeline.append(&detail);
+            detail
+        });
+        let scroll = transcript_scroller(&timeline);
+        scroll.allocate(640, 360, -1, None);
+        for detail in &details {
+            detail.set_expanded(true);
+        }
+        scroll.allocate(640, 360, -1, None);
+        for detail in details {
+            let preview = detail
+                .child()
+                .unwrap()
+                .first_child()
+                .unwrap()
+                .downcast::<gtk::ScrolledWindow>()
+                .unwrap();
+            assert_eq!(preview.allocated_height(), preview.max_content_height());
+            assert!(preview.vadjustment().upper() > preview.vadjustment().page_size());
+        }
     }
 }

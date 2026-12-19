@@ -171,8 +171,10 @@ pub fn apply(provider: &gtk::CssProvider, index: u32, zoom: u32) {
         .coding .coding-work {{ margin: 5px 0 8px 0; }}
         .coding .coding-work > box {{ padding: 4px 8px 4px 10px; }}
         .coding .coding-work label {{ font-size: 12px; color: {muted}; }}
-        .coding .coding-excerpt {{ padding: 8px 12px; background: {composer}; }}
-        .coding .coding-excerpt label {{ font-family: monospace; }}
+        .coding .coding-excerpt {{ padding: 12px 16px; background: {composer}; }}
+        .coding .coding-excerpt label, .coding .timeline .reply-source {{
+            font-family: monospace; font-size: 14px; line-height: 1.45;
+        }}
         .coding .muted {{ color: {muted}; }}
         .coding .coding-error {{ color: {error}; }}
         .coding .coding-added {{ color: {good}; }}
@@ -191,7 +193,7 @@ pub fn apply(provider: &gtk::CssProvider, index: u32, zoom: u32) {
         .coding .reply-code-bar {{ border-bottom: 1px solid {edge}; padding: 4px 10px; }}
         .coding .timeline .reply-code-bar label {{ font-size: 12px; color: #{heading:06x}; font-weight: 600; }}
         .coding .reply-code-bar button {{ min-height: 25px; padding: 1px 6px; }}
-        .coding .timeline .reply-source {{ font-family: monospace; line-height: 1.35; padding: 12px 16px; }}
+        .coding .timeline .reply-source {{ padding: 12px 16px; }}
         .coding .coding-table {{ margin: 7px 0; }}
         .coding .coding-table .table-cell {{ padding: 5px 9px; border-bottom: 1px solid {edge}; }}
         .coding .coding-table .table-heading {{ color: #{heading:06x}; font-weight: 600; background: {composer}; }}

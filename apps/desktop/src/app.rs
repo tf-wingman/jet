@@ -1128,6 +1128,15 @@ fn transcript_scroller(timeline: &gtk::Box) -> gtk::ScrolledWindow {
     scroller(&viewport)
 }
 
+fn snippet_scroller(content: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
+    gtk::ScrolledWindow::builder()
+        .hexpand(true)
+        .propagate_natural_height(true)
+        .max_content_height(480)
+        .child(content)
+        .build()
+}
+
 fn set_status(label: &gtk::Label, value: &str, error: bool) {
     label.set_text(value);
     if error {
