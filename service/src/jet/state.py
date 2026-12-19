@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid5
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .ssh import validate_alias
 
@@ -33,8 +33,8 @@ class SshSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     label: str = Field(min_length=1, max_length=100)
     alias: str
-    provider: Literal["codex", "opencode"]
-    port: int = Field(default=49374, ge=1, le=65535)
+    provider: str
+    port: int | None = Field(default=None, ge=1, le=65535)
     password_file: Path | None = None
 
     @field_validator("alias")
@@ -42,16 +42,33 @@ class SshSettings(BaseModel):
     def alias_is_valid(cls, value):
         return validate_alias(value)
 
+    @model_validator(mode="after")
+    def check_connector(self):
+        adapter = self.connector
+        if adapter.default_port is None:
+            self.port = None
+        elif self.port is None:
+            self.port = adapter.default_port
+        if not adapter.password_required:
+            self.password_file = None
+        return self
+
+    @property
+    def connector(self):
+        from .connectors import connector
+
+        return connector(self.provider)
+
     def password(self):
         if self.password_file is None:
-            raise ValueError("Select a private file containing the OpenCode service password.")
+            raise ValueError("Select a private file containing the coding tool password.")
         with self.password_file.open("r", encoding="utf-8") as stream:
             mode = os.fstat(stream.fileno())
             if mode.st_uid != os.getuid() or mode.st_mode & 0o077:
-                raise ValueError("The OpenCode password file must be private to this user.")
+                raise ValueError("The password file must be private to this user.")
             value = stream.read(8193).rstrip("\r\n")
         if not value or len(value) > 8192:
-            raise ValueError("The OpenCode service password is empty or too large.")
+            raise ValueError("The coding tool password is empty or too large.")
         return value
 
 
@@ -63,7 +80,10 @@ class Target(SshSettings):
     registration: Registration = "enabled"
 
     def public(self):
-        return self.model_dump(mode="json", exclude={"password_file"})
+        return {
+            **self.model_dump(mode="json", exclude={"password_file"}),
+            "connector": self.connector.describe(),
+        }
 
 
 def data_directory(variable, default):
@@ -119,9 +139,7 @@ class State:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as error:
-                raise RuntimeError(
-                    "Another Jet process already owns this profile."
-                ) from error
+                raise RuntimeError("Another Jet process already owns this profile.") from error
             yield cls(config, state)
 
     def add(self, target: Target):
@@ -131,7 +149,7 @@ class State:
                 and target.hostname == existing.hostname
                 and target.provider == existing.provider
             )
-            if same_account and (target.provider == "codex" or target.port == existing.port):
+            if same_account and (target.port == existing.port):
                 if existing.registration == "detached":
                     return self.save_target(target.model_copy(update={"id": existing.id}))
                 raise Conflict(f"The selected remote runtime is already saved as {existing.label}.")

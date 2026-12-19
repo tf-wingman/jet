@@ -1,0 +1,165 @@
+"""The contract between Jet's session runtime and a coding tool over SSH."""
+
+from abc import ABC, abstractmethod
+from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager
+from pathlib import Path
+from typing import TYPE_CHECKING
+from uuid import UUID
+
+from .. import ssh
+
+if TYPE_CHECKING:
+    from ..state import SshSettings
+
+
+class ConnectorError(RuntimeError):
+    """An explicit provider error. Server errors may follow an accepted write."""
+
+    status = 400
+
+
+class Disconnected(RuntimeError):
+    """The provider did not confirm the outcome of a request."""
+
+
+class Connector[Remote](ABC):
+    """Stateless adapter. Connections, turns and credentials belong to one target."""
+
+    id: str
+    name: str
+    default_port: int | None = None
+    password_required = False
+    native_archive = False
+    retry_create = False
+    actions: tuple[str, ...] = ()
+
+    def describe(self):
+        return {
+            "id": self.id,
+            "name": self.name,
+            "default_port": self.default_port,
+            "password_required": self.password_required,
+            "native_archive": self.native_archive,
+            "actions": self.actions,
+        }
+
+    @abstractmethod
+    async def identity(self, settings: SshSettings) -> tuple[str, str]: ...
+
+    @abstractmethod
+    async def start(self, settings: SshSettings) -> None: ...
+
+    @abstractmethod
+    async def workspace(self, settings: SshSettings, path: str) -> str: ...
+
+    @abstractmethod
+    async def stage(self, files, target, inputs) -> list: ...
+
+    @abstractmethod
+    async def release(self, files, target, path) -> bool: ...
+
+    @abstractmethod
+    def connect(self, settings: SshSettings) -> AbstractAsyncContextManager[Remote]: ...
+
+    @abstractmethod
+    async def probe(self, remote: Remote) -> str: ...
+
+    @abstractmethod
+    async def directory(
+        self, remote: Remote, cursor, archived: bool
+    ) -> tuple[list, str | None]: ...
+
+    @abstractmethod
+    async def read(self, remote: Remote, thread: str) -> dict: ...
+
+    @abstractmethod
+    async def history(
+        self, remote: Remote, thread: str, cursor, attach_work
+    ) -> tuple[list, str | None]: ...
+
+    @abstractmethod
+    async def manage(self, remote: Remote, thread: str, changes: dict) -> dict: ...
+
+    @abstractmethod
+    async def models(
+        self, remote: Remote, settings: SshSettings, workspace: str | None
+    ) -> list: ...
+
+    @abstractmethod
+    async def create(
+        self, remote: Remote, workspace: str, title: str, key: UUID, model: str | None
+    ) -> dict: ...
+
+    @abstractmethod
+    async def run(
+        self,
+        remote: Remote,
+        thread: str,
+        turn: dict,
+        model: str | None,
+        effort: str | None,
+        stage: Callable[[], Awaitable[list[tuple[Path, str]]]],
+        record: Callable,
+    ) -> None:
+        """Stage inputs after validation and report durable state changes via record."""
+
+    @abstractmethod
+    async def find_turn(
+        self, remote: Remote, thread: str, key: UUID
+    ) -> tuple[str, dict] | None: ...
+
+    @abstractmethod
+    async def answer(
+        self, remote: Remote, thread: str, turn_id: str, decision: dict, choice: str | None
+    ) -> bool:
+        """Return False if this decision no longer belongs to the active turn."""
+
+    async def control(
+        self, remote: Remote, thread: str, turn_id: str, key: UUID, action: str, text: str | None
+    ):
+        raise ValueError("This tool does not support the selected control.")
+
+
+class SshConnector[Remote](Connector[Remote]):
+    """SSH transport shared by tools running on a remote account."""
+
+    start_command: str
+
+    async def identity(self, settings):
+        result = (await ssh.command(settings.alias, "id -un && uname -n")).strip().splitlines()
+        if len(result) != 2 or not all(result):
+            raise ssh.SshError("The remote account and hostname could not be verified.")
+        return result[0], result[1]
+
+    async def start(self, settings):
+        try:
+            await ssh.command(settings.alias, self.start_command)
+        except ssh.SshError as error:
+            raise ssh.SshError("The selected coding runtime did not confirm startup.") from error
+
+    async def workspace(self, settings, path):
+        return await ssh.workspace(settings.alias, path)
+
+    async def stage(self, files, target, inputs):
+        return await files.remote(target, inputs)
+
+    async def release(self, files, target, path):
+        return await files.remove_remote(target, path)
+
+
+def selected_choice(decision, choice):
+    if choice not in {item["id"] for item in decision["prompt"]["choices"]}:
+        raise ValueError("Choose an offered response.")
+    return {"decision": choice}
+
+
+def summary(id, title, workspace, updated, activity=None):
+    return {
+        "id": id,
+        "title": title or "New thread",
+        "workspace": workspace,
+        "updated": updated,
+        "activity": activity,
+        "archived": False,
+    }

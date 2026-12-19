@@ -1,0 +1,267 @@
+import asyncio
+from uuid import uuid5
+
+from ...state import Conflict
+from ...work import command, excerpt, files, status
+from ..base import SshConnector, selected_choice, summary
+from .client import Codex, CodexDisconnected
+
+
+def thread_summary(native):
+    return summary(
+        native["id"],
+        native.get("name") or native.get("preview"),
+        native["cwd"],
+        native.get("updatedAt"),
+        native.get("status", {}).get("type"),
+    )
+
+
+class CodexConnector(SshConnector[Codex]):
+    id = "codex"
+    name = "Codex"
+    start_command = "codex app-server daemon start"
+    native_archive = True
+    actions = ("interrupt", "steer")
+
+    def connect(self, settings):
+        return Codex.connect(settings.alias)
+
+    async def probe(self, remote):
+        account = await remote.call("account/read", {"refreshToken": False})
+        if account.get("requiresOpenaiAuth") and not account.get("account"):
+            raise ValueError("Sign in to Codex on the selected host.")
+        return remote.version
+
+    async def directory(self, remote, cursor, archived):
+        page = await remote.list_threads(cursor, archived=archived)
+        return [thread_summary(row) for row in page["data"]], page["nextCursor"]
+
+    async def read(self, remote, thread):
+        return thread_summary(await remote.read_thread(thread))
+
+    async def history(self, remote, thread, cursor, attach_work):
+        page = await remote.list_turns(thread, cursor)
+        return codex_messages(page["data"], attach_work), page["nextCursor"]
+
+    async def manage(self, remote, thread, changes):
+        native = await remote.read_thread(thread)
+        if native.get("status", {}).get("type") == "active":
+            raise Conflict("Wait for this turn to finish before changing the thread.")
+        if "title" in changes:
+            await remote.rename(thread, changes["title"])
+            native["name"] = changes["title"]
+        if "archived" in changes:
+            method = "thread/archive" if changes["archived"] else "thread/unarchive"
+            await remote.call(method, {"threadId": thread})
+
+        return thread_summary(native)
+
+    async def models(self, remote, settings, workspace):
+        cursor = None
+        models = []
+        while True:
+            page = await remote.call("model/list", {"cursor": cursor, "limit": 100})
+            models.extend(
+                {
+                    "id": item["model"],
+                    "label": item.get("displayName") or item["model"],
+                    "efforts": [
+                        effort["reasoningEffort"]
+                        for effort in item.get("supportedReasoningEfforts", [])
+                    ],
+                }
+                for item in page["data"]
+            )
+            cursor = page.get("nextCursor")
+            if not cursor:
+                return models
+
+    async def create(self, remote, workspace, title, key, model):
+        return thread_summary(await remote.create(workspace, title, model))
+
+    async def answer(self, remote, thread, turn_id, decision, choice):
+        await remote.send(
+            {"id": decision["native_id"], "result": selected_choice(decision, choice)}
+        )
+        return True
+
+    async def control(self, remote, thread, turn_id, key, action, text):
+        if action == "interrupt":
+            await remote.interrupt(thread, turn_id)
+        elif action == "steer" and text and text.strip():
+            await remote.steer(thread, turn_id, text, str(key))
+        else:
+            raise ValueError("Choose a supported action and supply any required text.")
+
+    async def run(self, remote, thread, turn, model, effort, stage, record):
+        key = turn["key"]
+        native = await remote.read_thread(thread)
+        if native.get("status", {}).get("type") == "active":
+            raise Conflict("Codex already has active work on this thread.")
+        attachments = await stage()
+        await remote.resume(thread, native["cwd"])
+        result = await remote.start(
+            thread,
+            turn["text"],
+            str(key),
+            model=model,
+            effort=effort,
+            attachments=attachments,
+        )
+        turn["turn_id"] = result["turn"]["id"]
+        turn["state"] = "running"
+        turn["remote"] = remote
+        record("running", turn_id=turn["turn_id"])
+        terminal = await follow_codex(remote, thread, turn)
+        result = await remote.list_turns(thread)
+        output_id = next(
+            (
+                item["id"]
+                for entry in result["data"]
+                if entry["id"] == turn["turn_id"]
+                for item in reversed(entry.get("items", []))
+                if item["type"] == "agentMessage"
+            ),
+            None,
+        )
+        record(terminal, turn_id=turn["turn_id"], output_entry_id=output_id)
+
+    async def find_turn(self, remote, thread, key):
+        matches = {}
+        cursor = None
+        for _ in range(20):
+            page = await remote.list_turns(thread, cursor)
+            for turn in page["data"]:
+                if any(
+                    item.get("type") == "userMessage" and item.get("clientId") == str(key)
+                    for item in turn.get("items", ())
+                ):
+                    matches[turn["id"]] = turn
+            cursor = page["nextCursor"]
+            if not cursor or len(matches) > 1:
+                break
+        if len(matches) != 1 or cursor:
+            return None
+        result = next(iter(matches.values()))
+        status = "running" if result["status"] == "inProgress" else result["status"]
+        return status, {
+            "turn_id": result["id"],
+            "output_entry_id": next(
+                (
+                    item["id"]
+                    for item in reversed(result.get("items", ()))
+                    if item.get("type") == "agentMessage"
+                ),
+                None,
+            ),
+        }
+
+
+async def follow_codex(remote: Codex, native_id: str, turn: dict):
+    while True:
+        if remote.closed.is_set() and remote.notifications.empty():
+            raise CodexDisconnected("The Codex connection closed during a turn.")
+        try:
+            async with asyncio.timeout(2):
+                frame = await remote.notifications.get()
+        except TimeoutError:
+            continue
+        params = frame.get("params", {})
+        if params.get("threadId") != native_id:
+            continue
+        method = frame.get("method")
+        owner = params.get("turnId") or params.get("turn", {}).get("id")
+        if owner != turn["turn_id"] and method != "serverRequest/resolved":
+            continue
+        if method == "item/agentMessage/delta":
+            turn["reply"] = (turn["reply"] + params["delta"])[-131072:]
+        elif method == "turn/completed":
+            return params["turn"]["status"]
+        elif method == "serverRequest/resolved":
+            decision_id = str(uuid5(turn["key"], str(params["requestId"])))
+            turn["decisions"].pop(decision_id, None)
+        elif "id" in frame and method in (
+            "item/commandExecution/requestApproval",
+            "item/fileChange/requestApproval",
+        ):
+            decision_id = str(uuid5(turn["key"], str(frame["id"])))
+            options = {
+                "accept": "Approve once",
+                "acceptForSession": "Approve for session",
+                "decline": "Decline",
+                "cancel": "Cancel",
+            }
+            supported = params.get("availableDecisions") or options
+            choices = [
+                {"id": name, "label": options[name]}
+                for name in supported
+                if isinstance(name, str) and name in options
+            ]
+            if choices:
+                turn["decisions"][decision_id] = {
+                    "id": decision_id,
+                    "native_id": frame["id"],
+                    "prompt": {
+                        "title": "Codex approval",
+                        "detail": params.get("command")
+                        or params.get("reason")
+                        or "Review the proposed change.",
+                        "choices": choices,
+                    },
+                }
+
+
+def codex_messages(turns, attach_work):
+    items = []
+    for turn in reversed(turns):
+        turn_items = turn.get("items", ())
+        reply = None
+        for item in turn_items:
+            if item["type"] == "userMessage":
+                text = "\n".join(
+                    part["text"] for part in item["content"] if part.get("type") == "text"
+                )
+                role = "user"
+            elif item["type"] in ("agentMessage", "plan"):
+                text = item.get("text", "")
+                role = "assistant"
+            else:
+                continue
+            entry = {"id": item["id"], "role": role, "text": text}
+            items.append(entry)
+            if role == "assistant":
+                reply = entry
+        if reply is None:
+            evidence = {"id": "work-" + turn["id"], "role": "assistant", "text": ""}
+            attach_work(evidence, codex_work(turn_items))
+            if evidence.get("work"):
+                items.append(evidence)
+        else:
+            attach_work(reply, codex_work(turn_items))
+    return items
+
+
+def codex_work(parts):
+    for part in parts:
+        state = status(part.get("status"))
+        if part["type"] == "commandExecution":
+            yield command(
+                part, state, part.get("command"), part.get("exitCode"), part.get("aggregatedOutput")
+            )
+        elif part["type"] == "fileChange":
+            yield files(
+                part,
+                state,
+                [
+                    {
+                        "path": change["path"],
+                        "change": {"add": "created", "delete": "deleted", "update": "modified"}.get(
+                            change.get("kind", {}).get("type")
+                        ),
+                        "diff": excerpt(change.get("diff")),
+                    }
+                    for change in part.get("changes", [])
+                    if change.get("path")
+                ],
+            )

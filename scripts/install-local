@@ -23,12 +23,8 @@ def config_path(variable, fallback):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--without-desktop", action="store_true")
-    parser.add_argument("--without-wingman", action="store_true")
     parser.add_argument(
         "--start", action="store_true", help="Enable and start the user service."
-    )
-    parser.add_argument(
-        "--legacy-port", type=int, help="Also serve the previous Coding origin."
     )
     args = parser.parse_args()
 
@@ -62,10 +58,6 @@ def main():
     unit_directory.mkdir(parents=True, exist_ok=True)
     unit = unit_directory / "jet.service"
     command = [str(service), "serve", "--web", str(ROOT / "web/dist")]
-    if args.without_wingman:
-        command.append("--without-wingman")
-    if args.legacy_port:
-        command.extend(["--legacy-port", str(args.legacy_port)])
     start = " ".join(json.dumps(value).replace("%", "%%") for value in command)
     unit.write_text(
         "[Unit]\nDescription=Jet connections and web app\n"

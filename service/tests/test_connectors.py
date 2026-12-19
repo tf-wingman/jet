@@ -1,0 +1,106 @@
+import asyncio
+from contextlib import asynccontextmanager
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from jet.connectors import CONNECTORS
+from jet.connectors.base import Connector, summary
+from jet.runtime import Runtime
+from jet.server import application
+from jet.state import SshSettings, State
+
+
+class FixtureTool(Connector):
+    id = "fixture"
+    name = "Fixture tool"
+
+    async def identity(self, settings):
+        return "dev", settings.alias
+
+    async def start(self, settings):
+        pass
+
+    @asynccontextmanager
+    async def connect(self, settings):
+        yield settings.alias
+
+    async def probe(self, remote):
+        return "1"
+
+    async def workspace(self, settings, path):
+        return path
+
+    async def models(self, remote, settings, workspace):
+        return [{"id": remote, "label": "Test model", "efforts": []}]
+
+    async def create(self, remote, workspace, title, key, model):
+        return summary("local", title, workspace, 0)
+
+    async def directory(self, remote, cursor, archived):
+        return [await self.read(remote, "local")], None
+
+    async def read(self, remote, thread):
+        return summary(thread, "Example", "/work", 0)
+
+    async def history(self, remote, thread, cursor, attach_work):
+        return [{"id": "1", "role": "assistant", "text": remote}], None
+
+    async def manage(self, remote, thread, changes):
+        return await self.read(remote, thread)
+
+    async def stage(self, files, target, inputs):
+        assert not inputs
+        return []
+
+    async def release(self, files, target, path):
+        raise AssertionError("There were no staged attachments")
+
+    async def run(self, remote, thread, turn, model, effort, stage, record):
+        await stage()
+        record("running", turn_id="fixture-turn")
+
+    async def find_turn(self, remote, thread, key):
+        return "completed", {"output_entry_id": "1"}
+
+    async def answer(self, remote, thread, turn_id, decision, choice):
+        return False
+
+
+@pytest.mark.asyncio
+async def test_registered_tool_routes_without_a_builtin_protocol(tmp_path, monkeypatch):
+    monkeypatch.setitem(CONNECTORS, FixtureTool.id, FixtureTool())
+    state = State(tmp_path / "config", tmp_path / "state")
+    runtime = Runtime(state)
+    settings = SshSettings(label="Test", alias="host", provider="fixture")
+    target = state.add(await runtime.probe(settings))
+    assert target.public()["connector"]["name"] == "Fixture tool"
+    assert (await runtime.models(target))[0]["id"] == "host"
+    created = await runtime.create(target, uuid4(), "/work", "Example")
+    assert created["thread"] == (await runtime.directory(target))["items"][0]
+    assert (await runtime.history(target, "local"))["items"][0]["text"] == "host"
+    key = uuid4()
+    await runtime.send(target, "local", key, "hi", None, None)
+    await asyncio.gather(*runtime.jobs)
+    reopened = Runtime(State(tmp_path / "config", tmp_path / "state"))
+    result = await reopened.send(target, "local", key, "hi", None, None)
+    assert result["state"] == "completed"
+    assert not reopened.jobs
+    await reopened.manage(target, "local", {"archived": True}, 0)
+    assert not (await reopened.directory(target))["items"]
+    assert (await reopened.directory(target, archived=True))["items"][0]["archived"]
+
+
+def test_only_installed_tools_are_advertised_and_allowed(tmp_path):
+    state = State(tmp_path / "config", tmp_path / "state")
+    socket = tmp_path / "jet.sock"
+    app = application(state, None, 58426, socket)
+    with TestClient(app, base_url="http://127.0.0.1:58426") as client:
+        assert client.get("/api/v1/connectors").status_code == 401
+    with pytest.raises(ValueError, match="installed coding tool"):
+        SshSettings(label="Other", alias="host", provider="other")
+    assert set(CONNECTORS) == {"codex", "opencode"}
+    assert CONNECTORS["codex"].actions == ("interrupt", "steer")
+    assert not CONNECTORS["opencode"].actions
+    assert CONNECTORS["opencode"].password_required

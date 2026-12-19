@@ -72,13 +72,3 @@ def test_detached_ssh_connection_restores_the_same_identity(tmp_path):
     reconnected = state.add(record.model_copy(update={"id": uuid4(), "label": "Renamed"}))
     assert reconnected.id == record.id
     assert state.active_targets[record.id].label == "Renamed"
-
-
-def test_previous_browser_origin_has_the_same_authentication(tmp_path):
-    state = State(tmp_path / "config", tmp_path / "state")
-    app = application(state, None, 58426, tmp_path / "jet.sock", legacy_port=58425)
-    with TestClient(app, base_url="http://127.0.0.1:58425") as browser:
-        assert browser.get("/api/v1/targets").status_code == 401
-        assert (
-            browser.get("/api/v1/targets", headers={"Host": "127.0.0.1:58424"}).status_code == 403
-        )

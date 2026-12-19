@@ -2,7 +2,6 @@
 
 import argparse
 import asyncio
-import json
 import os
 import secrets
 import socket
@@ -19,14 +18,12 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from starlette.staticfiles import StaticFiles
 
-from . import cluster as wingman
 from . import native as native_routes
 from . import ssh
 from .attachments import Attachment
-from .codex import CodexDisconnected, CodexError
-from .migration import import_profile
-from .opencode import OpenCodeError
-from .runtime import Runtime, host_identity
+from .connectors import CONNECTORS
+from .connectors.base import ConnectorError, Disconnected
+from .runtime import Runtime
 from .state import Conflict, ConnectionUpdate, SshSettings, State, data_directory
 
 DEFAULT_PORT = 58426
@@ -70,23 +67,10 @@ def application(
     assets: Path | None,
     port: int,
     socket_path: Path,
-    *,
-    wingman_enabled=True,
-    legacy_port: int | None = None,
 ):
-    clusters = (
-        wingman.Clusters(state.connections_file.parent, state.journal_file.parent)
-        if wingman_enabled
-        else None
-    )
-    runtime = Runtime(state, clusters)
+    runtime = Runtime(state)
     origin = f"http://127.0.0.1:{port}"
-    hosts = {
-        f"{name}:{listen_port}"
-        for name in ("127.0.0.1", "localhost")
-        for listen_port in (port, legacy_port)
-        if listen_port
-    }
+    hosts = {f"{name}:{port}" for name in ("127.0.0.1", "localhost")}
     native_server = str(socket_path)
     pending_login = {}
     sessions = {}
@@ -138,21 +122,20 @@ def application(
     @app.exception_handler(ssh.SshError)
     @app.exception_handler(httpx.TransportError)
     @app.exception_handler(httpx.HTTPStatusError)
-    @app.exception_handler(CodexDisconnected)
+    @app.exception_handler(Disconnected)
     async def ssh_unavailable(_, error):
         message = (
             str(error)
-            if isinstance(error, (ssh.SshError, CodexDisconnected))
+            if isinstance(error, (ssh.SshError, Disconnected))
             else ("The selected service did not provide a usable response.")
         )
         return JSONResponse({"message": message}, 503)
 
-    @app.exception_handler(OpenCodeError)
-    @app.exception_handler(CodexError)
+    @app.exception_handler(ConnectorError)
     @app.exception_handler(Conflict)
     @app.exception_handler(ValueError)
     async def operation_failed(_, error):
-        if isinstance(error, OpenCodeError):
+        if isinstance(error, ConnectorError):
             status = min(max(error.status, 400), 599)
         elif isinstance(error, Conflict):
             status = 409
@@ -190,14 +173,16 @@ def application(
             sessions.pop(token)
         sessions[session] = now + 86400
         response = RedirectResponse("/", 303)
-        response.set_cookie(
-            "jet_session", session, httponly=True, samesite="strict", max_age=86400
-        )
+        response.set_cookie("jet_session", session, httponly=True, samesite="strict", max_age=86400)
         return response
 
     @app.get("/api/v1/meta")
     async def meta():
         return {"service": "jet", "api_major": 1}
+
+    @app.get("/api/v1/connectors")
+    async def connectors():
+        return {"items": [adapter.describe() for adapter in CONNECTORS.values()]}
 
     @app.get("/api/v1/targets")
     async def targets(include_inactive: bool = False):
@@ -210,16 +195,8 @@ def application(
 
     @app.post("/api/v1/targets/start")
     async def start_target(settings: SshSettings):
-        account, hostname = await host_identity(settings.alias)
-        command = (
-            "codex app-server daemon start"
-            if settings.provider == "codex"
-            else "opencode service start"
-        )
-        try:
-            await ssh.command(settings.alias, command)
-        except ssh.SshError as error:
-            raise ssh.SshError("The selected coding runtime did not confirm startup.") from error
+        account, hostname = await settings.connector.identity(settings)
+        await settings.connector.start(settings)
         observed = await runtime.probe(settings)
         if (observed.account, observed.hostname) != (account, hostname):
             raise Conflict("This SSH alias now resolves to a different account or host.")
@@ -292,13 +269,8 @@ def application(
     @app.put("/api/v1/targets/{target_id}/threads/{thread_id}/files/{digest}/content")
     async def upload(target_id: UUID, thread_id: str, digest: str, request: Request):
         source = target(target_id)
-        if clusters:
-            await clusters.require_independent(source, thread_id)
         async with runtime.remote(source) as remote:
-            if source.provider == "codex":
-                await remote.read_thread(thread_id)
-            else:
-                await remote.read_session(thread_id)
+            await source.connector.read(remote, thread_id)
         await runtime.files.put(source, thread_id, digest, request.stream())
         return {"hash": digest}
 
@@ -312,9 +284,7 @@ def application(
             "state": turn["state"],
             "turn_id": turn.get("turn_id"),
             "reply": turn["reply"],
-            "actions": ["interrupt", "steer"]
-            if source.provider == "codex" and turn.get("turn_id")
-            else [],
+            "actions": source.connector.actions if turn.get("turn_id") else [],
             "decisions": [
                 {"id": decision["id"], "prompt": decision["prompt"]}
                 for decision in turn["decisions"].values()
@@ -348,9 +318,6 @@ def application(
         }
 
     app.include_router(native_routes.router(runtime))
-    if clusters is not None:
-        app.include_router(wingman.router(clusters))
-
     if assets is not None:
         app.mount("/assets", StaticFiles(directory=assets / "assets"), name="assets")
 
@@ -384,17 +351,12 @@ def main():
     parser.add_argument(
         "action",
         nargs="?",
-        choices=("serve", "login-url", "connections", "configure-connection", "import-wingman"),
+        choices=("serve", "login-url", "connections", "configure-connection"),
         default="serve",
     )
-    parser.add_argument("--legacy-config", type=Path)
-    parser.add_argument("--profile", default="default")
-    parser.add_argument("--preview", action="store_true")
     parser.add_argument("--web", type=Path, help="Directory containing the Jet web build.")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
-    parser.add_argument("--legacy-port", type=int, help="Also serve the previous Coding origin.")
     parser.add_argument("--socket", type=Path)
-    parser.add_argument("--without-wingman", action="store_true")
     parser.add_argument("--connection", type=UUID)
     parser.add_argument("--label")
     parser.add_argument("--registration", choices=("enabled", "disabled", "detached"))
@@ -412,43 +374,22 @@ def main():
                 response.raise_for_status()
                 print(response.json()["url"])
             elif args.action == "connections":
-                for endpoint in ("targets", "clusters"):
-                    result = client.get(f"/api/v1/{endpoint}?include_inactive=true")
-                    if endpoint == "clusters" and result.status_code == 404:
-                        continue
-                    for item in result.raise_for_status().json()["items"]:
-                        print(item["id"], item["provider"], item["registration"], item["label"])
+                result = client.get("/api/v1/targets?include_inactive=true").raise_for_status()
+                for item in result.json()["items"]:
+                    print(item["id"], item["provider"], item["registration"], item["label"])
             elif args.action == "configure-connection":
                 changes = ConnectionUpdate(label=args.label, registration=args.registration)
                 if args.connection is None or not changes.model_dump(exclude_none=True):
                     parser.error("Supply --connection and either --label or --registration.")
-                for endpoint in ("targets", "clusters"):
-                    response = client.patch(
-                        f"/api/v1/{endpoint}/{args.connection}",
-                        json=changes.model_dump(exclude_none=True),
-                    )
-                    if response.status_code != 404:
-                        if response.is_error:
-                            parser.exit(
-                                1,
-                                response.json().get("message", "Connection update failed.") + "\n",
-                            )
-                        record = response.json()
-                        print(record["id"], record["registration"], record["label"])
-                        break
-                else:
-                    parser.error("The saved connection was not found.")
-            else:
-                legacy = (
-                    args.legacy_config
-                    or data_directory("XDG_CONFIG_HOME", ".config").with_name("wingman")
-                    / "clients.toml"
+                response = client.patch(
+                    f"/api/v1/targets/{args.connection}", json=changes.model_dump(exclude_none=True)
                 )
-                print(
-                    json.dumps(
-                        import_profile(client, legacy, args.profile, preview=args.preview), indent=2
+                if response.is_error:
+                    parser.exit(
+                        1, response.json().get("message", "Connection update failed.") + "\n"
                     )
-                )
+                record = response.json()
+                print(record["id"], record["registration"], record["label"])
         return
     with ExitStack() as resources:
         state = resources.enter_context(State.open(config, state_path))
@@ -464,20 +405,7 @@ def main():
             listen(path, socket.socket(socket.AF_INET), ("127.0.0.1", args.port))
         )
         listeners = [native_listener, web_listener]
-        if args.legacy_port is not None and args.legacy_port != args.port:
-            listeners.append(
-                resources.enter_context(
-                    listen(path, socket.socket(socket.AF_INET), ("127.0.0.1", args.legacy_port))
-                )
-            )
-        app = application(
-            state,
-            args.web,
-            args.port,
-            path,
-            wingman_enabled=not args.without_wingman,
-            legacy_port=args.legacy_port,
-        )
+        app = application(state, args.web, args.port, path)
         config = uvicorn.Config(app, access_log=False, proxy_headers=False)
         uvicorn.Server(config).run(sockets=listeners)
 

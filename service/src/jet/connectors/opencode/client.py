@@ -7,11 +7,12 @@ from uuid import UUID
 
 import httpx
 
-from . import ssh
-from .attachments import describe_attachments
+from ... import ssh
+from ...attachments import describe_attachments
+from ..base import ConnectorError
 
 
-class OpenCodeError(RuntimeError):
+class OpenCodeError(ConnectorError):
     def __init__(self, status: int, message: str):
         self.status = status
         super().__init__(message)

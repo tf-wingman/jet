@@ -2,7 +2,13 @@ from uuid import uuid4
 
 import pytest
 
-from jet.runtime import Runtime, current_open_prompt, open_turn_result, opencode_decisions
+from jet.connectors import connector
+from jet.connectors.opencode.adapter import (
+    current_open_prompt,
+    open_turn_result,
+    opencode_decisions,
+)
+from jet.runtime import Runtime
 from jet.state import State, Target
 
 
@@ -35,10 +41,10 @@ async def test_codex_does_not_conflate_duplicate_evidence_across_pages():
         "older": {"data": [completed("second", key)], "nextCursor": None},
     }
     remote = PagedCodex(pages)
-    assert await Runtime.find_codex_turn(remote, "thread", key) is None
+    assert await connector("codex").find_turn(remote, "thread", key) is None
     assert remote.cursors == [None, "older"]
     pages["older"]["data"] = []
-    state, receipt = await Runtime.find_codex_turn(remote, "thread", key)
+    state, receipt = await connector("codex").find_turn(remote, "thread", key)
     assert (state, receipt["turn_id"], receipt["output_entry_id"]) == (
         "completed",
         "first",

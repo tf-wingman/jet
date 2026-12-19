@@ -3,7 +3,7 @@ from uuid import UUID
 import httpx
 import pytest
 
-from jet.opencode import OpenCode, OpenCodeError
+from jet.connectors.opencode.client import OpenCode, OpenCodeError
 
 
 @pytest.mark.asyncio
@@ -59,7 +59,7 @@ async def test_open_code_v2_active_response_is_keyed_by_native_session_id():
 async def test_open_code_stream_keeps_deltas_bound_to_the_delivered_prompt():
     from asyncio import Event
 
-    from jet.runtime import follow_opencode
+    from jet.connectors.opencode.adapter import follow_opencode
 
     class Stream:
         async def events(self):

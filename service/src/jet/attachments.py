@@ -17,7 +17,7 @@ from . import ssh
 from .state import Target
 
 FILES_PER_TURN = 32
-OPENCODE_BYTES = 20_000_000
+MAX_ATTACHMENT_BYTES = 20_000_000
 REMOTE_DIRECTORY = re.compile(r"/tmp/jet-files\.[a-zA-Z0-9]+")
 
 
@@ -55,7 +55,7 @@ class Files:
             try:
                 async for chunk in content:
                     size += len(chunk)
-                    if size > OPENCODE_BYTES:
+                    if size > MAX_ATTACHMENT_BYTES:
                         raise ValueError("Attachments must be at most 20 MB.")
                     computed.update(chunk)
                     staged.write(chunk)
@@ -82,9 +82,7 @@ class Files:
     async def remote(self, target: Target, inputs):
         if not inputs:
             return []
-        directory = (
-            await ssh.command(target.alias, "mktemp -d /tmp/jet-files.XXXXXXXX")
-        ).strip()
+        directory = (await ssh.command(target.alias, "mktemp -d /tmp/jet-files.XXXXXXXX")).strip()
         if not REMOTE_DIRECTORY.fullmatch(directory):
             raise ssh.SshError("The SSH host did not provide a private attachment directory.")
         prefix = Path(directory)

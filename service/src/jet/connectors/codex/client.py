@@ -8,13 +8,14 @@ from itertools import count
 from websockets.asyncio.client import unix_connect
 from websockets.exceptions import ConnectionClosed
 
-from . import ssh
-from .attachments import describe_attachments
+from ... import ssh
+from ...attachments import describe_attachments
+from ..base import ConnectorError, Disconnected
 
 _THREAD_SOURCES = ["cli", "vscode", "appServer"]
 
 
-class CodexError(RuntimeError):
+class CodexError(ConnectorError):
     """A request was explicitly rejected by app-server."""
 
     def __init__(self, error: dict):
@@ -22,7 +23,7 @@ class CodexError(RuntimeError):
         super().__init__(error.get("message", "Codex rejected the request."))
 
 
-class CodexDisconnected(RuntimeError):
+class CodexDisconnected(Disconnected):
     """A remote effect may have occurred before the connection failed."""
 
 
@@ -52,6 +53,7 @@ class Codex:
             ) as socket,
         ):
             client = cls(socket)
+            client.version = daemon["appServerVersion"]
             reader = asyncio.create_task(client.receive())
             try:
                 await client.call(

@@ -1,6 +1,8 @@
 from uuid import uuid4
 
-from jet.work import codex_work, opencode_work, report
+from jet.connectors.codex.adapter import codex_work
+from jet.connectors.opencode.adapter import opencode_work
+from jet.work import report
 
 
 def test_provider_work_preserves_failure_and_diff_and_scopes_its_id():
