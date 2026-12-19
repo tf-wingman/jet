@@ -1,12 +1,7 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { Api, ApiError, type Meta, useConnection } from "@jet/ui";
-import { draftChange } from "./draft-ids";
+import { type Api } from "@jet/ui";
 import type { Attachment } from "./models";
-
-export function turnInProgress(state?: string) {
-  return state === "pending" || state === "running";
-}
 
 export function commandKey() {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
@@ -23,18 +18,6 @@ export function commandKey() {
     hex.slice(16, 20),
     hex.slice(20),
   ].join("-");
-}
-
-export function post<T>(api: Api, path: string, key: string, body: object) {
-  return api.request<T>(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Idempotency-Key": key },
-    body: JSON.stringify(body),
-  });
-}
-
-export function isRejected(error: Error) {
-  return error instanceof ApiError && error.status >= 400 && error.status < 500;
 }
 
 export function useStoredSubmission<T>(name: string) {
@@ -57,12 +40,6 @@ export function useStoredSubmission<T>(name: string) {
     try {
       if (next) sessionStorage.setItem(name, JSON.stringify(next));
       else sessionStorage.removeItem(name);
-      if (
-        name.startsWith("jet-draft:") ||
-        name.startsWith("jet-pending:")
-      ) {
-        window.dispatchEvent(new Event(draftChange));
-      }
     } catch {
       // The current view can still retry a submission held in memory.
     }
@@ -70,66 +47,12 @@ export function useStoredSubmission<T>(name: string) {
   return [value, save] as const;
 }
 
-export function useConfiguredService(
-  serviceName: "file_store" | "formation",
-  enabled = true,
-) {
-  const { secondary } = useConnection();
-  const config = window.JET_CONFIG as
-    | (NonNullable<typeof window.JET_CONFIG> & {
-        fileStoreApiBase?: string;
-        formationApiBase?: string;
-      })
-    | undefined;
-  const fileStore = serviceName === "file_store";
-  const base = secondary
-    ? secondary[serviceName]
-    : fileStore
-      ? config?.fileStoreApiBase
-      : config?.formationApiBase;
-  const label = fileStore ? "File Store" : "Formation";
-  const service = useQuery({
-    queryKey: ["coding-service", serviceName, base],
-    enabled: !!base && enabled,
-    queryFn: async ({ signal }) => {
-      const url = new URL(base!);
-      if (
-        (url.protocol !== "https:" &&
-          !(
-            (secondary || config?.allowInsecureHttp) &&
-            url.protocol === "http:"
-          )) ||
-        url.username ||
-        url.password ||
-        url.search ||
-        url.hash
-      ) {
-        throw new Error(
-          `Configure a ${label} API URL without credentials, a query or a fragment.`,
-        );
-      }
-      const api = new Api(url.href);
-      const observed = await api.get<Meta>("meta", signal);
-      if (observed.service !== serviceName || observed.api_major !== 1) {
-        throw new Error(`The endpoint did not report ${label} API 1.`);
-      }
-      return api;
-    },
-  });
-  return {
-    api: service.data,
-    error: service.error,
-    retry: service.refetch,
-    checking: service.isFetching,
-  };
-}
-
 export function useAttachmentUpload(
-  api: Api | undefined,
+  api: Api,
   added: (file: Attachment) => void,
 ) {
   return useMutation({
-    mutationFn: (file: File) => upload(api!, file),
+    mutationFn: (file: File) => upload(api, file),
     onSuccess: added,
   });
 }

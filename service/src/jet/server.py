@@ -321,10 +321,6 @@ def application(
     if assets is not None:
         app.mount("/assets", StaticFiles(directory=assets / "assets"), name="assets")
 
-        @app.get("/config.js")
-        async def web_config():
-            return FileResponse(assets / "config.js")
-
         @app.get("/{route:path}")
         async def web(route: str):
             if route.startswith("api/"):

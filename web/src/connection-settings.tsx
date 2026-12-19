@@ -2,9 +2,8 @@ import { ErrorNotice } from "@jet/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { type Target, sshApi, tool } from "./ssh-api";
-import type { Cluster } from "./wingman-integration";
 
-type Connection = (Target | Cluster) & {
+type Connection = Target & {
   registration?: "enabled" | "disabled" | "detached";
 };
 
@@ -15,13 +14,7 @@ export function ConnectionSettings({ saved }: { saved: (id: string) => void }) {
     queryFn: ({ signal }) =>
       sshApi.get<{ items: Target[] }>("targets?include_inactive=true", signal),
   });
-  const clusters = useQuery({
-    queryKey: ["connection-settings", "clusters"],
-    queryFn: ({ signal }) =>
-      sshApi.get<{ items: Cluster[] }>("clusters?include_inactive=true", signal),
-    retry: false,
-  });
-  const connections = [...(targets.data?.items ?? []), ...(clusters.data?.items ?? [])];
+  const connections = targets.data?.items ?? [];
   const current = connections.find((connection) => connection.id === selected);
   if (!connections.length) return null;
   return (
@@ -42,7 +35,6 @@ export function ConnectionSettings({ saved }: { saved: (id: string) => void }) {
           saved={() => {
             saved(current.id);
             void targets.refetch();
-            void clusters.refetch();
           }}
         />
       )}
@@ -54,10 +46,9 @@ function ConnectionEditor({ connection, saved }: { connection: Connection; saved
   const [label, setLabel] = useState(connection.label);
   const [reviewing, reviewRemoval] = useState(false);
   const registration = connection.registration ?? "enabled";
-  const endpoint = connection.provider === "wingman" ? "clusters" : "targets";
   const action = useMutation({
     mutationFn: (changes: { label?: string; registration?: Connection["registration"] }) =>
-      sshApi.request(`${endpoint}/${encodeURIComponent(connection.id)}`, {
+      sshApi.request(`targets/${encodeURIComponent(connection.id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(changes),
@@ -70,9 +61,7 @@ function ConnectionEditor({ connection, saved }: { connection: Connection; saved
   return (
     <fieldset disabled={action.isPending}>
       <p>
-        {connection.provider === "wingman"
-          ? "Wingman cluster"
-          : `${tool(connection)} ${connection.version} · ${connection.account}@${connection.hostname}`}
+        {tool(connection)} {connection.version} · {connection.account}@{connection.hostname}
         {" · "}{registration}
       </p>
       <label>

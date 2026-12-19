@@ -1,13 +1,13 @@
 const selectionKey = "jet-inbox-thread";
 
 type Selection = {
-  kind: "ssh" | "cluster";
+  kind: "ssh";
   target: string;
   thread: string;
 };
 
-export function rememberThread(kind: Selection["kind"], target: string, thread: string) {
-  localStorage.setItem(selectionKey, JSON.stringify({ kind, target, thread }));
+export function rememberThread(target: string, thread: string) {
+  localStorage.setItem(selectionKey, JSON.stringify({ kind: "ssh", target, thread }));
 }
 
 export function previousThread(): Selection | undefined {
@@ -15,7 +15,7 @@ export function previousThread(): Selection | undefined {
     const stored = JSON.parse(localStorage.getItem(selectionKey) ?? "null") as Selection | null;
     if (
       stored &&
-      (stored.kind === "ssh" || stored.kind === "cluster") &&
+      stored.kind === "ssh" &&
       typeof stored.target === "string" &&
       typeof stored.thread === "string"
     ) return stored;

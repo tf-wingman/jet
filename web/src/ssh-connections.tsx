@@ -1,8 +1,9 @@
-import { Dialog } from "@jet/ui";
+import { Dialog, ErrorNotice } from "@jet/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { commandKey } from "./coding-api";
 import {
+  type Connector,
   type Operation,
   type RemoteThread,
   type SshModel,
@@ -23,8 +24,14 @@ export function AddHost({
 }) {
   const [alias, setAlias] = useState("");
   const [label, setLabel] = useState("");
-  const [provider, setProvider] = useState<Target["provider"]>("codex");
-  const [port, setPort] = useState(49374);
+  const connectors = useQuery({
+    queryKey: ["connectors"],
+    queryFn: ({ signal }) => sshApi.get<{ items: Connector[] }>("connectors", signal),
+  });
+  const [provider, setProvider] = useState("");
+  const tools = connectors.data?.items ?? [];
+  const connector = tools.find((item) => item.id === provider) ?? tools[0];
+  const [port, setPort] = useState<string>();
   const [secret, setSecret] = useState("");
   const [verified, setVerified] = useState<Target>();
   const connection = useMutation({
@@ -37,12 +44,13 @@ export function AddHost({
     connection.reset();
   }
   function submit(start = false) {
+    if (!connector) return;
     const settings: TargetForm = {
       label: label.trim() || alias.trim(),
       alias: alias.trim(),
-      provider,
-      port,
-      ...(provider === "opencode" ? { password_file: secret.trim() } : {}),
+      provider: connector.id,
+      port: connector.default_port === null ? null : Number(port || connector.default_port),
+      ...(connector.password_required ? { password_file: secret.trim() } : {}),
     };
     connection.mutate(
       { path: start ? "targets/start" : verified ? "targets" : "targets/probe", settings },
@@ -63,7 +71,8 @@ export function AddHost({
           if (!busy) submit();
         }}
       >
-        <fieldset disabled={busy}>
+        <ErrorNotice error={connectors.error} retry={() => connectors.refetch()} />
+        <fieldset disabled={busy || !connector}>
           <label>
             SSH host or alias
             <input
@@ -89,33 +98,36 @@ export function AddHost({
           <label>
             Coding tool
             <select
-              value={provider}
+              value={connector?.id ?? ""}
               onChange={(event) => {
-                setProvider(event.target.value as Target["provider"]);
+                setProvider(event.target.value);
+                setPort(undefined);
+                setSecret("");
                 invalidate();
               }}
             >
-              <option value="codex">Codex</option>
-              <option value="opencode">OpenCode</option>
+              {tools.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
           </label>
-          {provider === "opencode" && (
-            <>
+          {connector && connector.default_port !== null && (
               <label>
-                OpenCode port on host
+                {connector.name} port on host
                 <input
                   type="number"
                   min={1}
                   max={65535}
-                  value={port}
+                  required
+                  value={port ?? connector.default_port}
                   onChange={(event) => {
-                    setPort(event.target.valueAsNumber);
+                    setPort(event.target.value);
                     invalidate();
                   }}
                 />
               </label>
+          )}
+          {connector?.password_required && (
               <label>
-                OpenCode password file on this computer
+                {connector.name} password file on this computer
                 <input
                   required
                   value={secret}
@@ -125,7 +137,6 @@ export function AddHost({
                   }}
                 />
               </label>
-            </>
           )}
         </fieldset>
         {verified && (
@@ -144,7 +155,7 @@ export function AddHost({
               Start runtime on this host
             </button>
           )}
-          <button type="submit" className="primary" disabled={busy}>
+          <button type="submit" className="primary" disabled={busy || !connector}>
             {busy
               ? "Connecting…"
               : verified

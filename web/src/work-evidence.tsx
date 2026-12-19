@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { type Api, ErrorNotice, useConnection } from "@jet/ui";
+import { type Api, ErrorNotice } from "@jet/ui";
 import { type WorkReport, type WorkSummary, words } from "./models";
 
 function count(n: number, singular: string, plural = singular + "s") {
@@ -56,31 +56,6 @@ export function CopyText({ text, label }: { text: string; label: string }) {
       </button>
       {notice && <span role="status">{notice}</span>}
     </span>
-  );
-}
-
-export function WorkEvidence({
-  instanceId,
-  work,
-  active = false,
-  target,
-}: {
-  instanceId: string;
-  work: WorkSummary;
-  active?: boolean;
-  target?: { path: string };
-}) {
-  const { api } = useConnection();
-  return (
-    <li className="coding-work">
-      <WorkEvidencePanel
-        api={api}
-        path={`instances/${instanceId}/turns/${work.request_id}/work`}
-        work={work}
-        active={active}
-        target={target}
-      />
-    </li>
   );
 }
 

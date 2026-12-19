@@ -7,21 +7,21 @@ test("product rename preserves browser state without restoring cleared drafts", 
     sessionStorage.clear();
     localStorage.setItem("air-command-zoom", "130");
     localStorage.setItem("air-command-coding-theme", "solarized-dark");
-    sessionStorage.setItem("air-command-draft:example", "Unsent prompt");
-    sessionStorage.setItem("air-command-rail", "closed");
-    sessionStorage.setItem("jet-rail", "open");
+    sessionStorage.setItem("air-command-ssh-draft:example", "Unsent prompt");
+    sessionStorage.setItem("air-command-reading:example", "closed");
+    sessionStorage.setItem("jet-reading:example", "open");
   });
   await page.reload();
   await expect(page).toHaveTitle("Jet");
   await expect(page.locator("html")).toHaveCSS("zoom", "1.3");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "solarized-dark");
   expect(await page.evaluate(() => ({
-    draft: sessionStorage.getItem("jet-draft:example"),
-    rail: sessionStorage.getItem("jet-rail"),
-  }))).toEqual({ draft: "Unsent prompt", rail: "open" });
-  await page.evaluate(() => sessionStorage.removeItem("jet-draft:example"));
+    draft: sessionStorage.getItem("jet-ssh-draft:example"),
+    position: sessionStorage.getItem("jet-reading:example"),
+  }))).toEqual({ draft: "Unsent prompt", position: "open" });
+  await page.evaluate(() => sessionStorage.removeItem("jet-ssh-draft:example"));
   await page.reload();
-  expect(await page.evaluate(() => sessionStorage.getItem("jet-draft:example"))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem("jet-ssh-draft:example"))).toBeNull();
 });
 
 test("zoom persists, clamps and resets", async ({ page }) => {

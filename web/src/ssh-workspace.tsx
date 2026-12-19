@@ -33,41 +33,16 @@ import {
   write,
 } from "./ssh-api";
 import { AddHost, CreateRemoteThread, SshModelFields } from "./ssh-connections";
-import {
-  AddCluster,
-  ClusterConversation,
-  ClusterThreads,
-  NewClusterThread,
-  clusterKey,
-  clusterUrl,
-  type Cluster,
-} from "./wingman-integration";
-import {
-  downloadLegacyBrowserState,
-  hasLegacyState,
-  importLegacyBrowser,
-  matchingCluster,
-  readLegacyBrowserState,
-} from "./legacy-import";
 import "./transcript.css";
 import "./ssh-workspace.css";
 
 const targetsKey = ["ssh", "targets"];
 
 export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: boolean }) {
-  const { targetId, nativeId, clusterId, clusterThread } = useParams();
+  const { targetId, nativeId } = useParams();
   const navigate = useNavigate();
   const cache = useQueryClient();
-  const [dialog, showDialog] = useState<
-    | "connection"
-    | "add-cluster"
-    | "new"
-    | "create-ssh"
-    | "create-cluster"
-    | "preferences"
-  >();
-  const [destination, setDestination] = useState("");
-  const [importStatus, setImportStatus] = useState("");
+  const [dialog, showDialog] = useState<"connection" | "new" | "preferences">();
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState("");
   const [archived, setArchived] = useState(false);
@@ -77,42 +52,13 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
   });
   const items = targets.data?.items ?? [];
   const current = items.find((item) => item.id === targetId);
-  const clusters = useQuery({
-    queryKey: clusterKey,
-    queryFn: ({ signal }) =>
-      sshApi.get<{ items: Cluster[] }>("clusters", signal),
-  });
-  const clusterItems = clusters.data?.items ?? [];
-  const currentCluster = clusterItems.find(
-    (cluster) => cluster.id === clusterId,
-  );
-  const legacyCluster = matchingCluster(clusterItems);
-  const destinationCluster = clusterItems.find(
-    (cluster) => cluster.id === destination,
-  );
   useEffect(() => {
-    if (!restoreSelection || !targets.isFetched || !clusters.isFetched) return;
+    if (!restoreSelection || !targets.isFetched) return;
     const previous = previousThread();
     if (!previous) return;
-    if (previous.kind === "ssh" && targets.data?.items.some((item) => item.id === previous.target))
+    if (targets.data?.items.some((item) => item.id === previous.target))
       void navigate(threadUrl(previous.target, previous.thread), { replace: true });
-    if (previous.kind === "cluster" && clusters.data?.items.some((cluster) => cluster.id === previous.target))
-      void navigate(clusterUrl(previous.target, previous.thread), { replace: true });
-  }, [restoreSelection, targets.isFetched, targets.data, clusters.isFetched, clusters.data, navigate]);
-  function newThread() {
-    setDestination(currentCluster?.id ?? current?.id ?? selected);
-    showDialog(clusterItems.length ? "new" : "create-ssh");
-  }
-  function finishImport(result: ReturnType<typeof importLegacyBrowser>, cluster: Cluster) {
-    setImportStatus(
-      `Copied ${result.imported} settings and drafts.` +
-        (result.unmatched ? ` ${result.unmatched} records had an unverified endpoint.` : ""),
-    );
-    if (result.previousThread && !result.unmatched) {
-      showDialog(undefined);
-      void navigate(clusterUrl(cluster.id, result.previousThread));
-    }
-  }
+  }, [restoreSelection, targets.isFetched, targets.data, navigate]);
   return (
     <div className="coding-app">
       <main className="coding-workspace ssh-workspace">
@@ -122,17 +68,12 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
           </header>
           <div className="coding-inbox-content">
             <nav className="coding-inbox-actions" aria-label="Connections">
-              <button type="button" onClick={newThread}>
+              <button type="button" onClick={() => showDialog("new")}>
                 New thread
               </button>
               <button type="button" onClick={() => showDialog("connection")}>
                 Add SSH connection
               </button>
-              {clusters.data && (
-                <button type="button" onClick={() => showDialog("add-cluster")}>
-                  Add Wingman cluster
-                </button>
-              )}
               <button type="button" onClick={() => showDialog("preferences")}>
                 Preferences
               </button>
@@ -147,11 +88,6 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
                 {items.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.label} · {tool(item)}
-                  </option>
-                ))}
-                {clusterItems.map((cluster) => (
-                  <option key={cluster.id} value={cluster.id}>
-                    {cluster.label} · Wingman
                   </option>
                 ))}
               </select>
@@ -182,16 +118,6 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
                   archived={archived}
                 />
               ))}
-            {clusterItems
-              .filter((cluster) => !selected || selected === cluster.id)
-              .map((cluster) => (
-                <ClusterThreads
-                  key={cluster.id}
-                  cluster={cluster}
-                  filter={filter}
-                  archived={archived}
-                />
-              ))}
             <ErrorNotice
               error={targets.error}
               retry={() => targets.refetch()}
@@ -199,13 +125,7 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
           </div>
         </aside>
         <section className="coding-detail" aria-label="Conversation">
-          {currentCluster && clusterThread ? (
-            <ClusterConversation
-              key={clusterUrl(currentCluster.id, clusterThread)}
-              cluster={currentCluster}
-              id={clusterThread}
-            />
-          ) : current && nativeId ? (
+          {current && nativeId ? (
             <Conversation
               key={threadPath(current.id, nativeId)}
               target={current}
@@ -215,9 +135,9 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
             <p className="coding-note">
               {targets.error instanceof ApiError && targets.error.status === 401
                 ? "Open the sign-in link from jet-service login-url."
-                : (targetId && targets.data) || (clusterId && clusters.data)
+                : targetId && targets.data
                   ? "The selected connection is unavailable."
-                  : items.length || clusterItems.length
+                  : items.length
                     ? "Select a thread"
                     : "Add a connection to get started."}
             </p>
@@ -233,81 +153,9 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
           />
         )}
         {dialog === "new" && (
-          <Dialog title="New thread" close={() => showDialog(undefined)}>
-            <label>
-              Destination
-              <select
-                value={destination}
-                onChange={(event) => setDestination(event.target.value)}
-              >
-                <option value="">Select a connection</option>
-                {items.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label} · {tool(item)}
-                  </option>
-                ))}
-                {clusterItems.map((cluster) => (
-                  <option key={cluster.id} value={cluster.id}>
-                    {cluster.label} · Wingman
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="dialog-actions">
-              <button type="button" onClick={() => showDialog(undefined)}>
-                Close
-              </button>
-              <button type="button" onClick={() => showDialog("connection")}>
-                Add SSH connection
-              </button>
-              <button type="button" onClick={() => showDialog("add-cluster")}>
-                Add Wingman cluster
-              </button>
-              <button
-                type="button"
-                className="primary"
-                disabled={!destination}
-                onClick={() =>
-                  showDialog(
-                    destinationCluster ? "create-cluster" : "create-ssh",
-                  )
-                }
-              >
-                Continue
-              </button>
-            </div>
-          </Dialog>
-        )}
-        {dialog === "add-cluster" && (
-          <AddCluster
-            close={() => showDialog(undefined)}
-            saved={() => {
-              void cache.invalidateQueries({ queryKey: clusterKey });
-              showDialog(undefined);
-            }}
-          />
-        )}
-        {dialog === "create-cluster" && destinationCluster && (
-          <NewClusterThread
-            cluster={destinationCluster}
-            close={() => showDialog(undefined)}
-            opened={(id) => {
-              void cache.invalidateQueries({
-                queryKey: ["cluster-inbox", destinationCluster.id],
-              });
-              showDialog(undefined);
-              void navigate(clusterUrl(destinationCluster.id, id));
-            }}
-          />
-        )}
-        {dialog === "create-ssh" && (
           <CreateRemoteThread
             targets={items}
-            selected={
-              items.some((item) => item.id === destination)
-                ? destination
-                : undefined
-            }
+            selected={current?.id ?? (selected || undefined)}
             add={() => showDialog("connection")}
             close={() => showDialog(undefined)}
             opened={(thread) => {
@@ -326,49 +174,8 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
             <ConnectionSettings saved={(id) => {
               if (id === selected) setSelected("");
               void cache.invalidateQueries({ queryKey: targetsKey });
-              void cache.invalidateQueries({ queryKey: clusterKey });
               void cache.invalidateQueries({ queryKey: ["ssh", "directory", id] });
-              void cache.invalidateQueries({ queryKey: ["cluster-inbox", id] });
             }} />
-            {clusters.data && <Link to="/cluster">Connect directly to an existing cluster</Link>}
-            {legacyCluster && hasLegacyState() && (
-              <button
-                type="button"
-                onClick={() => {
-                  finishImport(importLegacyBrowser(legacyCluster), legacyCluster);
-                }}
-              >
-                Import Wingman browser drafts and preferences
-              </button>
-            )}
-            {hasLegacyState() && (
-              <button type="button" onClick={downloadLegacyBrowserState}>
-                Export Wingman browser drafts and preferences
-              </button>
-            )}
-            {!!clusterItems.length && (
-              <label>
-                Import Wingman browser export
-                <input
-                  type="file"
-                  accept="application/json,.json"
-                  onChange={(event) => {
-                    const input = event.currentTarget;
-                    const file = input.files?.[0];
-                    input.value = "";
-                    if (!file) return;
-                    void readLegacyBrowserState(file).then((state) => {
-                      const cluster = matchingCluster(clusterItems, state);
-                      if (!cluster) throw new Error("Add and verify the cluster from the browser export first.");
-                      finishImport(importLegacyBrowser(cluster, state), cluster);
-                    }).catch((error: unknown) => {
-                      setImportStatus(error instanceof Error ? error.message : "The browser export could not be read.");
-                    });
-                  }}
-                />
-              </label>
-            )}
-            {importStatus && <p role="status">{importStatus}</p>}
           </Dialog>
         )}
       </main>
@@ -523,7 +330,7 @@ function Conversation({ target, id }: { target: Target; id: string }) {
     status.data?.state ?? "",
   );
   useEffect(() => {
-    if (thread && !thread.archived) rememberThread("ssh", target.id, id);
+    if (thread && !thread.archived) rememberThread(target.id, id);
   }, [thread, target.id, id]);
   useEffect(() => {
     if (!status.data) return;
@@ -768,8 +575,8 @@ function ThreadSettings({
             checked={old}
             onChange={(event) => setArchived(event.target.checked)}
           />
-          {target.provider === "codex"
-            ? "Archive thread in Codex"
+          {target.connector.native_archive
+            ? `Archive thread in ${tool(target)}`
             : "Hide thread in Jet"}
         </label>
         {save.error && <p role="alert">{save.error.message}</p>}
@@ -835,7 +642,7 @@ function LiveControls({
         <section key={id}>
           <h3>{prompt.title}</h3>
           {prompt.allow_text ? (
-            <OpenCodeForm
+            <DecisionForm
               detail={prompt.detail}
               disabled={disabled}
               submit={(value) => send({ action: "answer", request_id: id, choice: value })}
@@ -893,7 +700,7 @@ function LiveControls({
   );
 }
 
-function OpenCodeForm({
+function DecisionForm({
   detail,
   disabled,
   submit,

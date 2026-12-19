@@ -1,12 +1,21 @@
 import { Api } from "@jet/ui";
 import type { WorkSummary } from "./models";
 
+export type Connector = {
+  id: string;
+  name: string;
+  default_port: number | null;
+  password_required: boolean;
+  native_archive: boolean;
+};
+
 export type Target = {
   id: string;
   label: string;
   alias: string;
-  provider: "codex" | "opencode";
-  port: number;
+  provider: string;
+  connector: Connector;
+  port: number | null;
   account: string;
   hostname: string;
   version: string;
@@ -101,5 +110,5 @@ export function pageQuery(cursor: string | null, archived?: boolean) {
 }
 
 export function tool(target: Target) {
-  return target.provider === "codex" ? "Codex" : "OpenCode";
+  return target.connector.name;
 }

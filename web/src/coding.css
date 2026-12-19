@@ -707,23 +707,6 @@
   list-style: none;
 }
 
-.coding-managed {
-  display: grid;
-  gap: 10px;
-  margin-top: 10px;
-  padding-block: 10px;
-  border-top: 1px solid var(--line);
-  overflow-wrap: anywhere;
-}
-
-.coding-managed h3,
-.coding-managed p,
-.coding-managed ul {
-  margin: 0;
-}
-
-.coding-managed header,
-.coding-managed-result,
 .coding-composer li {
   display: flex;
   flex-wrap: wrap;

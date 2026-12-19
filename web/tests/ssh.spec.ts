@@ -6,6 +6,7 @@ const targets = [
     alias: "alpha",
     label: "Alpha",
     provider: "codex",
+    connector: { id: "codex", name: "Codex", native_archive: true },
     account: "dev",
     hostname: "alpha",
     version: "0.177.3",
@@ -16,6 +17,7 @@ const targets = [
     alias: "beta",
     label: "Beta",
     provider: "opencode",
+    connector: { id: "opencode", name: "OpenCode", native_archive: false },
     account: "dev",
     hostname: "beta",
     version: "2.5.0",
@@ -41,25 +43,6 @@ test("isolates identical native IDs, drafts, and writes between SSH sources", as
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     const [, , , resource, target, threads, id, action] = path.split("/");
-    if (resource === "clusters" && !target)
-      return route.fulfill({
-        json: {
-          items: [{ id: "cluster", label: "Fleet", provider: "wingman" }],
-        },
-      });
-    if (resource === "clusters" && path.endsWith("/instances"))
-      return route.fulfill({
-        json: {
-          items: [
-            {
-              id: "managed-id",
-              label: "Managed thread",
-              workspace: "/cluster",
-              node: { id: "cluster-node", label: "Cluster node" },
-            },
-          ],
-        },
-      });
     if (resource === "targets" && !target)
       return route.fulfill({ json: { items: targets } });
     if (threads === "threads" && !id)
@@ -95,12 +78,9 @@ test("isolates identical native IDs, drafts, and writes between SSH sources", as
     });
   });
   await page.goto("./");
-  await expect(
-    page.getByRole("link", { name: /Managed thread/ }),
-  ).toBeVisible();
   await page.getByRole("button", { name: "New thread", exact: true }).click();
   await expect(
-    page.getByRole("option", { name: "Fleet · Wingman" }).last(),
+    page.getByRole("option", { name: "Beta · OpenCode" }).last(),
   ).toBeAttached();
   await expect(
     page.getByRole("option", { name: "Alpha · Codex" }).last(),
@@ -141,84 +121,33 @@ test("isolates identical native IDs, drafts, and writes between SSH sources", as
   await expect(page.getByText("History from two")).toBeVisible();
 });
 
-test("imports an old browser draft into the verified cluster without replaying it", async ({
-  page,
-}) => {
-  const endpoint = "https://legacy.example/api/v1";
-  const thread = "018fffff-0000-7000-a000-000000000001";
-  const saved = JSON.stringify({
-    text: "Draft from old installation",
-    attachments: [],
-  });
-  await page.addInitScript(
-    ({ endpoint, thread, saved }) => {
-      localStorage.setItem("wingman-coding-endpoint", endpoint);
-      localStorage.setItem("wingman-coding-theme", "solarized-dark");
-      sessionStorage.setItem(
-        `wingman-coding-draft:${endpoint}/${thread}`,
-        saved,
-      );
-    },
-    { endpoint, thread, saved },
-  );
-  let writes = 0;
+
+test("connection fields and verification follow the installed connectors", async ({ page }) => {
+  const tools = [
+    { id: "plain", name: "Simple tool", default_port: null, password_required: false },
+    { id: "custom", name: "Custom tool", default_port: 4111, password_required: true },
+  ];
+  const requests: unknown[] = [];
   await page.route("**/api/v1/**", (route) => {
-    if (route.request().method() !== "GET") writes++;
-    const pathname = new URL(route.request().url()).pathname;
-    if (pathname === "/api/v1/clusters") {
-      return route.fulfill({
-        json: {
-          items: [
-            {
-              id: "cluster",
-              label: "Verified source",
-              provider: "wingman",
-              legacy_endpoints: [endpoint],
-            },
-          ],
-        },
-      });
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/connectors")) return route.fulfill({ json: { items: tools } });
+    if (route.request().method() === "POST") {
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({ json: { ...targets[0], provider: "custom", connector: tools[1] } });
     }
     return route.fulfill({ json: { items: [] } });
   });
   await page.goto("./");
-  await page.getByRole("button", { name: "Preferences" }).click();
-  await page
-    .getByRole("button", {
-      name: "Import Wingman browser drafts and preferences",
-    })
-    .click();
-  await expect(page.locator("html")).toHaveAttribute(
-    "data-theme",
-    "solarized-dark",
-  );
-  const migrated = await page.evaluate(
-    (thread) =>
-      sessionStorage.getItem(
-        `jet-draft:${location.origin}/api/v1/clusters/cluster/hangar/${thread}`,
-      ),
-    thread,
-  );
-  expect(migrated).toBe(saved);
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", {
-    name: "Export Wingman browser drafts and preferences",
-  }).click();
-  const file = await download;
-  const filename = await file.path();
-  expect(filename).toBeTruthy();
-  await page.evaluate(() => {
-    sessionStorage.clear();
-    localStorage.clear();
-  });
-  await page.getByLabel("Import Wingman browser export").setInputFiles(filename!);
-  await expect(page.getByRole("status").filter({ hasText: /Copied 2/ })).toBeVisible();
-  const restored = await page.evaluate(
-    (thread) => sessionStorage.getItem(
-      `jet-draft:${location.origin}/api/v1/clusters/cluster/hangar/${thread}`,
-    ),
-    thread,
-  );
-  expect(restored).toBe(saved);
-  expect(writes).toBe(0);
+  await page.getByRole("button", { name: "Add SSH connection" }).click();
+  await page.getByLabel("SSH host or alias").fill("alpha");
+  await expect(page.getByLabel(/password file/)).toHaveCount(0);
+  await page.getByLabel("Coding tool").selectOption("custom");
+  await expect(page.getByLabel("Custom tool port on host")).toHaveValue("4111");
+  await page.getByLabel(/password file/).fill("/local/secret");
+  await page.getByRole("button", { name: "Test connection" }).click();
+  await expect(page.getByRole("status")).toContainText("Custom tool");
+  await page.getByRole("button", { name: "Save connection" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const expected = { alias: "alpha", label: "alpha", provider: "custom", port: 4111, password_file: "/local/secret" };
+  expect(requests).toEqual([expected, expected]);
 });
