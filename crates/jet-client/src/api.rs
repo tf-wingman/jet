@@ -162,6 +162,24 @@ impl ServiceClient {
     }
 
     pub async fn connect(&self) -> Result<Meta> {
+        #[cfg(unix)]
+        match self.metadata().await {
+            Err(error) if crate::startup::unavailable(&error) => {
+                if std::env::var_os("JET_SOCKET").is_some() {
+                    bail!(
+                        "Cannot reach Jet at {}. Check JET_SOCKET.",
+                        local_socket()?.display()
+                    );
+                }
+                crate::startup::start(self).await
+            }
+            result => result,
+        }
+        #[cfg(not(unix))]
+        self.metadata().await
+    }
+
+    pub(crate) async fn metadata(&self) -> Result<Meta> {
         let meta: Meta = self.get("meta").await?;
         if meta.service != "jet" || meta.api_major != 1 {
             bail!(

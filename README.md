@@ -19,7 +19,25 @@ scripts/install-local --start
 Open the one-time address printed by the second command. The web app runs at
 http://127.0.0.1:58426. Run `jet` in a terminal or open **Jet** from the
 application menu. Use `scripts/install-local --without-desktop --start` on a
-machine without GTK. Native clients connect over a private Unix socket.
+machine without GTK. Native clients connect over a private Unix socket and
+start the installed `jet.service` user unit if it is stopped.
+
+### Run a build directly
+
+From the repository root, prepare the service and build the native clients.
+
+```sh
+uv sync --project service --locked
+cargo build --workspace --locked
+./target/debug/jet
+```
+
+Use `./target/debug/jet-desktop` for the desktop app. Both checkout builds
+start the service from `service/.venv` if needed. It stays running in the
+background so other clients can use it. If `web/dist` exists at startup,
+run `service/.venv/bin/jet-service login-url` to open the web app.
+Setting `JET_SOCKET` selects an externally managed service and disables
+automatic startup.
 
 ## Connect a coding tool
 
