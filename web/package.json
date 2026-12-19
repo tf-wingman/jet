@@ -14,7 +14,7 @@
     "@jet/ui": "*",
     "@tanstack/react-query": "^5.108.5",
     "hast-util-to-jsx-runtime": "^2.3.7",
-    "highlight.js": "^11.13.0",
+    "highlight.js": "~11.11.2",
     "highlightjs-zig": "^1.0.2",
     "lowlight": "^3.3.0",
     "lucide-react": "^1.88.0",
