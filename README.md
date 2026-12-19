@@ -1,14 +1,15 @@
 # Jet
 
 Jet is a web, desktop and terminal workspace for AI coding tools. It currently
-connects to **Codex** and **OpenCode** on SSH hosts. Save a connection for each
+connects to **Codex** and **OpenCode** locally or over SSH. Save a connection for each
 host, account and tool you want to use. All three clients share the same
 connections, threads and model settings through a per-user Jet service.
 
 ## Run locally
 
-On Linux, install OpenSSH, uv, Node.js from the version in `web/.nvmrc` and
-the Rust toolchain selected by this repository. The desktop build uses GTK 4.10
+On Linux, install uv, Node.js from the version in `web/.nvmrc` and
+the Rust toolchain selected by this repository. Install OpenSSH for remote hosts.
+The desktop build uses GTK 4.10
 and libadwaita 1.4 or later. Run the installer as your desktop user.
 
 ```sh
@@ -41,23 +42,26 @@ automatic startup.
 
 ## Connect a coding tool
 
-1. Verify that your OpenSSH alias or `user@host` works without an interactive
-   password prompt. Verify the host key with OpenSSH before connecting in Jet.
-   Jet looks for each tool on the SSH command path first, then in the account's
-   login shell. Tools available only in interactive shells need to be on one
-   of those paths.
-2. Set up the coding tool on the remote account.
-   - **Codex** uses the remote user's app-server daemon. Sign in on the host
-     and run `codex app-server daemon start`.
-   - **OpenCode** uses the remote user's OpenCode 2.x server. Run
-     `opencode service start`. Jet needs its loopback port and the path to a
-     file on the Jet computer containing the server password. The file must be
-     owned by your user and private to that user.
-3. Choose **Add SSH connection**, select the tool and enter the SSH alias.
-   Verify the account, host and version before saving. The web app also offers
-   **Start runtime on this host** if the connection test fails.
-4. Choose **New thread**, select a connection and enter the workspace path on
-   that host. You can also reopen existing threads from the tool's history.
+1. Choose where the tool runs. **Local** uses the machine and account running
+   Jet. It does not require an SSH server. For **SSH**, first verify the host
+   key and check that your OpenSSH alias or `user@host` works without a
+   password prompt. Jet checks the command path and the account's login shell.
+2. Start the tool on that machine.
+   - **Codex** uses the app-server daemon. Sign in and run
+     `codex app-server daemon start`.
+   - **OpenCode** uses the OpenCode 2.x server. Run `opencode service start`.
+     Supply its loopback port and the path to a password file on the Jet
+     machine. The file must be owned by your user and private to that user.
+3. Choose **Add host** in the web or desktop app, select **Local** or **SSH**
+   and choose the coding tool. In the terminal press Ctrl-P and choose
+   **Add local tool** or **Add SSH host**. Verify and save the connection.
+   If a web connection test fails, **Start runtime on this host** can start
+   the selected tool.
+4. Open **Hosts** to browse the threads grouped by host. Jet loads all pages
+   of open threads automatically. Archived or ended threads have their own
+   view. Select a host's **+** to start a thread in a project directory on
+   that machine. In the terminal, leave the editor with Esc, press `l` to
+   open the list, and press Enter on a host or thread.
 
 Each connection has a stable ID. Even if two tools return the same thread ID,
 Jet keeps their histories, drafts and attachments separate. Archiving a Codex
@@ -92,6 +96,14 @@ variables to use `JET_*`.
 Run `scripts/install-local --start` and sign in with `jet-service login-url`.
 At the same browser address Jet copies existing display preferences and SSH
 drafts on first load, preserving any Jet values already saved.
+
+## Reading replies
+
+All clients render Markdown in live and saved replies. Include a language
+such as `rust`, `ts` or `python` after an opening code fence for syntax
+highlighting. Untagged, unknown and very large blocks remain readable as
+plain code. Use the copy control on the web or desktop to copy the source.
+The terminal respects `NO_COLOR`.
 
 ## Zoom
 

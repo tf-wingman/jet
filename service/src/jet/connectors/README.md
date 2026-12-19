@@ -8,14 +8,14 @@ credentials and active turns scoped to the selected connection.
 
 1. Add a package under `service/src/jet/connectors/`. Put protocol calls in
    `client.py` and translate between that API and Jet in `adapter.py`.
-2. Implement `Connector[Remote]` from `base.py`. For tools that run over
-   OpenSSH, extend `SshConnector[Remote]` and set `start_command` to a tuple
-   of executable and arguments. The base class supplies account verification,
-   workspace resolution and file staging. Use `ssh.tool_command` for CLI probes so Jet
-   can find tools installed on the remote account's login PATH.
-   The shipped connection forms collect an SSH alias, label, optional port and
-   optional password file. A transport that needs different inputs will also
-   need a settings schema and client fields.
+2. Implement `Connector[Remote]` from `base.py`. For tools running on a local
+   or SSH account, extend `SshConnector[Remote]` and set `start_command` to a
+   tuple of executable and arguments. The base supplies account verification,
+   workspace resolution and file staging. Use `settings.ssh_alias` for
+   `ssh.tool_command` and protocol setup. A value of `None` means to connect
+   directly to a local socket or loopback port. An explicit SSH alias, even
+   `localhost`, goes through OpenSSH. The connection forms also collect a label,
+   optional port and optional password file.
 3. Give the adapter a unique, stable `id` and a display `name`. Register an
    instance in `__init__.py` and update the installed-tool assertion in
    `service/tests/test_connectors.py`. The web and native APIs both use
