@@ -132,6 +132,29 @@ async def test_native_clients_create_threads_from_the_shared_target_catalog(tmp_
         targets = (await client.get("/api/v1/targets")).raise_for_status().json()
         target = targets["items"][0]
         assert target["connector"] == tool
+
+        async def empty(self, remote, cursor, archived):
+            return [], None
+
+        async def offline(self, remote, cursor, archived):
+            raise OSError("unavailable")
+
+        with monkeypatch.context() as patch:
+            for directory, unavailable in [(empty, False), (offline, True)]:
+                patch.setattr(FixtureTool, "directory", directory)
+                result = (await client.get("/native/v1/instances")).raise_for_status().json()
+                assert result["items"] == []
+                assert result["hosts"] == [
+                    {
+                        "id": target["id"],
+                        "label": "Test",
+                        "address": "dev@host",
+                        "transport": "ssh",
+                        "tool": tool["name"],
+                        "offline": unavailable,
+                    }
+                ]
+
         models = await client.get(f"/api/v1/targets/{target['id']}/models")
         model = models.raise_for_status().json()["items"][0]
         assert model["label"] == "Test model"

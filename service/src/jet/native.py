@@ -148,6 +148,7 @@ def router(runtime):
         targets = state.active_targets
         cursors = json.loads(cursor) if cursor else {str(key): None for key in targets}
         next_cursors = {}
+        offline = set()
 
         async def read(target):
             key = str(target.id)
@@ -162,6 +163,7 @@ def router(runtime):
                 OSError,
                 TimeoutError,
             ):
+                offline.add(key)
                 return [
                     native_instance(ref, target, item, "offline")
                     for ref, item in state.threads.items()
@@ -182,10 +184,24 @@ def router(runtime):
         results = await asyncio.gather(
             *(read(target) for key, target in targets.items() if str(key) in cursors)
         )
-        return page(
+        directory = page(
             [item for group in results for item in group],
             json.dumps(next_cursors) if next_cursors else None,
         )
+
+        directory["hosts"] = [
+            {
+                "id": str(target.id),
+                "label": target.label,
+                "address": f"{target.account}@{target.hostname}",
+                "transport": target.transport,
+                "tool": target.connector.name,
+                "offline": str(target.id) in offline,
+            }
+            for target in targets.values()
+            if str(target.id) in cursors
+        ]
+        return directory
 
     @api.post("/instances")
     async def create(body: NewThread, idempotency_key: Annotated[UUID, Header()]):
