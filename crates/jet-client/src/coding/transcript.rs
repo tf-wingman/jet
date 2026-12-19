@@ -66,6 +66,7 @@ pub fn format_reply_with_paths(markdown: &str, paths: &[String]) -> String {
 /// Graphical reply blocks. Table cells carry the same escaped inline markup as prose.
 pub enum ReplyBlock {
     Text(String),
+    Code { language: String, source: String },
     Table(Vec<Vec<String>>),
 }
 
@@ -73,16 +74,36 @@ pub fn reply_blocks(markdown: &str, paths: &[String]) -> Vec<ReplyBlock> {
     let parser = Parser::new_ext(markdown, MARKDOWN_OPTIONS | Options::ENABLE_TABLES);
     let mut events = parser.peekable();
     let mut blocks = Vec::new();
+    let mut lists = Vec::new();
     while events.peek().is_some() {
+        if let Some(Event::Start(Tag::CodeBlock(kind))) =
+            events.next_if(|event| matches!(event, Event::Start(Tag::CodeBlock(_))))
+        {
+            let mut source = String::new();
+            for event in events.by_ref() {
+                match event {
+                    Event::Text(text) => source.push_str(&text),
+                    Event::End(TagEnd::CodeBlock) => break,
+                    _ => {}
+                }
+            }
+            blocks.push(ReplyBlock::Code {
+                language: super::highlight::language(kind),
+                source,
+            });
+            continue;
+        }
         if events
             .next_if(|e| matches!(e, Event::Start(Tag::Table(_))))
             .is_none()
         {
             let mut prose = Vec::new();
-            while let Some(event) = events.next_if(|e| !matches!(e, Event::Start(Tag::Table(_)))) {
+            while let Some(event) =
+                events.next_if(|e| !matches!(e, Event::Start(Tag::Table(_) | Tag::CodeBlock(_))))
+            {
                 prose.push(event);
             }
-            let text = format_events(prose, true, paths);
+            let text = format_events(prose, true, paths, &mut lists);
             if !text.is_empty() {
                 blocks.push(ReplyBlock::Text(text));
             }
@@ -97,7 +118,7 @@ pub fn reply_blocks(markdown: &str, paths: &[String]) -> Vec<ReplyBlock> {
                     let content = events
                         .by_ref()
                         .take_while(|e| !matches!(e, Event::End(TagEnd::TableCell)));
-                    row.push(format_events(content, true, paths));
+                    row.push(format_events(content, true, paths, &mut Vec::new()));
                 }
                 Event::End(TagEnd::TableHead | TagEnd::TableRow) => {
                     rows.push(std::mem::take(&mut row))
@@ -114,23 +135,30 @@ pub fn reply_blocks(markdown: &str, paths: &[String]) -> Vec<ReplyBlock> {
 const MARKDOWN_OPTIONS: Options = Options::ENABLE_STRIKETHROUGH.union(Options::ENABLE_TASKLISTS);
 
 fn format_markdown(markdown: &str, styled: bool, paths: &[String]) -> String {
-    format_events(Parser::new_ext(markdown, MARKDOWN_OPTIONS), styled, paths)
+    format_events(
+        Parser::new_ext(markdown, MARKDOWN_OPTIONS),
+        styled,
+        paths,
+        &mut Vec::new(),
+    )
 }
 
 fn format_events<'a>(
     events: impl IntoIterator<Item = Event<'a>>,
     styled: bool,
     paths: &[String],
+    lists: &mut Vec<Option<u64>>,
 ) -> String {
     let mut formatted = String::new();
-    let mut lists = Vec::new();
     let mut links = Vec::new();
     for event in events {
         match event {
-            Event::Start(Tag::Heading { .. } | Tag::Strong) if styled => formatted.push_str("<b>"),
+            Event::Start(Tag::Heading { .. }) if styled => formatted.push_str("<big><b>"),
+            Event::Start(Tag::Strong) if styled => formatted.push_str("<b>"),
             Event::End(TagEnd::Heading(_) | TagEnd::Strong) if styled => {
                 formatted.push_str("</b>");
                 if matches!(event, Event::End(TagEnd::Heading(_))) {
+                    formatted.push_str("</big>");
                     break_lines(&mut formatted, 2);
                 }
             }
@@ -184,8 +212,16 @@ fn format_events<'a>(
                 lists.pop();
                 break_lines(&mut formatted, if lists.is_empty() { 2 } else { 1 });
             }
-            Event::Start(Tag::Link { dest_url, .. }) => links.push(dest_url),
+            Event::Start(Tag::Link { dest_url, .. }) => {
+                if styled {
+                    formatted.push_str("<u>");
+                }
+                links.push(dest_url);
+            }
             Event::End(TagEnd::Link) => {
+                if styled {
+                    formatted.push_str("</u>");
+                }
                 if let Some(url) = links.pop() {
                     formatted.push_str(" (");
                     literal(&mut formatted, &url, styled);
@@ -244,6 +280,25 @@ fn literal(output: &mut String, text: &str, styled: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fences_keep_source_and_surrounding_list_numbers() {
+        let blocks = reply_blocks(
+            "1. Before\n\n   ~~~js filename\n   x < 1\n   ~~~\n\n2. After",
+            &[],
+        );
+        let [
+            ReplyBlock::Text(_),
+            ReplyBlock::Code { language, source },
+            ReplyBlock::Text(last),
+        ] = blocks.as_slice()
+        else {
+            panic!("missing code")
+        };
+        assert_eq!(language, "js");
+        assert_eq!(source, "x < 1\n");
+        assert!(last.starts_with("2. After"));
+    }
 
     #[test]
     fn replies_keep_code_and_structure_and_escape_markup() {

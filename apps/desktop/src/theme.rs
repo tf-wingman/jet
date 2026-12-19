@@ -1,4 +1,6 @@
+use jet_client::coding::highlight::{Ink, Palette as ReplyPalette};
 use jet_terminal::theme::{ColorDepth, Palette, THEMES};
+use libadwaita::prelude::*;
 use libadwaita::{ColorScheme, StyleManager, gtk};
 use std::{io, path::Path};
 
@@ -36,6 +38,35 @@ fn theme_id(index: u32) -> Option<&'static str> {
     THEMES.get(index.checked_sub(1)? as usize).copied()
 }
 
+thread_local! {
+    // A one-item model lets existing Pango labels follow theme changes without
+    // reloading conversations or losing the reading position.
+    static REPLY_THEME: gtk::StringList = gtk::StringList::new(&["material-light"]);
+}
+
+pub fn reply_markup(label: &gtk::Label, render: impl Fn(&ReplyPalette<u32>) -> String + 'static) {
+    REPLY_THEME.with(|theme| {
+        let update = move |label: &gtk::Label, theme: &gtk::StringList| {
+            let colors = ReplyPalette::new(&theme.string(0).unwrap());
+            label.set_markup(&render(&colors));
+        };
+        update(label, theme);
+        let weak = label.downgrade();
+        let id = theme.connect_items_changed(move |theme, _, _, _| {
+            if let Some(label) = weak.upgrade() {
+                update(&label, theme);
+            }
+        });
+        let id = std::cell::Cell::new(Some(id));
+        let theme = theme.clone();
+        label.connect_destroy(move |_| {
+            if let Some(id) = id.take() {
+                theme.disconnect(id);
+            }
+        });
+    });
+}
+
 pub fn apply(provider: &gtk::CssProvider, index: u32, zoom: u32) {
     let manager = StyleManager::default();
     let choice = theme_id(index);
@@ -49,6 +80,14 @@ pub fn apply(provider: &gtk::CssProvider, index: u32, zoom: u32) {
     } else {
         "material-light"
     });
+    REPLY_THEME.with(|theme| {
+        if theme.string(0).as_deref() != Some(name) {
+            theme.splice(0, 1, &[name]);
+        }
+    });
+    let reply = ReplyPalette::new(name);
+    let panel = reply.get(Ink::Panel);
+    let heading = reply.get(Ink::Heading);
     let colors = Palette::new(name, ColorDepth::Rgb).expect("supported theme");
     // Graphical surface colors mirror the Coding web Inbox.
     let [
@@ -141,9 +180,15 @@ pub fn apply(provider: &gtk::CssProvider, index: u32, zoom: u32) {
         .coding .composer-toolbar .composer-role {{ color: {muted}; margin: 0 5px; }}
         .coding .composer-toolbar .coding-send {{ color: {rail}; background: {accent}; min-width: 26px; padding: 0 2px; }}
         .coding .composer-toolbar .coding-send:disabled {{ opacity: .55; }}
+        .coding .timeline .reply-prose {{ font-size: 15px; line-height: 1.38; }}
+        .coding .reply-code {{ background: #{panel:06x}; border: 1px solid {edge}; border-radius: 10px; margin: 8px 0; }}
+        .coding .reply-code-bar {{ border-bottom: 1px solid {edge}; padding: 4px 10px; }}
+        .coding .timeline .reply-code-bar label {{ font-size: 12px; color: #{heading:06x}; font-weight: 600; }}
+        .coding .reply-code-bar button {{ min-height: 25px; padding: 1px 6px; }}
+        .coding .timeline .reply-source {{ font-family: monospace; line-height: 1.35; padding: 12px 16px; }}
         .coding .coding-table {{ margin: 7px 0; }}
         .coding .coding-table .table-cell {{ padding: 5px 9px; border-bottom: 1px solid {edge}; }}
-        .coding .coding-table .table-heading {{ font-weight: 600; background: {composer}; }}
+        .coding .coding-table .table-heading {{ color: #{heading:06x}; font-weight: 600; background: {composer}; }}
         .coding .inbox-menu > contents {{ border-radius: 6px; padding: 2px; background: {popup}; color: {foreground}; border: 1px solid {edge}; box-shadow: 0 7px 20px rgba(0,0,0,0.26); }}
         .coding .inbox-menu button, .coding .inbox-menu expander title {{ min-height: 26px; border-radius: 4px; }}
         .coding .inbox-menu expander title {{ padding: 0 8px; }}
