@@ -1,3 +1,4 @@
+mod preview;
 use crate::{Action, App, live::Control, markdown::Accent, model, timeline::Tone};
 use jet_client::coding::highlight::{Ink, Palette as ReplyPalette};
 use jet_terminal::{
@@ -150,6 +151,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, colors: SessionPalette) {
         });
     }
 
+    let split = preview::split(frame, body, app, colors);
     let docked = app.rail.is_some() && area.width >= 120;
     if !app.reading {
         fleet(frame, body, app, palette);
@@ -165,7 +167,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, colors: SessionPalette) {
                 ..palette
             },
         );
-    } else {
+    } else if let Some(body) = split {
         detail(frame, body, app, colors);
         if app.rail.is_some() {
             let drawer = Rect::new(body.x, body.y, body.width.min(39), body.height);
@@ -231,7 +233,8 @@ pub fn draw(frame: &mut Frame, app: &mut App, colors: SessionPalette) {
                 Line::from("i          Edit message"),
                 Line::from("a / x      Attach file / Remove last attachment"),
                 Line::from("Ctrl-S     Send or recover submission"),
-                Line::from("Tab / Enter  Select and expand one work item"),
+                Line::from("Tab / Enter  Open a file or expand work"),
+                Line::from("f · v · Esc  Toggle file · source · close"),
                 Line::from("l          Toggle thread list"),
                 Line::from("p          Thread details"),
                 Line::from("Ctrl-P     Commands, including local and SSH setup"),
@@ -764,6 +767,23 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette) 
                 frame.render_widget(Block::new().style(style), band);
                 rule(frame, band, colors.rule, colors.prompt);
             }
+            let bounds = inset(band, 3, 0);
+            if let Some(row) = row {
+                for (range, key) in &row.files {
+                    if let Some(area) = preview::file_target(bounds, offset, text, range) {
+                        app.targets.push(HitTarget {
+                            area,
+                            action: Action::Disclose(key.clone()),
+                        });
+                        if app.timeline.selected.as_ref() == Some(key) && !app.composing {
+                            frame.render_widget(
+                                Block::new().style(style.add_modifier(Modifier::REVERSED)),
+                                area,
+                            );
+                        }
+                    }
+                }
+            }
             if let Some(key) = row.and_then(|row| row.disclosure.as_ref()) {
                 app.targets.push(HitTarget {
                     area: band,
@@ -773,7 +793,6 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette) 
                     style = style.add_modifier(Modifier::REVERSED);
                 }
             }
-            let bounds = inset(band, 3, 0);
             let line = row.map_or_else(
                 || Line::styled(text, style),
                 |row| rich_line(offset, text, &row.accents, style, colors),
@@ -843,6 +862,9 @@ fn rich_line<'a>(
             Accent::Prose(ink, modifiers) => ink
                 .map_or(style, |ink| style.fg(colors.reply.get(ink)))
                 .add_modifier(*modifiers),
+            Accent::File(_) => style
+                .fg(colors.reply.get(Ink::Inline))
+                .add_modifier(Modifier::UNDERLINED),
             Accent::Language => style
                 .fg(colors.reply.get(Ink::Heading))
                 .add_modifier(Modifier::BOLD),

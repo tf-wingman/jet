@@ -1,6 +1,7 @@
 //! Ratatui spans from the same CommonMark parser used by the GTK client.
 
 use jet_client::coding::highlight::{Ink, highlight, language};
+use jet_client::coding::preview;
 use jet_terminal::{reader::Reader, text::inert};
 use pulldown_cmark::{Alignment, Event, Options, Parser, Tag, TagEnd};
 use ratatui::style::Modifier;
@@ -10,6 +11,7 @@ use unicode_width::UnicodeWidthStr;
 pub enum Accent {
     Prose(Option<Ink>, Modifier),
     Syntax(Option<Ink>),
+    File(usize),
     Language,
     Marker,
     TableHeader,
@@ -31,12 +33,18 @@ struct Document {
     line: Fragments,
     lists: Vec<Option<u64>>,
     links: Vec<String>,
+    files: Vec<String>,
     styles: Vec<(Ink, Modifier)>,
     code: Option<(String, String)>,
     table: Option<Table>,
 }
 
-pub fn render(text: &str, width: usize) -> Vec<Fragments> {
+#[cfg(test)]
+fn render(text: &str, width: usize) -> Vec<Fragments> {
+    linked(text, width).0
+}
+
+pub fn linked(text: &str, width: usize) -> (Vec<Fragments>, Vec<String>) {
     let options =
         Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH;
     let mut document = Document::default();
@@ -47,10 +55,16 @@ pub fn render(text: &str, width: usize) -> Vec<Fragments> {
     while document.lines.last().is_some_and(Vec::is_empty) {
         document.lines.pop();
     }
-    document.lines
+    (document.lines, document.files)
 }
 
 impl Document {
+    fn file(&mut self, path: String, label: &str) {
+        let id = self.files.len();
+        self.files.push(path);
+        self.push(Some(Accent::File(id)), label);
+    }
+
     fn push(&mut self, mark: Mark, text: &str) {
         let clean = inert(text);
         let mut parts = clean.split('\n').peekable();
@@ -164,16 +178,39 @@ impl Document {
                     source.push_str(&text);
                 }
             }
-            Event::Text(text) | Event::Html(text) | Event::InlineHtml(text) => {
-                self.push(self.mark(None), &text);
+            Event::Text(text) | Event::Code(text) if !self.links.is_empty() => {
+                if let Some(path) = self.links.last().and_then(|url| preview::link(url)) {
+                    self.file(path, &text);
+                } else {
+                    self.push(self.mark(None), &text);
+                }
             }
-            Event::Code(text) => self.push(self.mark(Some(Ink::Inline)), &text),
+            Event::Text(text) => {
+                let mut rest = text.as_ref();
+                for path in preview::mentions(&text) {
+                    if let Some((prefix, tail)) = rest.split_once(path) {
+                        self.push(self.mark(None), prefix);
+                        self.file(path.into(), path);
+                        rest = tail;
+                    }
+                }
+                self.push(self.mark(None), rest);
+            }
+            Event::Html(text) | Event::InlineHtml(text) => self.push(self.mark(None), &text),
+            Event::Code(text) => {
+                if let Some(path) = preview::inline(&text, &[]) {
+                    self.file(path, &text);
+                } else {
+                    self.push(self.mark(Some(Ink::Inline)), &text);
+                }
+            }
             Event::Start(Tag::Link { dest_url, .. }) => {
                 self.styles.push((Ink::Function, Modifier::UNDERLINED));
                 self.links.push(dest_url.into_string());
             }
             Event::End(TagEnd::Link) => {
                 if let Some(url) = self.links.pop()
+                    && preview::link(&url).is_none()
                     && self.table.is_none()
                 {
                     self.push(self.mark(None), &format!(" ({url})"));
@@ -341,6 +378,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn files_open_from_prose_and_markdown_but_never_inside_code_blocks() {
+        let body =
+            "Check [docs](docs/index.md), `test.jl` and src/file.zig.\n\n```\nignore.rs\n```";
+        let (_, files) = linked(body, 48);
+        assert_eq!(files, ["docs/index.md", "test.jl", "src/file.zig"]);
+    }
+
+    #[test]
     fn marks_keep_inline_code_strong_text_links_and_list_bullets_distinct() {
         let result = render(
             "- **Edited** `hello.py` · [review](https://example.org/review)",
@@ -353,10 +398,7 @@ mod tests {
                 Some(Accent::Prose(Some(Ink::Strong), Modifier::BOLD)),
                 "Edited",
             ),
-            (
-                Some(Accent::Prose(Some(Ink::Inline), Modifier::empty())),
-                "hello.py",
-            ),
+            (Some(Accent::File(0)), "hello.py"),
             (
                 Some(Accent::Prose(Some(Ink::Function), Modifier::UNDERLINED)),
                 "review",

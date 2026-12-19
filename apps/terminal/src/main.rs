@@ -2,6 +2,7 @@ mod direct;
 mod live;
 mod markdown;
 mod model;
+mod preview;
 mod session;
 mod timeline;
 mod view;
@@ -60,6 +61,8 @@ enum Action {
     Attach,
     Rail,
     Disclose(Disclosure),
+    ToggleFile,
+    FileMode,
     Settings,
     Control(Control, String),
     Decisions(String),
@@ -150,6 +153,7 @@ struct App {
     reading: bool,
     rail: Option<bool>,
     timeline: Timeline,
+    preview: preview::Preview,
     transcript: Option<Conversation>,
     transcript_cursor: Option<String>,
     reader: Reader,
@@ -217,6 +221,7 @@ impl App {
             reading: false,
             rail: None,
             timeline: Timeline::default(),
+            preview: preview::Preview::default(),
             transcript: None,
             transcript_cursor: None,
             reader: Reader::default(),
@@ -1004,6 +1009,8 @@ impl App {
             Action::Attach => self.attach(),
             Action::Rail => self.toggle_threads(),
             Action::Disclose(key) => self.toggle_disclosure(key),
+            Action::ToggleFile => self.preview.toggle(),
+            Action::FileMode => self.preview.mode(),
             Action::Settings => self.model_settings_form(),
             Action::Control(control, id) => self.control_dialog(control, Some(&id)),
             Action::Decisions(id) => self.decisions_dialog(Some(&id)),
@@ -1176,8 +1183,12 @@ impl App {
             }
             return true;
         }
+        if self.preview.visible && self.preview.key(key.code) {
+            return true;
+        }
         let height = self.detail_rows.max(1);
         match key.code {
+            KeyCode::Char('f') if self.reading => self.preview.toggle(),
             KeyCode::Char('q') => return false,
             KeyCode::Char('m') => self.action(Action::Menu, 0, 0),
             KeyCode::Char('?') => self.action(Action::Help, 0, 0),
@@ -1293,6 +1304,10 @@ async fn run(args: Options) -> Result<()> {
                 app.job = None;
                 app.reply(result.map_err(|e| anyhow!(e)).and_then(|r| r));
             }
+            result = async { app.preview.load.as_mut().expect("pending file").await },
+                if app.preview.load.is_some() => {
+                    app.preview.finish(result.map_err(|e| anyhow!(e)).and_then(|r| r));
+                }
             result = async { app.timeline.load.as_mut().expect("pending work read").await },
                 if app.timeline.load.is_some() => {
                     app.timeline.load = None;
@@ -1373,7 +1388,9 @@ async fn run(args: Options) -> Result<()> {
                                 let over_fleet = app.targets.iter().any(|t| {
                                     t.area.contains(position) && matches!(t.action, Action::Navigate(_))
                                 });
-                                if over_fleet {
+                                if app.preview.visible && app.rail.is_none() && app.preview.area.contains(position) {
+                                    app.preview.reader.scroll(delta * 3, app.preview.area.height.saturating_sub(2).into());
+                                } else if over_fleet {
                                     app.select(delta);
                                 } else if app.reading && app.theme_picker.is_none() && app.menu.is_none() {
                                     app.reader.scroll(delta * 3, app.detail_rows);

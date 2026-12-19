@@ -18,6 +18,7 @@ use tokio::task::JoinHandle;
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub enum Disclosure {
+    File(usize, String),
     Work(String),
     Item(String, String, Option<usize>),
     Conversation(u64),
@@ -39,6 +40,7 @@ pub struct Row {
     pub offset: usize,
     pub tone: Tone,
     pub disclosure: Option<Disclosure>,
+    pub files: Vec<(Range<usize>, Disclosure)>,
     pub accents: Vec<(Range<usize>, Accent)>,
 }
 
@@ -63,9 +65,9 @@ impl Drop for Timeline {
 }
 
 #[derive(Default)]
-struct Builder {
-    text: String,
-    rows: Vec<Row>,
+pub struct Builder {
+    pub text: String,
+    pub rows: Vec<Row>,
 }
 
 impl Builder {
@@ -73,7 +75,7 @@ impl Builder {
         self.row_fragments(vec![(None, inert(text))], tone, disclosure);
     }
 
-    fn row_fragments(&mut self, parts: Fragments, tone: Tone, disclosure: Option<Disclosure>) {
+    pub fn row_fragments(&mut self, parts: Fragments, tone: Tone, disclosure: Option<Disclosure>) {
         let offset = self.text.len();
         let mut accents = Vec::new();
         for (accent, part) in parts {
@@ -87,18 +89,27 @@ impl Builder {
             offset,
             tone,
             disclosure,
+            files: vec![],
             accents,
         });
         self.text.push('\n');
     }
 
-    fn reply(&mut self, text: &str, width: usize) {
-        for row in markdown::render(text, width) {
+    pub fn reply(&mut self, text: &str, width: usize) {
+        let (lines, files) = markdown::linked(text, width);
+        for row in lines {
             let tone = match row.first() {
                 Some((Some(Accent::Language | Accent::Syntax(_)), _)) => Tone::Code,
                 _ => Tone::Body,
             };
             self.row_fragments(row, tone, None);
+            let row = self.rows.last_mut().unwrap();
+            for (range, accent) in &row.accents {
+                if let Accent::File(index) = accent {
+                    let file = Disclosure::File(range.start, files[*index].clone());
+                    row.files.push((range.clone(), file));
+                }
+            }
         }
     }
 
@@ -201,6 +212,12 @@ impl Builder {
                     open,
                     tone,
                 );
+                let row = self.rows.last_mut().unwrap();
+                let start = row.offset + "▸ ".len();
+                let range = start..start + inert(&file.path).len();
+                row.files
+                    .push((range.clone(), Disclosure::File(start, file.path.clone())));
+                row.accents.push((range, Accent::File(0)));
                 if open {
                     self.excerpt(
                         file.diff.as_deref().unwrap_or("No diff excerpt available."),
@@ -319,35 +336,43 @@ impl App {
             .timeline
             .rows
             .iter()
-            .filter(|row| row.disclosure.is_some())
+            .flat_map(|row| {
+                row.disclosure
+                    .iter()
+                    .map(|key| (row.offset, key))
+                    .chain(row.files.iter().map(|(range, key)| (range.start, key)))
+            })
             .collect();
         let Some(first) = candidates.first() else {
             return;
         };
         let current = candidates
             .iter()
-            .position(|row| row.disclosure == self.timeline.selected);
-        let row = match current {
-            Some(index) if back => candidates[index.saturating_sub(1)],
-            Some(index) => candidates[(index + 1).min(candidates.len() - 1)],
+            .position(|(_, key)| Some(*key) == self.timeline.selected.as_ref());
+        let &(offset, key) = match current {
+            Some(index) if back => &candidates[index.saturating_sub(1)],
+            Some(index) => &candidates[(index + 1).min(candidates.len() - 1)],
             None => candidates
                 .iter()
-                .copied()
-                .find(|row| row.offset >= self.reader.anchor())
+                .find(|(offset, _)| *offset >= self.reader.anchor())
                 .unwrap_or(first),
         };
-        self.timeline.selected = row.disclosure.clone();
+        self.timeline.selected = Some(key.clone());
         if !self
             .reader
-            .visible_with_offsets(self.detail_rows + 1)
-            .any(|(offset, _)| offset == row.offset)
+            .visible_with_offsets(self.detail_rows)
+            .any(|(start, text)| (start..=start + text.len()).contains(&offset))
         {
-            self.reader.seek(row.offset);
+            self.reader.seek(offset);
         }
     }
 
     pub fn toggle_disclosure(&mut self, key: Disclosure) {
         self.timeline.selected = Some(key.clone());
+        if let Disclosure::File(_, path) = key {
+            self.open_preview(path);
+            return;
+        }
         if !self.timeline.open.remove(&key) {
             self.timeline.open.insert(key.clone());
             if let Disclosure::Work(request) = key {

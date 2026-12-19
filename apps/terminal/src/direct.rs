@@ -393,6 +393,7 @@ impl App {
         self.coding = None;
         self.live.close();
         self.timeline = Default::default();
+        self.preview = Default::default();
         self.live_dialog = None;
         self.control_status = None;
         self.poll_at = None;
