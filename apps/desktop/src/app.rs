@@ -94,6 +94,7 @@ struct Desktop {
     add_host_request: Request,
     fleet_request: Request,
     transcript_request: Request,
+    refresh_after_load: Cell<bool>,
     preview: preview::Preview,
     working: appearance::Line,
     work_rows: RefCell<HashMap<String, Rc<work::WorkRow>>>,
@@ -319,6 +320,7 @@ impl Desktop {
             add_host_request: Request::default(),
             fleet_request: Request::default(),
             transcript_request: Request::default(),
+            refresh_after_load: Cell::default(),
             preview,
             working,
             work_rows: RefCell::default(),
@@ -962,7 +964,26 @@ impl Desktop {
         self.load_transcript_page(cursor, None);
     }
 
+    fn refresh_transcript(self: &Rc<Self>) {
+        if self
+            .transcript
+            .borrow()
+            .as_ref()
+            .is_some_and(|page| page.next_cursor.is_some())
+        {
+            return;
+        }
+        // A busy remote turn may advance faster than a round trip over SSH.
+        // Let the current page land, then fetch the newest revision just once.
+        if self.transcript_request.pending.borrow().is_some() {
+            self.refresh_after_load.set(true);
+        } else {
+            self.load_transcript(None);
+        }
+    }
+
     fn load_transcript_page(self: &Rc<Self>, cursor: Option<String>, page_start: Option<u64>) {
+        self.refresh_after_load.set(false);
         let (Some(client), Some(id)) = (self.client.borrow().clone(), self.thread_id()) else {
             set_status(
                 &self.transcript_status,
@@ -981,7 +1002,9 @@ impl Desktop {
             path.push_str(&format!("&after={}", sequence.saturating_sub(1)));
         }
         self.transcript_buttons(true);
-        set_status(&self.transcript_status, "Loading Conversation…", false);
+        if cursor.is_some() || self.transcript.borrow().is_none() {
+            set_status(&self.transcript_status, "Loading Conversation…", false);
+        }
         self.start(
             |app| &app.transcript_request,
             async move { client.get::<Transcript>(&path).await },
@@ -989,6 +1012,12 @@ impl Desktop {
                 match result {
                     Ok(page) => {
                         let mut existing = app.transcript_rows.take();
+                        let previous = app.transcript.take();
+                        let prior: HashMap<_, _> = previous
+                            .iter()
+                            .flat_map(|page| &page.items)
+                            .map(|entry| (entry.sequence, entry))
+                            .collect();
                         let mut rendered = HashMap::new();
                         let mut saved = std::collections::HashSet::new();
                         let mut tail: Option<gtk::Widget> = None;
@@ -1001,7 +1030,17 @@ impl Desktop {
                                 }
                             }
                             let key: Vec<_> = row.iter().map(|entry| entry.sequence).collect();
-                            let widget = existing.remove(&key).unwrap_or_else(|| {
+                            let reusable = row.iter().all(|entry| {
+                                prior
+                                    .get(&entry.sequence)
+                                    .is_some_and(|old| same_content(old, entry))
+                            });
+                            let widget = if reusable {
+                                existing.remove(&key)
+                            } else {
+                                None
+                            };
+                            let widget = widget.unwrap_or_else(|| {
                                 let widget: gtk::Widget = if row[0].activity() {
                                     let details = gtk::Box::new(gtk::Orientation::Vertical, 4);
                                     for entry in row {
@@ -1053,6 +1092,9 @@ impl Desktop {
                     ),
                 }
                 app.transcript_buttons(false);
+                if app.refresh_after_load.replace(false) {
+                    app.refresh_transcript();
+                }
             },
         );
     }
@@ -1190,6 +1232,14 @@ fn set_status(label: &gtk::Label, value: &str, error: bool) {
     label.set_visible(!value.is_empty());
 }
 
+// Sequence numbers are page-relative. In-progress replies can also grow in place.
+fn same_content(old: &Entry, new: &Entry) -> bool {
+    old.id == new.id
+        && old.kind == new.kind
+        && old.text == new.text
+        && old.work.as_ref().map(|work| &work.paths) == new.work.as_ref().map(|work| &work.paths)
+}
+
 fn entry_widget(app: &Rc<Desktop>, entry: &Entry) -> gtk::Box {
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 7);
     panel.add_css_class("conversation-entry");
@@ -1225,6 +1275,22 @@ fn entry_widget(app: &Rc<Desktop>, entry: &Entry) -> gtk::Box {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reuses_only_unchanged_transcript_content() {
+        let item = |id: &str, text: &str, at: &str| Entry {
+            id: Some(id.into()),
+            sequence: 1,
+            kind: "result".into(),
+            at: at.into(),
+            text: text.into(),
+            work: None,
+        };
+        let first = item("a", "one", "now");
+        assert!(same_content(&first, &item("a", "one", "later")));
+        assert!(!same_content(&first, &item("a", "one more", "later")));
+        assert!(!same_content(&first, &item("b", "one", "later")));
+    }
 
     #[test]
     fn preserves_paging_cursor_and_lifecycle() {

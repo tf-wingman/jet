@@ -339,14 +339,8 @@ impl Desktop {
         *previous = Some(state);
         drop(previous);
         self.show_decisions();
-        if changed
-            && self
-                .transcript
-                .borrow()
-                .as_ref()
-                .is_none_or(|page| page.next_cursor.is_none())
-        {
-            self.load_transcript(None);
+        if changed {
+            self.refresh_transcript();
         }
     }
 
