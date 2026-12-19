@@ -29,6 +29,14 @@ from .state import Conflict, ConnectionUpdate, SshSettings, State, data_director
 DEFAULT_PORT = 58426
 
 
+class JetServer(uvicorn.Server):
+    async def shutdown(self, sockets=None):
+        # Uvicorn waits for HTTP responses before running the lifespan cleanup.
+        # End long-lived desktop and CLI streams first so a restart can finish.
+        self.config.app.state.stopping.set()
+        await super().shutdown(sockets=sockets)
+
+
 class CreateThread(BaseModel):
     key: UUID
     workspace: str = Field(min_length=1, max_length=4096)
@@ -84,6 +92,7 @@ def application(
         await asyncio.gather(*tasks, return_exceptions=True)
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.stopping = runtime.stopping
 
     def native(request):
         server = request.scope.get("server")
@@ -419,7 +428,7 @@ def main():
         listeners = [native_listener, web_listener]
         app = application(state, args.web, args.port, path)
         config = uvicorn.Config(app, access_log=False, proxy_headers=False)
-        uvicorn.Server(config).run(sockets=listeners)
+        JetServer(config).run(sockets=listeners)
 
 
 if __name__ == "__main__":

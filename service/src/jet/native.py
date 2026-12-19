@@ -317,7 +317,7 @@ def router(runtime):
 
         async def stream():
             previous = None
-            while True:
+            while not runtime.stopping.is_set():
                 try:
                     snapshot = await reading_state(instance_id, *resolve(instance_id))
                 except (
@@ -338,7 +338,11 @@ def router(runtime):
                 else:
                     previous = snapshot
                     yield f"event: snapshot\ndata: {json.dumps(snapshot)}\n\n"
-                await asyncio.sleep(1)
+                try:
+                    async with asyncio.timeout(1):
+                        await runtime.stopping.wait()
+                except TimeoutError:
+                    pass
 
         return StreamingResponse(stream(), media_type="text/event-stream")
 

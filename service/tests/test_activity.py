@@ -1,17 +1,19 @@
 import asyncio
 import json
+import socket
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import httpx
 import pytest
+import uvicorn
 
 from jet import native
 from jet.connectors import connector
 from jet.connectors.codex.client import Codex
 from jet.runtime import Runtime
-from jet.server import application
+from jet.server import JetServer, application, listen
 from jet.state import Conflict, State, Target
 
 
@@ -185,10 +187,8 @@ async def test_observation_is_shared_read_only_and_refreshes_through_completion(
         assert opened == 1
 
 
-@pytest.mark.asyncio
-async def test_event_stream_tracks_external_work_and_recovers_from_disconnect(
-    tmp_path, monkeypatch
-):
+@pytest.fixture
+def event_thread(tmp_path):
     state = State(tmp_path / "config", tmp_path / "state")
     target = state.add(
         Target(
@@ -206,6 +206,12 @@ async def test_event_stream_tracks_external_work_and_recovers_from_disconnect(
             state.remember_threads([{"id": "thread", "archived": False, "target": str(target.id)}])
         )
     )
+    return state, target, instance
+
+
+@pytest.mark.asyncio
+async def test_event_stream_tracks_external_work_and_recovers_from_disconnect(event_thread):
+    state, target, instance = event_thread
     runtime = Runtime(state)
     remote = external_codex()
     turn = await target.connector.observe(remote, "thread")
@@ -219,3 +225,31 @@ async def test_event_stream_tracks_external_work_and_recovers_from_disconnect(
     assert '"observed_revision"' not in await anext(stream)
     assert "event: unavailable" in await anext(stream)
     await stream.aclose()
+
+
+@pytest.mark.asyncio
+async def test_shutdown_finishes_with_an_open_native_event_stream(
+    event_thread, tmp_path, monkeypatch
+):
+    state, _, instance = event_thread
+    monkeypatch.setattr(Runtime, "observed_turn", AsyncMock(return_value=None))
+    path = tmp_path / "jet.sock"
+    app = application(state, None, 58426, path)
+    server = JetServer(
+        uvicorn.Config(app, log_level="error", access_log=False, proxy_headers=False)
+    )
+    with listen(path, socket.socket(socket.AF_UNIX), str(path)) as listener:
+        async with (
+            asyncio.timeout(5),
+            asyncio.TaskGroup() as tasks,
+            httpx.AsyncClient(
+                transport=httpx.AsyncHTTPTransport(uds=str(path)), base_url="http://localhost"
+            ) as client,
+        ):
+            serving = tasks.create_task(server.serve(sockets=[listener]))
+            async with client.stream("GET", f"/native/v1/instances/{instance}/events") as response:
+                lines = response.aiter_lines()
+                assert await anext(lines) == "event: snapshot"
+                server.should_exit = True
+                await serving
+                assert [line async for line in lines][-1] == ""

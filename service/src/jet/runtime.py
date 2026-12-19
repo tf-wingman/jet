@@ -37,6 +37,7 @@ class Runtime:
         self.files = Files(state.journal_file.parent)
         self.turns = {}
         self.watches = {}
+        self.stopping = asyncio.Event()
         self.jobs = set()
         self.settings_locks = WeakValueDictionary()
         self.work_reports = OrderedDict()
