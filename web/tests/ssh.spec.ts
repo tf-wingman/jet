@@ -151,3 +151,52 @@ test("connection fields and verification follow the installed connectors", async
   const expected = { alias: "alpha", label: "alpha", provider: "custom", port: 4111, password_file: "/local/secret" };
   expect(requests).toEqual([expected, expected]);
 });
+
+test("renders styled history and unfinished code in live replies", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const code = '// Select the fastest route\nexport function route(name: string) {\n  return { name, delay: 42, mode: "direct" };\n}\n';
+  const markdown = [
+    "## Route selection",
+    "The **fastest route** is *direct*. Update `route.ts` and check the [reference](https://example.org).",
+    "1. Choose a **destination**.\n2. Configure the `delay` in milliseconds.",
+    "```ts\n" + code + "```",
+    "> **Tip** · The default keeps your workspace *local*.",
+    "| Route | Status |\n|---|---|\n| Local | **Ready** |",
+    "```unknown\n<script>bad()</script>\n```",
+  ].join("\n\n");
+  await page.route("**/api/v1/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/targets")) return route.fulfill({ json: { items: [targets[0]] } });
+    if (path.endsWith("/threads")) return route.fulfill({ json: { items: [summary("one")], next_cursor: null } });
+    if (path.endsWith("/activity")) return route.fulfill({ json: { state: "running", reply: "**Live**\n\n```python\nprint(123)", decisions: [] } });
+    return route.fulfill({ json: {
+      thread: summary("one"),
+      items: [
+        { id: "prompt", text: "**literal**", role: "user" },
+        { id: "reply", text: markdown, role: "assistant" },
+      ],
+      next_cursor: null,
+    } });
+  });
+  await page.goto("./threads/one/ses_same");
+  await expect(page.getByText("**literal**")).toBeVisible();
+  const reply = page.locator('[data-role="reply"] .coding-markdown');
+  await expect(reply.locator("h2")).toHaveText("Route selection");
+  await expect(reply.locator("em").first()).toHaveCSS("font-style", "italic");
+  await expect(reply.locator("pre").last()).toHaveText("<script>bad()</script>");
+  await expect(page.getByLabel("Live reply").locator(".hljs-number")).toHaveText("123");
+  await expect(reply.locator(".hljs-number")).toHaveText("42");
+  for (const theme of ["material", "monokai", "solarized"]) {
+    for (const shade of ["dark", "light"]) {
+      await page.evaluate((value) => document.documentElement.dataset.theme = value, theme + "-" + shade);
+      const colors = await reply.evaluate((element) =>
+        ["p", "strong", "em", "p code", ".hljs-number", ".hljs-string", ".hljs-keyword"].map(
+          (selector) => getComputedStyle(element.querySelector(selector)!).color,
+        ),
+      );
+      expect(new Set(colors).size).toBe(colors.length);
+    }
+  }
+  await reply.getByRole("button", { name: "Copy" }).first().click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code);
+});

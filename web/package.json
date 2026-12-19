@@ -11,14 +11,16 @@
     "test": "playwright test"
   },
   "dependencies": {
-    "@tanstack/react-query": "^5.108.5",
     "@jet/ui": "*",
-    "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1",
+    "@tanstack/react-query": "^5.108.5",
+    "hast-util-to-jsx-runtime": "^2.3.7",
+    "lowlight": "^3.3.0",
+    "lucide-react": "^1.88.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
     "react-router-dom": "^7.18.7",
-    "lucide-react": "^1.88.0"
+    "remark-gfm": "^4.0.1"
   },
   "workspaces": [
     "packages/*"

@@ -414,8 +414,7 @@
   font-size: 12px;
 }
 
-.coding-excerpt,
-.coding-markdown pre {
+.coding-excerpt {
   max-height: 24rem;
   overflow: auto;
   padding: 8px 10px;
@@ -434,15 +433,6 @@
 }
 .coding-excerpt [data-diff="-"] {
   color: var(--bad);
-}
-
-.coding-markdown {
-  overflow-wrap: anywhere;
-}
-
-.coding-markdown :is(h1, h2, h3, h4) {
-  margin-block: 0.7em;
-  font-size: 1.05em;
 }
 
 .coding-markdown .coding-file-link {

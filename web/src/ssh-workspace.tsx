@@ -7,9 +7,8 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import Markdown from "react-markdown";
+import { Reply } from "./reply";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import remarkGfm from "remark-gfm";
 import { commandKey, useAttachmentUpload, useStoredSubmission } from "./coding-api";
 import { AttachmentList, AttachmentPicker } from "./attachment-fields";
 import { ConnectionSettings } from "./connection-settings";
@@ -424,11 +423,7 @@ function Conversation({ target, id }: { target: Target; id: string }) {
                 {message.role === "user" ? (
                   <div className="coding-message-text">{message.text}</div>
                 ) : (
-                  <div className="coding-markdown">
-                    <Markdown remarkPlugins={[remarkGfm]}>
-                      {message.text}
-                    </Markdown>
-                  </div>
+                  <Reply text={message.text} />
                 )}
                 {message.work && (
                   <div className="coding-work">
@@ -443,9 +438,7 @@ function Conversation({ target, id }: { target: Target; id: string }) {
             ))}
             {running && (
               <article className="coding-message" aria-label="Live reply">
-                <Markdown remarkPlugins={[remarkGfm]}>
-                  {status.data?.reply || "Working…"}
-                </Markdown>
+                <Reply text={status.data?.reply || "Working…"} />
               </article>
             )}
           </div>
