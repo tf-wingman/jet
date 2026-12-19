@@ -597,6 +597,8 @@ fn instance_row(instance: &Instance, draft: bool) -> gtk::Button {
         Some(("network-offline-symbolic", "Offline"))
     } else if instance.waiting_for_decision {
         Some(("dialog-question-symbolic", "Decision needed"))
+    } else if instance.status == "running" {
+        Some(("media-playback-start-symbolic", "Working"))
     } else {
         None
     };

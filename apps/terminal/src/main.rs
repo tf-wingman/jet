@@ -507,8 +507,8 @@ impl App {
     fn active_turn(&self) -> bool {
         self.coding
             .as_ref()
-            .and_then(|s| s.turn.as_ref())
-            .is_some_and(|turn| matches!(turn.state.as_str(), "pending" | "running"))
+            .and_then(CodingState::working)
+            .is_some()
     }
 
     fn apply_coding(&mut self, state: CodingState) {
@@ -526,7 +526,7 @@ impl App {
                         && !matches!(turn.state.as_str(), "pending" | "running"))
             })
         });
-        if changed
+        if (changed || state.observation_changed(self.coding.as_ref()))
             && self
                 .transcript
                 .as_ref()

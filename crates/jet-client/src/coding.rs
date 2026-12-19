@@ -21,6 +21,9 @@ use uuid::Uuid;
 #[derive(Clone, Debug, Deserialize)]
 pub struct CodingState {
     pub started_at_ms: Option<u64>,
+    pub observed_revision: Option<String>,
+    #[serde(default)]
+    pub waiting_for_input: bool,
     pub actions: Vec<String>,
     pub turn: Option<TurnReceipt>,
     #[serde(default)]

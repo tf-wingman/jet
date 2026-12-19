@@ -335,6 +335,7 @@ impl Desktop {
                             || old.output_entry_id != turn.output_entry_id
                     })
             });
+        let changed = changed || state.observation_changed(previous.as_ref());
         *previous = Some(state);
         drop(previous);
         self.show_decisions();

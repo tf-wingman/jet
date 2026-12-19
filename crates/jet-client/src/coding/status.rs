@@ -132,14 +132,19 @@ pub struct Working {
 }
 
 impl CodingState {
+    pub fn observation_changed(&self, previous: Option<&Self>) -> bool {
+        self.observed_revision.as_ref()
+            != previous.and_then(|state| state.observed_revision.as_ref())
+    }
+
     pub fn working(&self) -> Option<Working> {
-        let turn = self.turn.as_ref()?;
-        let mut label = match turn.state.as_str() {
-            "pending" | "queued" => "Queued",
-            "running" | "active" | "inProgress" => "Working",
+        let mut label = match self.turn.as_ref().map(|turn| turn.state.as_str()) {
+            None if self.observed_revision.is_some() => "Working",
+            Some("pending" | "queued") => "Queued",
+            Some("running" | "active" | "inProgress") => "Working",
             _ => return None,
         };
-        let paused = self.requests.iter().any(|request| !request.closed);
+        let paused = self.waiting_for_input || self.requests.iter().any(|request| !request.closed);
         if paused {
             label = "Needs input";
         }
@@ -183,6 +188,26 @@ mod tests {
             assert_ne!(frame(0), frame(14));
             assert_eq!(frame(0), frame(240));
         }
+    }
+
+    #[test]
+    fn observed_work_refreshes_on_new_content_and_completion_without_a_receipt() {
+        let idle: CodingState = serde_json::from_str(r#"{"actions":["send"]}"#).unwrap();
+        let mut external: CodingState = serde_json::from_str(
+            r#"{"actions":[],"observed_revision":"1","started_at_ms":1234000}"#,
+        )
+        .unwrap();
+        assert_eq!(external.working().unwrap().started_at_ms, Some(1234000));
+        assert!(external.observation_changed(Some(&idle)));
+        assert!(!external.observation_changed(Some(&external)));
+        let first = external.clone();
+        external.observed_revision = Some("2".into());
+        external.waiting_for_input = true;
+        assert!(external.observation_changed(Some(&first)));
+        assert!(external.working().unwrap().paused);
+        assert_eq!(external.working().unwrap().label, "Needs input");
+        assert!(idle.observation_changed(Some(&external)));
+        assert!(idle.working().is_none());
     }
 
     #[test]
