@@ -1,5 +1,6 @@
 //! Native desktop and terminal share these Coding API operations.
 
+pub mod highlight;
 pub mod transcript;
 pub mod work;
 
