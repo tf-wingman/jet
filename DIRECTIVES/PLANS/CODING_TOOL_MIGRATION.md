@@ -1,10 +1,10 @@
-# Move Wingman Coding into Air Command
+# Move Wingman Coding into Jet
 
-**Scope** — Migration plan for the web, Linux desktop and terminal clients. Source review at Wingman `eb5a854c6fc4cce8d4030ec1d372b276e9833db1`. Air Command starts at `a3e4961` with its own Git history and MIT license.
+**Scope** — Migration plan for the web, Linux desktop and terminal clients. Source review at Wingman `eb5a854c6fc4cce8d4030ec1d372b276e9833db1`. Jet starts at `a3e4961` with its own Git history and MIT license.
 
 ## What the user can do
 
-Install Air Command on a machine with an SSH client. Add a remote host running Codex, OpenCode or both. Create a thread in a directory on that host, discover existing sessions, continue one, switch machines and come back to the same draft and reading position. The first run and the entire SSH workflow must work with Wingman absent.
+Install Jet on a machine with an SSH client. Add a remote host running Codex, OpenCode or both. Create a thread in a directory on that host, discover existing sessions, continue one, switch machines and come back to the same draft and reading position. The first run and the entire SSH workflow must work with Wingman absent.
 
 A Wingman cluster is another saved connection. Its threads can appear alongside independent sessions in the same Inbox. A single machine can appear through both routes. Choosing a thread always chooses its original execution authority.
 
@@ -44,7 +44,7 @@ Threads                                        Source
 
 Paths in the first column are relative to the reviewed Wingman checkout. The extraction covers **53 tracked app files** before shared dependencies. Use Git's tracked file list at the selected revision, including tests, fonts and notices. Exclude build output, local configuration, caches, credentials and runtime data.
 
-| Current source | Move or adapt in Air Command | Wingman after cutover |
+| Current source | Move or adapt in Jet | Wingman after cutover |
 | --- | --- | --- |
 | `frontend/apps/coding/` (30) | Move React, CSS, Vite, Inter and its OFL notice, four Playwright suites and web entry to `web/`. Replace the service shell, endpoint setup and API hooks. | Remove the app workspace and regenerate the npm lockfile. |
 | `cli/apps/coding/` (10) | Move Ratatui/Crossterm, Markdown, timeline, session, input and tests to `apps/terminal/`. Replace connection, creation, directory and live calls. | Retire `wingman-coding` from the Cargo workspace. |
@@ -55,7 +55,7 @@ Paths in the first column are relative to the reviewed Wingman checkout. The ext
 | `scripts/setup-local`, `backend/config/examples/*.toml`, root, CLI and frontend READMEs | Supply independent installation, web serving and release instructions. Replace launcher identity, config names and CLI help. | Remove Coding web registration, generated config branch, unit dependency and obsolete example origins after migration. |
 | `backend/services/hangar/src/hangar/{agent_registry,agent_harness,conversation,coding_agent_connector}/`, Formation, File Store and `backend/db/` | Consume the published service protocols through the cluster integration. Use connector behavior and tests as references for direct adapters. | Retain the service APIs, owner routing, provider processes, Conversation, dispatch, file storage, migrations, grants and backend tests. They also serve managed agents. |
 
-The original UX baselines are `DIRECTIVES/PLANS/CODING_CLIENTS_LAYOUT.md`, `DIRECTIVES/PLANS/CODING_CLIENTS_UX.md` and `DIRECTIVES/AUDITS/CODING_CLIENTS_ACCEPTANCE.md` in Wingman. Carry the applicable behavior and sanitized fixtures into Air Command. Keep historical audit records with their source revision. Update active Wingman plan indexes and specifications to describe the external client contract.
+The original UX baselines are `DIRECTIVES/PLANS/CODING_CLIENTS_LAYOUT.md`, `DIRECTIVES/PLANS/CODING_CLIENTS_UX.md` and `DIRECTIVES/AUDITS/CODING_CLIENTS_ACCEPTANCE.md` in Wingman. Carry the applicable behavior and sanitized fixtures into Jet. Keep historical audit records with their source revision. Update active Wingman plan indexes and specifications to describe the external client contract.
 
 ### Coupling that a directory move would miss
 
@@ -66,11 +66,11 @@ The original UX baselines are `DIRECTIVES/PLANS/CODING_CLIENTS_LAYOUT.md`, `DIRE
 
 ## Proposed architecture
 
-Use one small **per-user Air Command process** on the computer controlling the connections. Start it on demand from the native clients or run it as a user service for the web app. This lets the browser use SSH without handling private keys and lets the three clients share live sessions, pending decisions and command recovery. The process owns client connections. Execution and authoritative history stay on the selected backend.
+Use one small **per-user Jet process** on the computer controlling the connections. Start it on demand from the native clients or run it as a user service for the web app. This lets the browser use SSH without handling private keys and lets the three clients share live sessions, pending decisions and command recovery. The process owns client connections. Execution and authoritative history stay on the selected backend.
 
 ```text
 React web ── same-origin HTTP + events ───┐
-GTK desktop ── private local socket ──────┼─ Air Command
+GTK desktop ── private local socket ──────┼─ Jet
 Terminal ───── private local socket ──────┘    ├─ Codex adapter ───── SSH → app-server
                                               ├─ OpenCode adapter ── SSH → OpenCode service
                                               └─ Wingman adapter ─── API → cluster
@@ -80,7 +80,7 @@ Terminal ───── private local socket ──────┘    ├─ Co
 - Ship the cluster integration as an optional module with the official builds. Its registration supplies the connection choice and its own creation and managed-work panels. Load the matching view by integration ID only when the service advertises it. Keep service names, endpoint conventions, legacy imports, role rules and managed action payloads inside that integration and its surface-specific views. A build excluding it must compile and run the full SSH path. Avoid a general plugin framework.
 - Bind the native socket under the user's private runtime directory. Serve browser assets and API together on authenticated loopback by default. Check host, origin, session and write authorization, including event subscriptions. Offer browser access from another machine via SSH forwarding to this listener. In that case the service host supplies the SSH identity and aliases. Authorize browser sessions using a single-use local login and an HTTP-only session cookie. Keep native access restricted to the OS user. Keep access to connection setup under the same user boundary. Restrict exposed operations to the typed client API.
 - Reuse installed OpenSSH, the user's SSH configuration, host verification, agent and jump host support. Probe using fixed commands without a PTY. Pass workspaces and prompts as structured protocol data. Validate aliases, executable overrides and ports. Surface unknown or changed host keys, authentication failures, missing executables, tool sign-in and incompatible versions separately. Give each connection a timeout, bounded retry and independent stream. Clean up owned tunnels on disconnect.
-- Store Air Command profiles under `$XDG_CONFIG_HOME/air-command/` and selections, mappings and unresolved operations under `$XDG_STATE_HOME/air-command/`, with standard XDG fallbacks. Use a single writer, private permissions and atomic updates. Store credential references in profiles and secrets in the user's credential store. Keep SSH keys and model credentials with their original owners. Local state is a recoverable index and command journal. A fresh install can repopulate thread history from its sources without a Wingman checkout, database or service.
+- Store Jet profiles under `$XDG_CONFIG_HOME/jet/` and selections, mappings and unresolved operations under `$XDG_STATE_HOME/jet/`, with standard XDG fallbacks. Use a single writer, private permissions and atomic updates. Store credential references in profiles and secrets in the user's credential store. Keep SSH keys and model credentials with their original owners. Local state is a recoverable index and command journal. A fresh install can repopulate thread history from its sources without a Wingman checkout, database or service.
 
 ### Thread identity and commands
 
@@ -110,7 +110,7 @@ Expose these operations through the same versioned local API on both transports.
 
 ## Adapter implementation
 
-For SSH targets, check the selected remote account, executable version and service availability separately. If an installed service is stopped, offer **Start on this host** using the supported `codex app-server daemon start` or `opencode service start` command, then repeat the probe. If a tool needs sign-in, direct the user to that tool on the selected host. A connection test should never submit a model prompt or modify an existing session. Air Command needs no custom agent installed on the remote node.
+For SSH targets, check the selected remote account, executable version and service availability separately. If an installed service is stopped, offer **Start on this host** using the supported `codex app-server daemon start` or `opencode service start` command, then repeat the probe. If a tool needs sign-in, direct the user to that tool on the selected host. A connection test should never submit a model prompt or modify an existing session. Jet needs no custom agent installed on the remote node.
 
 ### Wingman cluster
 
@@ -134,7 +134,7 @@ For SSH targets, check the selected remote account, executable version and servi
 - Subscribe to `/api/event`, filter by the exact session and location, then reconcile session state, inbox, messages, permissions and forms on reconnect. The stream can drop events. Keep permission replies and form answers tied to their individual request IDs. Treat session-level interrupt separately from turn-targeted control. Never forward a delayed turn interrupt as a session-wide stop. Offer steering only where delivery and targeting have been verified. https://opencode.ai/docs/build/api
 - Local CLI help confirms OpenCode `2.5.0` exposes the service and API commands. Verify the installed server against the published experimental API using fixtures and a real SSH host. Hangar's `opencode.py` launches `opencode acp` and relies on Hangar for the directory and Conversation. Reuse its behavior tests for permission handling and work evidence. Direct discovery and history must come from the selected service.
 
-For both direct adapters, preserve native author roles, content, timestamps, tool failures and available diffs. Pass only supported native attachment types. Where a remote path is required, stage the selected file with SFTP in a private per-operation directory, verify size and digest, and retain it until the provider has consumed it. Clean up only Air Command's own temporary files. Show unsupported operations and partial failures accurately. Direct prompts carry the user's text and the selected runtime's native settings.
+For both direct adapters, preserve native author roles, content, timestamps, tool failures and available diffs. Pass only supported native attachment types. Where a remote path is required, stage the selected file with SFTP in a private per-operation directory, verify size and digest, and retain it until the provider has consumed it. Clean up only Jet's own temporary files. Show unsupported operations and partial failures accurately. Direct prompts carry the user's text and the selected runtime's native settings.
 
 ## Delivery order and exit checks
 
@@ -149,14 +149,14 @@ Implement the split in the order below. Keep commits local to the repository tha
 | 5. Add OpenCode and mixed hosts | Implement OpenCode discovery, service authentication, location mapping, paging, queue, events, decisions and recovery. Exercise both tools on one alias and the same tool on a second host. | Create and resume independent sessions through all three clients. Take one host offline, continue on the other and verify the original thread resumes with its draft. |
 | 6. Restore cluster parity | Put the cluster protocol, legacy transcript translation, creation fields, project/task views and attachment handling behind the optional integration. Add cluster and SSH connections to the same profile. | Complete existing direct and managed journeys across two cluster nodes. Test a matching native binding, offline owner, partial service loss, approval race and lost receipt. Repeat SSH tests with the integration excluded. |
 | 7. Package and migrate | Publish independent terminal, desktop and web install paths, service startup and profile import. Stage alongside the old installation on a separate port. Recheck source changes since step 1. | Verify fresh install, upgrade, restart, independent uninstall and rollback with real saved state. Terminal installation works on a host without GTK. |
-| 8. Retire the embedded clients | After the independent release passes, make focused Wingman removal commits covering apps, unused Coding client modules, workspace dependencies, setup, examples, docs and active plans. | Clean Wingman installs provide the three service apps and their admin clients. Air Command runs independently and can still open existing cluster work through the public APIs. |
+| 8. Retire the embedded clients | After the independent release passes, make focused Wingman removal commits covering apps, unused Coding client modules, workspace dependencies, setup, examples, docs and active plans. | Clean Wingman installs provide the three service apps and their admin clients. Jet runs independently and can still open existing cluster work through the public APIs. |
 
 ### Migrate existing users
 
-- Offer an explicit, repeatable **Import Wingman connections** action. Read the selected `clients.toml` profile, CA references, terminal `clients.coding-terminal.toml`, hashed last-thread selections, `coding-desktop-theme` and `coding-desktop-thread-<deployment>`. Resolve custom paths using the old loaders' rules. Preview imported endpoints, verify cluster and deployment identity, and map old IDs to the new target. Preserve existing Air Command edits and leave the source files available for rollback.
+- Offer an explicit, repeatable **Import Wingman connections** action. Read the selected `clients.toml` profile, CA references, terminal `clients.coding-terminal.toml`, hashed last-thread selections, `coding-desktop-theme` and `coding-desktop-thread-<deployment>`. Resolve custom paths using the old loaders' rules. Preview imported endpoints, verify cluster and deployment identity, and map old IDs to the new target. Preserve existing Jet edits and leave the source files available for rollback.
 - Provide a browser export from the old origin while the original tab is open. Include the selected endpoint, theme, rail, last thread, drafts, pending creation, sends, controls and Formation operation keys. Inspect both local storage and tab-scoped session storage. Offer same-origin import when available. For an origin change, require an explicit local export/import and identify records that cannot be mapped. Keep exports private. Save or copy unsent in-memory native drafts before closing the old processes.
 - Match legacy `/<instance-uuid>` links and `--thread UUID` only to the verified cluster. Prompt for the cluster if ambiguous. Keep the original operation keys and payloads for pending writes and resolve receipts before offering resubmission. Never replay imported commands on startup. Existing cluster histories stay in place and remain visible through that connection.
-- Install `air-command`, `air-command-desktop`, a matching desktop entry and an independently managed service with the built web assets. Replace old startup names, `WINGMAN_*` environment lookups, browser globals, package scopes, desktop application ID and preference namespaces. Keep legacy key handling inside the importer. Preserve web base paths, private CA support and accessible theme choices.
+- Install `jet`, `jet-desktop`, a matching desktop entry and an independently managed service with the built web assets. Replace old startup names, `WINGMAN_*` environment lookups, browser globals, package scopes, desktop application ID and preference namespaces. Keep legacy key handling inside the importer. Preserve web base paths, private CA support and accessible theme choices.
 - During cutover stop only the old Coding web unit, remove its generated dependency from the user target and retire superseded launchers after verification. Regenerating the target alone can leave a stale unit on disk. Review existing user-managed origins separately from tracked examples. Use the old web address only after the port is free. Avoid restarting agent services during the client switch.
 
 **Rollback.** Keep the previous binaries, web build, unit definition, profile files and source revision available through qualification. On failure, stop the new listener, restore the old Coding launcher and web unit, and reconcile outstanding operations with their original backend before sending again. Independent sessions remain accessible through their native clients. Revert only the relevant removal commits if source restoration is needed.
@@ -178,6 +178,6 @@ Implement the split in the order below. Keep commits local to the repository tha
 
 Run the baseline in Wingman's `cli/` with `cargo test --workspace --locked`, `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings`. In `frontend/` run `npm ci`, `npm run typecheck`, `npm run lint`, `npm run build --workspace @wingman/coding-web` and `npx playwright test --config=apps/coding/playwright.config.ts`. The top-level frontend test script currently skips Coding.
 
-Give Air Command equivalent Cargo checks at its root and `npm ci`, `npm run typecheck`, `npm run lint`, `npm run build` and `npm test` in `web/`. Include builds with and without the optional cluster module. Run the live SSH and mixed-source scenarios separately from fixtures. Record observed versions and sanitized results.
+Give Jet equivalent Cargo checks at its root and `npm ci`, `npm run typecheck`, `npm run lint`, `npm run build` and `npm test` in `web/`. Include builds with and without the optional cluster module. Run the live SSH and mixed-source scenarios separately from fixtures. Record observed versions and sanitized results.
 
 After removal, rerun the Wingman workspace checks, the complete remaining frontend build and `npm test`, plus the Hangar and Formation suites from `backend/` using `uv run pytest services/hangar/tests services/formation/tests` in an isolated test environment. Exercise a fresh setup and an upgrade with an existing generated web unit. Check that the admin clients still resolve profiles and that the external cluster adapter can read and continue a pre-migration thread.

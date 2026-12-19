@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install Air Command for this Linux login."""
+"""Install Jet for this Linux login."""
 
 import argparse
 import json
@@ -37,30 +37,30 @@ def main():
     run("uv", "sync", "--locked", "--no-dev", "--project", "service")
     run("npm", "ci", directory=ROOT / "web")
     run("npm", "run", "build", "--", "--base=/", directory=ROOT / "web")
-    packages = ["-p", "air-command"]
+    packages = ["-p", "jet"]
     if not args.without_desktop:
-        packages.extend(["-p", "air-command-desktop"])
+        packages.extend(["-p", "jet-desktop"])
     run("cargo", "build", "--locked", "--release", *packages)
-    run("install", "-m", "755", "target/release/air-command", str(bin_path))
+    run("install", "-m", "755", "target/release/jet", str(bin_path))
     if not args.without_desktop:
-        run("install", "-m", "755", "target/release/air-command-desktop", str(bin_path))
+        run("install", "-m", "755", "target/release/jet-desktop", str(bin_path))
         applications = config_path("XDG_DATA_HOME", ".local/share") / "applications"
-        launcher = "org.aircommand.AirCommand.desktop"
+        launcher = "org.jet.Jet.desktop"
         applications.mkdir(parents=True, exist_ok=True)
         source = ROOT / "apps/desktop" / launcher
-        exec_path = json.dumps(str(bin_path / "air-command-desktop")).replace("%", "%%")
+        exec_path = json.dumps(str(bin_path / "jet-desktop")).replace("%", "%%")
         (applications / launcher).write_text(
-            source.read_text().replace("Exec=air-command-desktop", f"Exec={exec_path}")
+            source.read_text().replace("Exec=jet-desktop", f"Exec={exec_path}")
         )
 
-    service = ROOT / "service/.venv/bin/air-command-service"
-    wrapper = bin_path / "air-command-service"
+    service = ROOT / "service/.venv/bin/jet-service"
+    wrapper = bin_path / "jet-service"
     contents = f'#!/bin/sh\nexec {shlex.quote(str(service))} "$@"\n'
     wrapper.write_text(contents)
     wrapper.chmod(0o755)
     unit_directory = config_path("XDG_CONFIG_HOME", ".config") / "systemd/user"
     unit_directory.mkdir(parents=True, exist_ok=True)
-    unit = unit_directory / "air-command.service"
+    unit = unit_directory / "jet.service"
     command = [str(service), "serve", "--web", str(ROOT / "web/dist")]
     if args.without_wingman:
         command.append("--without-wingman")
@@ -68,7 +68,7 @@ def main():
         command.extend(["--legacy-port", str(args.legacy_port)])
     start = " ".join(json.dumps(value).replace("%", "%%") for value in command)
     unit.write_text(
-        "[Unit]\nDescription=Air Command connections and web app\n"
+        "[Unit]\nDescription=Jet connections and web app\n"
         "After=network-online.target\n\n"
         f"[Service]\nExecStart={start}\nRestart=on-failure\n"
         "RestartSec=3\nUMask=0077\n"
@@ -76,9 +76,9 @@ def main():
     )
     run("systemctl", "--user", "daemon-reload")
     if args.start:
-        run("systemctl", "--user", "enable", "--now", "air-command.service")
-    print(f"Installed Air Command clients in {bin_path}.")
-    if shutil.which("air-command-service") is None:
+        run("systemctl", "--user", "enable", "--now", "jet.service")
+    print(f"Installed Jet clients in {bin_path}.")
+    if shutil.which("jet-service") is None:
         print(f"Use {wrapper} login-url to open the web app.")
 
 

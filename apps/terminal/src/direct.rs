@@ -1,14 +1,14 @@
 use crate::{App, Direction, FormMode, Reply, Scope, WriteReply};
-use air_command_client::{
+use anyhow::{Result, ensure};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use jet_client::{
     api::{ApiFailure, ServiceClient},
     coding::{
         Attachment, DirectCatalog, Harness, InstanceDraft, ModelChoice, PendingInput, Selection,
         SettingsCommand, TurnReceipt, model_choices, tool_name, tools,
     },
 };
-use air_command_terminal::{form::Form, text::TextInput, textarea::TextArea};
-use anyhow::{Result, ensure};
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use jet_terminal::{form::Form, text::TextInput, textarea::TextArea};
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -106,7 +106,7 @@ impl ModelPicker {
             .enumerate()
             .filter_map(|(index, option)| {
                 (option.model.to_lowercase().contains(&self.search)
-                    || air_command_client::coding::model_name(&option.model)
+                    || jet_client::coding::model_name(&option.model)
                         .to_lowercase()
                         .contains(&self.search))
                 .then_some(index)
@@ -148,7 +148,7 @@ impl ModelPicker {
         let selection = self.selection();
         let model = selection.as_ref().map_or_else(
             || "Profile default".to_owned(),
-            |value| air_command_client::coding::model_name(&value.model),
+            |value| jet_client::coding::model_name(&value.model),
         );
         let model = if self.search.is_empty() {
             model
@@ -289,14 +289,14 @@ impl Creation {
         Ok(creation)
     }
 
-    fn templates(&self) -> impl Iterator<Item = &air_command_client::coding::Template> {
+    fn templates(&self) -> impl Iterator<Item = &jet_client::coding::Template> {
         self.catalog
             .templates
             .iter()
             .filter(|template| template.source == self.catalog.nodes[self.selected[0]].source)
     }
 
-    fn selected_template(&self) -> &air_command_client::coding::Template {
+    fn selected_template(&self) -> &jet_client::coding::Template {
         self.templates()
             .nth(self.selected[1])
             .expect("compatible template")

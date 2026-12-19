@@ -1,4 +1,4 @@
-//! SSH connection setup shared by the native Air Command clients.
+//! SSH connection setup shared by the native Jet clients.
 
 use crate::api::ServiceClient;
 use anyhow::{Result, bail};

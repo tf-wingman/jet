@@ -188,7 +188,7 @@ fn format_events<'a>(
             Event::Code(code) => {
                 let work_file = paths.iter().position(|path| path == code.as_ref());
                 if let Some(index) = work_file {
-                    let _ = write!(formatted, "<a href=\"air-command-work:{index}\">");
+                    let _ = write!(formatted, "<a href=\"jet-work:{index}\">");
                 }
                 if styled {
                     formatted.push_str("<tt>");

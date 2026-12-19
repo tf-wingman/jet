@@ -9,7 +9,7 @@ fn main() -> std::process::ExitCode {
     match app::run(app::Arguments::parse()) {
         Ok(code) => code.into(),
         Err(error) => {
-            eprintln!("air-command-desktop: {error:#}");
+            eprintln!("jet-desktop: {error:#}");
             std::process::ExitCode::FAILURE
         }
     }
@@ -17,6 +17,6 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(not(target_os = "linux"))]
 fn main() -> std::process::ExitCode {
-    eprintln!("air-command-desktop requires Linux");
+    eprintln!("jet-desktop requires Linux");
     std::process::ExitCode::FAILURE
 }

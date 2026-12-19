@@ -1,4 +1,4 @@
-import type { Reference } from "@air-command/ui";
+import type { Reference } from "@jet/ui";
 
 export type Instance = {
   id: string;

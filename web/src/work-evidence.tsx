@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { type Api, ErrorNotice, useConnection } from "@air-command/ui";
+import { type Api, ErrorNotice, useConnection } from "@jet/ui";
 import { type WorkReport, type WorkSummary, words } from "./models";
 
 function count(n: number, singular: string, plural = singular + "s") {

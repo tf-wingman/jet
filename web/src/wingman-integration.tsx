@@ -4,7 +4,7 @@ import {
   ErrorNotice,
   useConnection,
   type Page,
-} from "@air-command/ui";
+} from "@jet/ui";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";

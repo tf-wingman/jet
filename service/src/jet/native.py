@@ -182,7 +182,7 @@ def router(runtime):
     @api.get("/meta")
     async def meta():
         return {
-            "service": "air_command",
+            "service": "jet",
             "api_major": 1,
             "deployment": {
                 "id": "66701167-f317-4eb7-b9af-122f9170f726",

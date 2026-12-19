@@ -1,4 +1,4 @@
-import { ErrorNotice } from "@air-command/ui";
+import { ErrorNotice } from "@jet/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { type Target, sshApi, tool } from "./ssh-api";

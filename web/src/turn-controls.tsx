@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { useConnection } from "@air-command/ui";
+import { useConnection } from "@jet/ui";
 import {
   commandKey,
   isRejected,
@@ -43,7 +43,7 @@ export function TurnControls({
 }) {
   const { api } = useConnection();
   const [pending, remember] = useStoredSubmission<Command>(
-    `air-command-control:${api.base}/${instanceId}`,
+    `jet-control:${api.base}/${instanceId}`,
   );
   const [decision, setDecision] = useState<Decision>();
   const [result, setResult] = useState<string>();

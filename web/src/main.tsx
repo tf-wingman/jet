@@ -33,8 +33,8 @@ import {
   ThemePicker,
   useConnection,
   type Page,
-} from "@air-command/ui";
-import "@air-command/ui/style.css";
+} from "@jet/ui";
+import "@jet/ui/style.css";
 import { useDraftIds } from "./draft-ids";
 import { Menu } from "./menu";
 import { type Instance, provider, words } from "./models";
@@ -61,7 +61,7 @@ function CodingApp() {
           />
         ) : (
           <div className="page connection-page">
-            <h1>Air Command</h1>
+            <h1>Jet</h1>
             <ConnectionForm key={endpoint} />
             <ThemePicker />
             <ZoomControls />
@@ -115,7 +115,7 @@ function Fleet({ deployment }: { deployment: string }) {
   const cache = useQueryClient();
   const [dialog, showDialog] = useState<"new" | "preferences" | null>(null);
   const [railOpen, setRailOpen] = useState(
-    () => sessionStorage.getItem("air-command-rail") !== "closed",
+    () => sessionStorage.getItem("jet-rail") !== "closed",
   );
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [finding, setFinding] = useState(false);
@@ -129,7 +129,7 @@ function Fleet({ deployment }: { deployment: string }) {
   );
   const lifecycle = search.get("fleet") === "ended" ? "ended" : "open";
   const inboxKey = [api.base, "coding-inbox", lifecycle] as const;
-  const lastOpenKey = `air-command-last:${deployment}`;
+  const lastOpenKey = `jet-last:${deployment}`;
   const lastOpen =
     !instanceId && lifecycle === "open"
       ? localStorage.getItem(lastOpenKey)
@@ -201,7 +201,7 @@ function Fleet({ deployment }: { deployment: string }) {
 
   function toggleInbox() {
     if (desktop) {
-      sessionStorage.setItem("air-command-rail", railOpen ? "closed" : "open");
+      sessionStorage.setItem("jet-rail", railOpen ? "closed" : "open");
       setRailOpen(!railOpen);
       requestAnimationFrame(() => {
         if (railOpen) drawerTrigger.current?.focus();
@@ -352,7 +352,7 @@ function Fleet({ deployment }: { deployment: string }) {
         }}
       >
         <div className="coding-fleet-heading">
-          <h1 className="coding-visually-hidden">Air Command Inbox</h1>
+          <h1 className="coding-visually-hidden">Jet Inbox</h1>
           <Menu
             label="Inbox menu"
             icon={<MenuIcon size={16} aria-hidden="true" />}
@@ -659,7 +659,7 @@ const router = createBrowserRouter(
       element: <SshWorkspace />,
     },
     { path: "/:instanceId", element: <LegacyThread /> },
-    { path: "*", element: <Link to="/">Open Air Command</Link> },
+    { path: "*", element: <Link to="/">Open Jet</Link> },
   ],
   { basename: import.meta.env.BASE_URL },
 );

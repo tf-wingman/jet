@@ -2,8 +2,8 @@ from uuid import uuid4
 
 import pytest
 
-from air_command.runtime import Runtime, current_open_prompt, open_turn_result, opencode_decisions
-from air_command.state import State, Target
+from jet.runtime import Runtime, current_open_prompt, open_turn_result, opencode_decisions
+from jet.state import State, Target
 
 
 class PagedCodex:

@@ -6,7 +6,7 @@ import {
   ErrorNotice,
   type Page,
   useConnection,
-} from "@air-command/ui";
+} from "@jet/ui";
 import {
   commandKey,
   isRejected,
@@ -72,7 +72,7 @@ export function NewThread({
   const [submission, saveSubmission] = useStoredSubmission<{
     key: string;
     body: CreateThread;
-  }>(`air-command-create:${api.base}`);
+  }>(`jet-create:${api.base}`);
   const [label, setLabel] = useState(submission?.body.label ?? "");
   const [workspace, setWorkspace] = useState(submission?.body.workspace ?? "");
   const [node, setNode] = useState(submission?.body.node_id ?? "");

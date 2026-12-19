@@ -1,4 +1,4 @@
-"""Target routing and native thread execution shared by Air Command clients."""
+"""Target routing and native thread execution shared by Jet clients."""
 
 import asyncio
 import json

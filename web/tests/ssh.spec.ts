@@ -195,7 +195,7 @@ test("imports an old browser draft into the verified cluster without replaying i
   const migrated = await page.evaluate(
     (thread) =>
       sessionStorage.getItem(
-        `air-command-draft:${location.origin}/api/v1/clusters/cluster/hangar/${thread}`,
+        `jet-draft:${location.origin}/api/v1/clusters/cluster/hangar/${thread}`,
       ),
     thread,
   );
@@ -215,7 +215,7 @@ test("imports an old browser draft into the verified cluster without replaying i
   await expect(page.getByRole("status").filter({ hasText: /Copied 2/ })).toBeVisible();
   const restored = await page.evaluate(
     (thread) => sessionStorage.getItem(
-      `air-command-draft:${location.origin}/api/v1/clusters/cluster/hangar/${thread}`,
+      `jet-draft:${location.origin}/api/v1/clusters/cluster/hangar/${thread}`,
     ),
     thread,
   );

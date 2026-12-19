@@ -18,7 +18,7 @@ from .state import Target
 
 FILES_PER_TURN = 32
 OPENCODE_BYTES = 20_000_000
-REMOTE_DIRECTORY = re.compile(r"/tmp/air-command-files\.[a-zA-Z0-9]+")
+REMOTE_DIRECTORY = re.compile(r"/tmp/jet-files\.[a-zA-Z0-9]+")
 
 
 class Attachment(BaseModel):
@@ -83,7 +83,7 @@ class Files:
         if not inputs:
             return []
         directory = (
-            await ssh.command(target.alias, "mktemp -d /tmp/air-command-files.XXXXXXXX")
+            await ssh.command(target.alias, "mktemp -d /tmp/jet-files.XXXXXXXX")
         ).strip()
         if not REMOTE_DIRECTORY.fullmatch(directory):
             raise ssh.SshError("The SSH host did not provide a private attachment directory.")

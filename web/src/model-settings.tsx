@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, Dialog, ErrorNotice, useConnection } from "@air-command/ui";
+import { ApiError, Dialog, ErrorNotice, useConnection } from "@jet/ui";
 import { commandKey, isRejected } from "./coding-api";
 import { type Instance, provider, words } from "./models";
 

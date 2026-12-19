@@ -3,8 +3,8 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from air_command.server import application
-from air_command.state import Conflict, State, Target
+from jet.server import application
+from jet.state import Conflict, State, Target
 
 
 def test_command_key_survives_restart_and_preserves_target(tmp_path):
@@ -24,7 +24,7 @@ def test_command_key_survives_restart_and_preserves_target(tmp_path):
 
 def test_browser_guard_rejects_credentials_and_setup_requests_from_another_origin(tmp_path):
     state = State(tmp_path / "config", tmp_path / "state")
-    app = application(state, None, 58426, tmp_path / "air-command.sock")
+    app = application(state, None, 58426, tmp_path / "jet.sock")
     with TestClient(app, base_url="http://127.0.0.1:58426") as browser:
         assert browser.get("/api/v1/targets").status_code == 401
         assert browser.get("/api/v1/targets", headers={"Host": "attacker.test"}).status_code == 403
@@ -76,7 +76,7 @@ def test_detached_ssh_connection_restores_the_same_identity(tmp_path):
 
 def test_previous_browser_origin_has_the_same_authentication(tmp_path):
     state = State(tmp_path / "config", tmp_path / "state")
-    app = application(state, None, 58426, tmp_path / "air-command.sock", legacy_port=58425)
+    app = application(state, None, 58426, tmp_path / "jet.sock", legacy_port=58425)
     with TestClient(app, base_url="http://127.0.0.1:58425") as browser:
         assert browser.get("/api/v1/targets").status_code == 401
         assert (

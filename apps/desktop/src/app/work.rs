@@ -1,5 +1,5 @@
 use super::*;
-use air_command_client::coding::work::{WorkReport, WorkSummary, read_work, state_label};
+use jet_client::coding::work::{WorkReport, WorkSummary, read_work, state_label};
 
 pub(super) struct WorkRow {
     pub widget: gtk::Expander,

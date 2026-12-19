@@ -29,7 +29,7 @@ export type Meta = {
 
 declare global {
   interface Window {
-    AIR_COMMAND_CONFIG?: { apiBase?: string; allowInsecureHttp?: boolean };
+    JET_CONFIG?: { apiBase?: string; allowInsecureHttp?: boolean };
   }
 }
 
@@ -154,8 +154,8 @@ function Connected({
 }) {
   const [endpoint, setEndpoint] = useState(
     () =>
-      localStorage.getItem(`air-command-${preferences}-endpoint`) ||
-      window.AIR_COMMAND_CONFIG?.apiBase ||
+      localStorage.getItem(`jet-${preferences}-endpoint`) ||
+      window.JET_CONFIG?.apiBase ||
       "",
   );
   const [attempt, setAttempt] = useState(0);
@@ -168,10 +168,10 @@ function Connected({
       const allowed =
         url.protocol === "https:" ||
         (url.protocol === "http:" &&
-          window.AIR_COMMAND_CONFIG?.allowInsecureHttp === true);
+          window.JET_CONFIG?.allowInsecureHttp === true);
       if (!allowed || url.username || url.password || url.search || url.hash)
         throw new Error(
-          window.AIR_COMMAND_CONFIG?.allowInsecureHttp === true
+          window.JET_CONFIG?.allowInsecureHttp === true
             ? "Enter an HTTP or HTTPS API URL without credentials, query or fragment"
             : "Enter an HTTPS API URL without credentials, query or fragment",
         );
@@ -188,7 +188,7 @@ function Connected({
     const normalized = value.trim().replace(/\/$/, "");
     setEndpoint(normalized);
     setAttempt((value) => value + 1);
-    localStorage.setItem(`air-command-${preferences}-endpoint`, normalized);
+    localStorage.setItem(`jet-${preferences}-endpoint`, normalized);
   };
   return (
     <ConnectionContext.Provider

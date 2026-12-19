@@ -1,6 +1,6 @@
 use super::settings::ModelFields;
 use super::*;
-use air_command_client::{
+use jet_client::{
     api::ApiFailure,
     coding::{DirectCatalog, InstanceDraft},
 };
@@ -203,7 +203,7 @@ impl Form {
         form.dialog.present();
     }
 
-    fn templates(&self) -> impl Iterator<Item = &air_command_client::coding::Template> {
+    fn templates(&self) -> impl Iterator<Item = &jet_client::coding::Template> {
         let node = self.catalog.nodes.get(self.node.selected() as usize);
         self.catalog
             .templates
@@ -266,7 +266,7 @@ impl Form {
         self.create.set_sensitive(message.is_empty());
     }
 
-    fn selected_harness(&self) -> Option<&air_command_client::coding::Harness> {
+    fn selected_harness(&self) -> Option<&jet_client::coding::Harness> {
         let index = *self
             .compatible_harnesses
             .borrow()

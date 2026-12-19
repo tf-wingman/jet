@@ -105,7 +105,7 @@ async def forward(alias: str, destination: str):
     ):
         raise ValueError("A remote Unix socket or loopback port is required.")
     validate_alias(alias)
-    with TemporaryDirectory(prefix="air-command-") as directory:
+    with TemporaryDirectory(prefix="jet-") as directory:
         path = Path(directory) / "ssh.sock"
         control = Path(directory) / "master.sock"
         options = tuple(

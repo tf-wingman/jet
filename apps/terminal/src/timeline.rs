@@ -5,12 +5,12 @@ use crate::{
     markdown::{self, Accent, Fragments},
     model,
 };
-use air_command_client::coding::{
+use anyhow::Result;
+use jet_client::coding::{
     transcript::Entry,
     work::{WorkReport, WorkSummary, read_work, state_label},
 };
-use air_command_terminal::text::inert;
-use anyhow::Result;
+use jet_terminal::text::inert;
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,

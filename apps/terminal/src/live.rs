@@ -1,16 +1,16 @@
 //! Current-state stream and turn-targeted controls for the selected Conversation.
 
 use crate::{App, Scope, WriteReply, direct::rejection};
-use air_command_client::{
+use anyhow::{Result, ensure};
+use crossterm::event::{KeyCode, KeyEvent};
+use jet_client::{
     api::ServiceClient,
     coding::{CodingSnapshot, Decision, answer, control, events, work::WorkSummary},
 };
-use air_command_terminal::{
+use jet_terminal::{
     form::{Form, FormAction},
     reader::Reader,
 };
-use anyhow::{Result, ensure};
-use crossterm::event::{KeyCode, KeyEvent};
 use std::time::Duration;
 use tokio::{sync::watch, task::JoinHandle, time::Instant};
 use uuid::Uuid;
@@ -488,7 +488,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use air_command_client::coding::{Choice, DecisionPrompt};
+    use jet_client::coding::{Choice, DecisionPrompt};
 
     #[test]
     fn a_decision_selection_binds_the_offered_choice_to_its_original_turn() {

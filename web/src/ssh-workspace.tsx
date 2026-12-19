@@ -1,5 +1,5 @@
 import { ZoomControls } from "./zoom";
-import { Api, ApiError, Dialog, ErrorNotice, ThemePicker } from "@air-command/ui";
+import { Api, ApiError, Dialog, ErrorNotice, ThemePicker } from "@jet/ui";
 import {
   useInfiniteQuery,
   useMutation,
@@ -118,7 +118,7 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
       <main className="coding-workspace ssh-workspace">
         <aside className="coding-fleet" aria-label="Threads">
           <header className="coding-fleet-heading">
-            <strong>Air Command</strong>
+            <strong>Jet</strong>
           </header>
           <div className="coding-inbox-content">
             <nav className="coding-inbox-actions" aria-label="Connections">
@@ -214,7 +214,7 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
           ) : (
             <p className="coding-note">
               {targets.error instanceof ApiError && targets.error.status === 401
-                ? "Open the sign-in link from air-command-service login-url."
+                ? "Open the sign-in link from jet-service login-url."
                 : (targetId && targets.data) || (clusterId && clusters.data)
                   ? "The selected connection is unavailable."
                   : items.length || clusterItems.length
@@ -441,10 +441,10 @@ function Conversation({ target, id }: { target: Target; id: string }) {
   const path = threadPath(target.id, id);
   const cache = useQueryClient();
   const [draft, saveDraft] = useStoredSubmission<Draft>(
-    `air-command-ssh-draft:${path}`,
+    `jet-ssh-draft:${path}`,
   );
   const [pending, savePending] = useStoredSubmission<Submission>(
-    `air-command-ssh-send:${path}`,
+    `jet-ssh-send:${path}`,
   );
   const upload = useAttachmentUpload(new Api(`/api/v1/${path}`), (file) => {
     saveDraft((previous) => ({
@@ -458,7 +458,7 @@ function Conversation({ target, id }: { target: Target; id: string }) {
   const following = useRef(true);
   const displayed = useRef(false);
   const observedActivity = useRef(false);
-  const readingKey = `air-command-reading:${path}`;
+  const readingKey = `jet-reading:${path}`;
   const queryKey = ["ssh", "history", target.id, id];
   const history = useInfiniteQuery({
     queryKey,
@@ -770,7 +770,7 @@ function ThreadSettings({
           />
           {target.provider === "codex"
             ? "Archive thread in Codex"
-            : "Hide thread in Air Command"}
+            : "Hide thread in Jet"}
         </label>
         {save.error && <p role="alert">{save.error.message}</p>}
         <div className="dialog-actions">

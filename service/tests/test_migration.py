@@ -1,6 +1,6 @@
 import httpx
 
-from air_command.migration import import_profile
+from jet.migration import import_profile
 
 
 def test_import_reuses_verified_cluster_and_preserves_user_edits(tmp_path, monkeypatch):
@@ -34,7 +34,7 @@ def test_import_reuses_verified_cluster_and_preserves_user_edits(tmp_path, monke
     ) as client:
         preview = import_profile(client, old, "default", preview=True)
         assert preview["saved_as"] == existing["label"]
-        directory = tmp_path / "configuration" / "air-command"
+        directory = tmp_path / "configuration" / "jet"
         assert not directory.exists()
         result = import_profile(client, old, "default")
         assert result["created_profile"]

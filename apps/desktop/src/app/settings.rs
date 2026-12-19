@@ -1,6 +1,6 @@
 use super::creation::dropdown;
 use super::*;
-use air_command_client::{
+use jet_client::{
     api::ApiFailure,
     coding::{
         ModelChoice, Selection, SettingsCommand, model_choices, model_name, tool_name, tools,

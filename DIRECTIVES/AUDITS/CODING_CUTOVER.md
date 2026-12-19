@@ -1,5 +1,8 @@
 # Air Command cutover
 
+This historical record uses the product and installation names at cutover.
+The product is now Jet; see `README.md` for current commands and upgrade steps.
+
 The extraction started with Wingman `eb5a854`. Air Command owns the browser,
 GTK desktop, terminal client, and per-user connection service. Wingman
 `b4f01c3` removes the embedded clients and their packaging. Existing cluster

@@ -1,4 +1,4 @@
-import { Dialog } from "@air-command/ui";
+import { Dialog } from "@jet/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { commandKey } from "./coding-api";

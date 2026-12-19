@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { type Api, ErrorNotice } from "@air-command/ui";
+import { type Api, ErrorNotice } from "@jet/ui";
 import { AttachmentList, AttachmentPicker } from "./attachment-fields";
 import { useAttachmentUpload, type useConfiguredService } from "./coding-api";
 import {

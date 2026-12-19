@@ -224,7 +224,7 @@ impl ServiceClient {
         Ok(Self {
             base: Url::parse(base)?,
             http,
-            expected: Service::AirCommand,
+            expected: Service::Jet,
         })
     }
 
@@ -250,7 +250,7 @@ impl ServiceClient {
     }
 
     pub fn is_local_inbox(&self) -> bool {
-        self.expected == Service::AirCommand
+        self.expected == Service::Jet
     }
 
     pub fn endpoint(&self, path: &str) -> Result<Url> {
@@ -343,14 +343,14 @@ impl ServiceClient {
 
 #[cfg(unix)]
 pub fn local_socket() -> Result<std::path::PathBuf> {
-    if let Some(path) = std::env::var_os("AIR_COMMAND_SOCKET") {
+    if let Some(path) = std::env::var_os("JET_SOCKET") {
         return Ok(path.into());
     }
     let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR")
         .map(std::path::PathBuf::from)
-        .or_else(|| dirs::state_dir().map(|path| path.join("air-command")))
-        .context("Cannot determine the Air Command runtime directory")?;
-    Ok(runtime_dir.join("air-command/service.sock"))
+        .or_else(|| dirs::state_dir().map(|path| path.join("jet")))
+        .context("Cannot determine the Jet runtime directory")?;
+    Ok(runtime_dir.join("jet/service.sock"))
 }
 
 #[cfg(test)]

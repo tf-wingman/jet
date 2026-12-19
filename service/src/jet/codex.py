@@ -56,7 +56,7 @@ class Codex:
             try:
                 await client.call(
                     "initialize",
-                    {"clientInfo": {"name": "air-command", "version": "0.1.0"}},
+                    {"clientInfo": {"name": "jet", "version": "0.1.0"}},
                 )
                 await client.send({"method": "initialized"})
                 yield client

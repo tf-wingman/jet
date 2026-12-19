@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-const key = "air-command-zoom";
+const key = "jet-zoom";
 let level = 100;
 try {
   const saved = Number(localStorage.getItem(key));

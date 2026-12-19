@@ -1,6 +1,6 @@
 from uuid import uuid4
 
-from air_command.work import codex_work, opencode_work, report
+from jet.work import codex_work, opencode_work, report
 
 
 def test_provider_work_preserves_failure_and_diff_and_scopes_its_id():

@@ -1,4 +1,4 @@
-import { ErrorNotice } from "@air-command/ui";
+import { ErrorNotice } from "@jet/ui";
 import { useConfiguredService } from "./coding-api";
 import { FormationLink } from "./formation";
 import type { Instance } from "./models";

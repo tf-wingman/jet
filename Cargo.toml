@@ -10,5 +10,5 @@ license = "MIT"
 
 [workspace.dependencies]
 clap = { version = "4", features = ["derive", "env"] }
-air-command-terminal = { path = "crates/air-command-terminal" }
-air-command-client = { path = "crates/air-command-client" }
+jet-terminal = { path = "crates/jet-terminal" }
+jet-client = { path = "crates/jet-client" }

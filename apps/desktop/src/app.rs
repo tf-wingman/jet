@@ -6,7 +6,9 @@ mod settings;
 mod work;
 
 use crate::theme;
-use air_command_client::{
+use anyhow::{Context, Result};
+use clap::Parser;
+use jet_client::{
     api::{Meta, Page, Reference, ServiceClient, ThreadSelection, web_link},
     coding::{
         tool_name,
@@ -14,8 +16,6 @@ use air_command_client::{
     },
     profile::{self, ConnectionSettings, Service},
 };
-use anyhow::{Context, Result};
-use clap::Parser;
 use libadwaita::{self as adw, gtk, prelude::*};
 use serde::Deserialize;
 use std::{
@@ -27,7 +27,7 @@ use std::{
 };
 use tokio::{runtime::Handle, task::AbortHandle};
 
-const APP_ID: &str = "org.aircommand.AirCommand";
+const APP_ID: &str = "org.jet.Jet";
 
 #[derive(Parser)]
 #[command(
@@ -211,7 +211,7 @@ impl Desktop {
     fn new(app: &adw::Application, runtime: Handle, connection: Connection) -> Rc<Self> {
         let window = adw::ApplicationWindow::builder()
             .application(app)
-            .title("Air Command")
+            .title("Jet")
             .default_width(1140)
             .default_height(760)
             .build();
@@ -246,7 +246,7 @@ impl Desktop {
         form.append(&endpoint);
         form.append(&field_label("Cluster CA file", &ca_file));
         form.append(&ca_file);
-        let remember = gtk::CheckButton::with_label("Save to Air Command profile");
+        let remember = gtk::CheckButton::with_label("Save to Jet profile");
         form.append(&remember);
         let connect_button = gtk::Button::with_label("Connect");
         form.append(&connect_button);
@@ -269,7 +269,7 @@ impl Desktop {
             &refresh,
             &themes,
         );
-        let instance_title = text("Air Command");
+        let instance_title = text("Jet");
         instance_title.add_css_class("session-title");
         instance_title.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         instance_title.set_wrap(false);
@@ -657,7 +657,7 @@ impl Desktop {
                 } else {
                     "opencode"
                 };
-                let connection = air_command_client::ssh::SshConnection::from_fields(
+                let connection = jet_client::ssh::SshConnection::from_fields(
                     &name.text(),
                     &alias.text(),
                     choice,
@@ -796,7 +796,7 @@ impl Desktop {
         self.pending_offset.set(None);
         self.open_composer();
         self.transcript.take();
-        self.instance_title.set_text("Air Command");
+        self.instance_title.set_text("Jet");
         self.empty.set_visible(false);
         self.instance_details.set_text("");
         self.transcript_status.set_text("");

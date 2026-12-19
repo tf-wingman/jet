@@ -1,5 +1,5 @@
 [package]
-name = "air-command-terminal"
+name = "jet-terminal"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,4 +16,4 @@ serde_json = "1.0.154"
 strip-ansi-escapes = "0.2.1"
 unicode-segmentation = "1.13.3"
 unicode-width = "0.2.3"
-air-command-client.workspace = true
+jet-client.workspace = true

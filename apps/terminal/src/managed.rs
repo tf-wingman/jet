@@ -5,7 +5,8 @@ use crate::{
     direct::rejection,
     model::{label, page_path},
 };
-use air_command_client::{
+use anyhow::{Result, ensure};
+use jet_client::{
     api::{Page, ServiceClient},
     coding::Attachment,
     formation::{
@@ -13,11 +14,10 @@ use air_command_client::{
     },
     profile::{ConnectionSettings, Service},
 };
-use air_command_terminal::{
+use jet_terminal::{
     form::{Form, FormAction},
     reader::Reader,
 };
-use anyhow::{Result, ensure};
 use std::{collections::VecDeque, time::Duration};
 use tokio::{task::JoinHandle, time::Instant};
 use uuid::Uuid;

@@ -60,7 +60,7 @@ export function ThemePicker() {
           setTheme(event.target.value);
           document.documentElement.dataset.theme = event.target.value;
           localStorage.setItem(
-            `air-command-${preferences}-theme`,
+            `jet-${preferences}-theme`,
             event.target.value,
           );
         }}

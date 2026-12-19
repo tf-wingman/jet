@@ -1,5 +1,5 @@
 {
-  "name": "@air-command/ui",
+  "name": "@jet/ui",
   "private": true,
   "type": "module",
   "exports": {

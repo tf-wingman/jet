@@ -3,8 +3,8 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from air_command.cluster import Cluster, Clusters, ClusterSettings
-from air_command.state import Conflict, Target
+from jet.cluster import Cluster, Clusters, ClusterSettings
+from jet.state import Conflict, Target
 
 
 def test_cluster_urls_limit_cleartext_to_local_development():

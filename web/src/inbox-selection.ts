@@ -1,4 +1,4 @@
-const selectionKey = "air-command-inbox-thread";
+const selectionKey = "jet-inbox-thread";
 
 type Selection = {
   kind: "ssh" | "cluster";

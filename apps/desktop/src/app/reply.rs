@@ -1,5 +1,5 @@
 use super::{text, work::WorkRow};
-use air_command_client::coding::transcript::{Entry, ReplyBlock, reply_blocks};
+use jet_client::coding::transcript::{Entry, ReplyBlock, reply_blocks};
 use libadwaita::{gtk, prelude::*};
 use std::rc::Rc;
 
@@ -30,7 +30,7 @@ pub(super) fn append_reply(
             let paths = Rc::clone(&paths);
             label.connect_activate_link(move |_, uri| {
                 if let Some(index) = uri
-                    .strip_prefix("air-command-work:")
+                    .strip_prefix("jet-work:")
                     .and_then(|i| i.parse::<usize>().ok())
                     && let Some(path) = paths.get(index)
                     && let Some(work) = work.upgrade()

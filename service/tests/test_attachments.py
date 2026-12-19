@@ -3,8 +3,8 @@ from uuid import uuid4
 
 import pytest
 
-from air_command.attachments import Attachment, Files
-from air_command.state import Target
+from jet.attachments import Attachment, Files
+from jet.state import Target
 
 
 @pytest.mark.asyncio

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { themes } from "@air-command/ui";
+import { themes } from "@jet/ui";
 
 const worker = {
   id: "86631a1a-9fb3-48c1-83ed-b8366245b951",
@@ -38,7 +38,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/coding/config.js", (route) =>
     route.fulfill({
       contentType: "text/javascript",
-      body: 'window.AIR_COMMAND_CONFIG = {apiBase: "https://hangar.example/api/v1"};',
+      body: 'window.JET_CONFIG = {apiBase: "https://hangar.example/api/v1"};',
     }),
   );
   await page.route("https://hangar.example/api/v1/**", (route) => {

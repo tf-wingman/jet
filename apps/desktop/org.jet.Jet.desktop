@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Air Command
+Name=Jet
 Comment=Work with coding sessions across your computers
-Exec=air-command-desktop
+Exec=jet-desktop
 Icon=applications-development
 Terminal=false
 Categories=Development;

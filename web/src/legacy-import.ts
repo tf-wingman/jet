@@ -1,9 +1,10 @@
 import type { Cluster } from "./wingman-integration";
 
 const old = "wingman-coding-";
-const themeKey = "air-command-coding-theme";
+const themeKey = "jet-coding-theme";
 const scopes = ["draft", "pending", "control", "create", "formation"] as const;
 const uuid = /^[0-9a-f-]{36}$/i;
+// Keep accepting browser exports saved before the product rename.
 const format = "air-command-wingman-browser-v1";
 
 type LegacyState = {
@@ -82,7 +83,7 @@ export function importLegacyBrowser(cluster: Cluster, state = capturedState()) {
   }
   save(
     sessionStorage,
-    "air-command-rail",
+    "jet-rail",
     state.tab[old + "rail"] ?? state.preferences[old + "rail"],
   );
 
@@ -94,7 +95,7 @@ export function importLegacyBrowser(cluster: Cluster, state = capturedState()) {
       (candidate) => oldPath === candidate || oldPath.startsWith(candidate + "/"),
     );
     if (endpoint) {
-      save(sessionStorage, `air-command-${scope}:${base}${oldPath.slice(endpoint.length)}`, value);
+      save(sessionStorage, `jet-${scope}:${base}${oldPath.slice(endpoint.length)}`, value);
     } else unmatched++;
   }
   const last =

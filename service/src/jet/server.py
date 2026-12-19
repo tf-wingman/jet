@@ -1,4 +1,4 @@
-"""Air Command's per-user connection service and same-origin web server."""
+"""Jet's per-user connection service and same-origin web server."""
 
 import argparse
 import asyncio
@@ -113,11 +113,11 @@ def application(
                 return JSONResponse({"message": "This API requires the local socket."}, 403)
             host = request.headers.get("host")
             if host not in hosts:
-                return JSONResponse({"message": "Use the local Air Command address."}, 403)
+                return JSONResponse({"message": "Use the local Jet address."}, 403)
             if request.url.path.startswith("/api/"):
-                deadline = sessions.get(request.cookies.get("air_command_session"), 0)
+                deadline = sessions.get(request.cookies.get("jet_session"), 0)
                 if deadline <= time.monotonic():
-                    return JSONResponse({"message": "Sign in to Air Command first."}, 401)
+                    return JSONResponse({"message": "Sign in to Jet first."}, 401)
                 if (
                     request.method not in ("GET", "HEAD")
                     and request.headers.get("origin") != f"http://{host}"
@@ -183,7 +183,7 @@ def application(
     async def login(key: str):
         deadline = pending_login.pop(key, 0)
         if deadline <= time.monotonic():
-            raise HTTPException(403, "Generate a fresh Air Command login from the terminal.")
+            raise HTTPException(403, "Generate a fresh Jet login from the terminal.")
         session = secrets.token_urlsafe(32)
         now = time.monotonic()
         for token in [token for token, expires in sessions.items() if expires <= now]:
@@ -191,13 +191,13 @@ def application(
         sessions[session] = now + 86400
         response = RedirectResponse("/", 303)
         response.set_cookie(
-            "air_command_session", session, httponly=True, samesite="strict", max_age=86400
+            "jet_session", session, httponly=True, samesite="strict", max_age=86400
         )
         return response
 
     @app.get("/api/v1/meta")
     async def meta():
-        return {"service": "air_command", "api_major": 1}
+        return {"service": "jet", "api_major": 1}
 
     @app.get("/api/v1/targets")
     async def targets(include_inactive: bool = False):
@@ -380,7 +380,7 @@ def listen(path: Path, listener: socket.socket, address):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Serve Air Command connections for this user.")
+    parser = argparse.ArgumentParser(description="Serve Jet connections for this user.")
     parser.add_argument(
         "action",
         nargs="?",
@@ -390,7 +390,7 @@ def main():
     parser.add_argument("--legacy-config", type=Path)
     parser.add_argument("--profile", default="default")
     parser.add_argument("--preview", action="store_true")
-    parser.add_argument("--web", type=Path, help="Directory containing the Air Command web build.")
+    parser.add_argument("--web", type=Path, help="Directory containing the Jet web build.")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--legacy-port", type=int, help="Also serve the previous Coding origin.")
     parser.add_argument("--socket", type=Path)
@@ -401,7 +401,7 @@ def main():
     args = parser.parse_args()
     config = data_directory("XDG_CONFIG_HOME", ".config")
     state_path = data_directory("XDG_STATE_HOME", ".local/state")
-    runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR", state_path)) / "air-command"
+    runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR", state_path)) / "jet"
     path = (args.socket or runtime_dir / "service.sock").absolute()
     if args.action != "serve":
         transport = httpx.HTTPTransport(uds=str(path))

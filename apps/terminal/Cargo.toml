@@ -1,5 +1,5 @@
 [package]
-name = "air-command"
+name = "jet"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,5 +20,5 @@ unicode-width = "0.2.3"
 pulldown-cmark = { version = "0.13", default-features = false }
 url = "2.5.9"
 uuid = { version = "1", features = ["v4"] }
-air-command-client.workspace = true
-air-command-terminal.workspace = true
+jet-client.workspace = true
+jet-terminal.workspace = true

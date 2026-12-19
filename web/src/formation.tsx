@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { type Api, ApiError, type Page, useConnection } from "@air-command/ui";
+import { type Api, ApiError, type Page, useConnection } from "@jet/ui";
 import {
   commandKey,
   isRejected,
@@ -20,7 +20,7 @@ export function useFormationWrite<T>(
   refresh?: () => void,
 ) {
   const [pending, save] = useStoredSubmission<Command>(
-    `air-command-formation:${api.base}/${scope}`,
+    `jet-formation:${api.base}/${scope}`,
   );
   const mutation = useMutation({
     mutationFn: async ({ path, body, key }: Command) => {

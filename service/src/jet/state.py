@@ -1,4 +1,4 @@
-"""Private Air Command configuration and command journal."""
+"""Private Jet configuration and command journal."""
 
 import fcntl
 import hashlib
@@ -68,7 +68,7 @@ class Target(SshSettings):
 
 def data_directory(variable, default):
     override = os.environ.get(variable)
-    return (Path(override) if override else Path.home() / default) / "air-command"
+    return (Path(override) if override else Path.home() / default) / "jet"
 
 
 class State:
@@ -120,7 +120,7 @@ class State:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as error:
                 raise RuntimeError(
-                    "Another Air Command process already owns this profile."
+                    "Another Jet process already owns this profile."
                 ) from error
             yield cls(config, state)
 

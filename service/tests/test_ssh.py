@@ -1,6 +1,6 @@
 import pytest
 
-from air_command import ssh
+from jet import ssh
 
 
 @pytest.mark.parametrize("alias", ["endurance", "user@node.example", "coding_lab"])

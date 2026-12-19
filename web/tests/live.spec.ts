@@ -99,7 +99,7 @@ test("routes live approval and retries to the named turn, reconciles history and
     await page.route("**/coding/config.js", (route) =>
       route.fulfill({
         contentType: "text/javascript",
-        body: `window.AIR_COMMAND_CONFIG = {apiBase:${JSON.stringify(base)},allowInsecureHttp:true};`,
+        body: `window.JET_CONFIG = {apiBase:${JSON.stringify(base)},allowInsecureHttp:true};`,
       }),
     );
     await page.route(`${base}/**`, (route) => {

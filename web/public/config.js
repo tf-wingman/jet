@@ -1,4 +1,4 @@
-window.AIR_COMMAND_CONFIG = {
+window.JET_CONFIG = {
   apiBase: "",
   fileStoreApiBase: "",
   formationApiBase: "",

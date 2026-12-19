@@ -2,7 +2,7 @@ mod live;
 mod managed;
 
 use super::*;
-use air_command_client::{
+use jet_client::{
     api::ApiFailure,
     coding::{Attachment, CodingState, PendingInput, ProjectLaunch, TurnReceipt, upload},
 };
@@ -485,7 +485,7 @@ impl Desktop {
             self.coding.model.set_label(&format!(
                 "{} · {} · {}",
                 tool_name(&instance.connector),
-                air_command_client::coding::model_name(&instance.model),
+                jet_client::coding::model_name(&instance.model),
                 instance.effort
             ));
             if let Some(label) = self.coding.model.child().and_downcast::<gtk::Label>() {

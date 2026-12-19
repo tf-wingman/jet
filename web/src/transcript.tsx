@@ -11,7 +11,7 @@ import {
   useConnection,
   useServiceQuery,
   type Api,
-} from "@air-command/ui";
+} from "@jet/ui";
 import {
   type Entry,
   type EntryWindow,

@@ -1,4 +1,4 @@
-use air_command_terminal::theme::{ColorDepth, Palette, THEMES};
+use jet_terminal::theme::{ColorDepth, Palette, THEMES};
 use libadwaita::{ColorScheme, StyleManager, gtk};
 use std::{io, path::Path};
 

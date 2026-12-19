@@ -29,7 +29,7 @@ test("creates a direct thread and recovers a lost admission response with the sa
   await page.route("**/coding/config.js", (route) =>
     route.fulfill({
       contentType: "text/javascript",
-      body: 'window.AIR_COMMAND_CONFIG = {apiBase: "https://hangar.example/api/v1",fileStoreApiBase:"https://files.example/api/v1"};',
+      body: 'window.JET_CONFIG = {apiBase: "https://hangar.example/api/v1",fileStoreApiBase:"https://files.example/api/v1"};',
     }),
   );
   const fileHash =
@@ -354,7 +354,7 @@ test("rejects a misconfigured Hangar endpoint before reading the fleet", async (
   await page.route("**/coding/config.js", (route) =>
     route.fulfill({
       contentType: "text/javascript",
-      body: 'window.AIR_COMMAND_CONFIG = {apiBase:"https://files.example/api/v1"};',
+      body: 'window.JET_CONFIG = {apiBase:"https://files.example/api/v1"};',
     }),
   );
   const requests: string[] = [];

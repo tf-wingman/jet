@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp } from "lucide-react";
-import { ApiError, ErrorNotice, useConnection } from "@air-command/ui";
+import { ApiError, ErrorNotice, useConnection } from "@jet/ui";
 import { AttachmentList, AttachmentPicker } from "./attachment-fields";
 import {
   commandKey,
@@ -38,11 +38,11 @@ export function Thread({ instance }: { instance: Instance }) {
   const turnPath = `instances/${id}/turns`;
   const codingPath = `instances/${id}/coding`;
   const codingKey = [api.base, codingPath];
-  const storageKey = `air-command-pending:${api.base}/${id}`;
+  const storageKey = `jet-pending:${api.base}/${id}`;
   const [submission, saveSubmission] =
     useStoredSubmission<Submission>(storageKey);
   const [savedDraft, saveDraft] = useStoredSubmission<Draft>(
-    `air-command-draft:${api.base}/${id}`,
+    `jet-draft:${api.base}/${id}`,
   );
   const draft = savedDraft ?? submission?.draft ?? emptyDraft;
   const editor = useRef<HTMLTextAreaElement>(null);

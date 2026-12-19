@@ -1,5 +1,5 @@
 [package]
-name = "air-command-desktop"
+name = "jet-desktop"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,5 +13,5 @@ serde = { version = "1.0.229", features = ["derive"] }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 url = "2.5.9"
 uuid = { version = "1", features = ["v4"] }
-air-command-client.workspace = true
-air-command-terminal.workspace = true
+jet-client.workspace = true
+jet-terminal.workspace = true

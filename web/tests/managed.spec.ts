@@ -35,7 +35,7 @@ async function configure(page: Page, withFormation = true, fileStoreApiBase?: st
   await page.route("**/coding/config.js", (route) =>
     route.fulfill({
       contentType: "text/javascript",
-      body: `window.AIR_COMMAND_CONFIG = ${JSON.stringify({
+      body: `window.JET_CONFIG = ${JSON.stringify({
         apiBase: hangar,
         formationApiBase: withFormation ? formationApiBase : undefined,
         fileStoreApiBase,

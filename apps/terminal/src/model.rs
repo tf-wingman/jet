@@ -1,6 +1,6 @@
 //! Hangar records displayed in the fleet and Conversation views.
 
-use air_command_client::{
+use jet_client::{
     api::{Meta, Reference, web_link},
     coding::transcript::{Entry, Transcript},
 };
@@ -82,7 +82,7 @@ pub fn page_path(resource: &str, lifecycle: Option<&str>, cursor: Option<&str>) 
     format!("{resource}?{}", query.finish())
 }
 
-pub use air_command_client::coding::model_name;
+pub use jet_client::coding::model_name;
 
 #[cfg(test)]
 mod tests {

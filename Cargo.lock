@@ -3,11 +3,11 @@
 version = 4
 
 [[package]]
-name = "air-command"
+name = "jet"
 version = "0.1.0"
 dependencies = [
- "air-command-client",
- "air-command-terminal",
+ "jet-client",
+ "jet-terminal",
  "anyhow",
  "clap",
  "crossterm",
@@ -25,7 +25,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "air-command-client"
+name = "jet-client"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -45,11 +45,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "air-command-desktop"
+name = "jet-desktop"
 version = "0.1.0"
 dependencies = [
- "air-command-client",
- "air-command-terminal",
+ "jet-client",
+ "jet-terminal",
  "anyhow",
  "clap",
  "libadwaita",
@@ -60,10 +60,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "air-command-terminal"
+name = "jet-terminal"
 version = "0.1.0"
 dependencies = [
- "air-command-client",
+ "jet-client",
  "anyhow",
  "clap",
  "crossterm",

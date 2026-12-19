@@ -7,19 +7,6 @@ mod session;
 mod timeline;
 mod view;
 
-use air_command_client::{
-    api::{ApiFailure, Meta, Page, ServiceClient, ThreadSelection},
-    coding::{Attachment, CodingState, TurnReceipt, upload},
-    profile::{self, ConnectionSettings, Service},
-};
-use air_command_terminal::{
-    form::{Form, FormAction},
-    reader::Reader,
-    shell::{HitTarget, Pointer},
-    terminal::{SUSPEND_SIGNAL, TerminalSession},
-    text::inert,
-    theme::{ColorDepth, THEMES},
-};
 use anyhow::{Result, anyhow};
 use clap::Parser;
 use crossterm::event::{
@@ -27,6 +14,19 @@ use crossterm::event::{
 };
 use direct::{Creation, Draft, SettingsEditor};
 use futures_util::StreamExt;
+use jet_client::{
+    api::{ApiFailure, Meta, Page, ServiceClient, ThreadSelection},
+    coding::{Attachment, CodingState, TurnReceipt, upload},
+    profile::{self, ConnectionSettings, Service},
+};
+use jet_terminal::{
+    form::{Form, FormAction},
+    reader::Reader,
+    shell::{HitTarget, Pointer},
+    terminal::{SUSPEND_SIGNAL, TerminalSession},
+    text::inert,
+    theme::{ColorDepth, THEMES},
+};
 use live::{Control, Dialog, Live, Pending, Receipt, Update};
 use managed::{Command as ManagedCommand, Managed, PageMove, Receipt as ManagedReceipt, Target};
 use model::{Conversation, Instance, page_path};
@@ -105,7 +105,7 @@ enum WriteReply {
     Sent(Scope, Result<TurnReceipt>),
     Attached(Scope, Result<Attachment>),
     Created(Result<Instance>),
-    SshAdded(Result<air_command_client::ssh::VerifiedHost>),
+    SshAdded(Result<jet_client::ssh::VerifiedHost>),
     Settings(Result<Instance>),
     Live(Scope, Result<Receipt>),
     Managed(Scope, Result<ManagedReceipt>),
@@ -813,7 +813,7 @@ impl App {
                     return;
                 }
                 let values = form.values();
-                match air_command_client::ssh::SshConnection::from_fields(
+                match jet_client::ssh::SshConnection::from_fields(
                     &values[1], &values[0], &values[2], &values[3], &values[4],
                 ) {
                     Ok(connection) => {
@@ -925,7 +925,7 @@ impl App {
         } else if self
             .meta
             .as_ref()
-            .is_some_and(|meta| meta.service == Service::AirCommand)
+            .is_some_and(|meta| meta.service == Service::Jet)
         {
             self.file_store.url = Some(format!("ssh-files:{id}"));
             self.formation_settings.url = None;
@@ -994,7 +994,7 @@ impl App {
             && picker.from_command
             && let Some(draft) = self.draft_mut()
         {
-            draft.text = air_command_terminal::textarea::TextArea::new(String::new());
+            draft.text = jet_terminal::textarea::TextArea::new(String::new());
         }
         self.settings.theme = theme.into();
         self.saved.theme = self.settings.theme.clone();
@@ -1508,7 +1508,7 @@ async fn run(args: Options) -> Result<()> {
 async fn main() {
     let args = Options::parse();
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
-        eprintln!("air-command requires an interactive terminal");
+        eprintln!("jet requires an interactive terminal");
         std::process::exit(2);
     }
     if let Err(error) = run(args).await {

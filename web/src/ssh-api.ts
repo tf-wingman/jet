@@ -1,4 +1,4 @@
-import { Api } from "@air-command/ui";
+import { Api } from "@jet/ui";
 import type { WorkSummary } from "./models";
 
 export type Target = {

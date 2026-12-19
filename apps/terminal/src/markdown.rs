@@ -1,6 +1,6 @@
 //! Ratatui spans from the same CommonMark parser used by the GTK client.
 
-use air_command_terminal::{reader::Reader, text::inert};
+use jet_terminal::{reader::Reader, text::inert};
 use pulldown_cmark::{Alignment, Event, Options, Parser, Tag, TagEnd};
 use unicode_width::UnicodeWidthStr;
 

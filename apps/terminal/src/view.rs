@@ -1,7 +1,7 @@
 use crate::{Action, App, live::Control, markdown::Accent, model, timeline::Tone};
-use air_command_client::api::web_link;
-use air_command_client::coding::tool_name;
-use air_command_terminal::{
+use jet_client::api::web_link;
+use jet_client::coding::tool_name;
+use jet_terminal::{
     form::{Form, FormAction},
     reader::Reader,
     shell::HitTarget,
@@ -117,7 +117,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, colors: SessionPalette) {
     let title = app
         .current()
         .filter(|_| app.reading)
-        .map_or("Air Command", |item| &item.label);
+        .map_or("Jet", |item| &item.label);
     frame.render_widget(
         Paragraph::new(Line::from(vec![
             Span::styled(
@@ -339,7 +339,7 @@ fn picker(
     bounds: Rect,
     colors: SessionPalette,
     title: &str,
-    input: Option<&air_command_terminal::text::TextInput>,
+    input: Option<&jet_terminal::text::TextInput>,
     names: &[&str],
     selected: usize,
     action: impl Fn(usize) -> Action,

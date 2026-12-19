@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-export const draftChange = "air-command-draft-change";
+export const draftChange = "jet-draft-change";
 
 function subscribe(change: () => void) {
   window.addEventListener(draftChange, change);
@@ -13,8 +13,8 @@ function subscribe(change: () => void) {
 
 function draftSnapshot(endpoint: string) {
   const ids = new Set<string>();
-  const prefix = `air-command-draft:${endpoint}/`;
-  const pending = `air-command-pending:${endpoint}/`;
+  const prefix = `jet-draft:${endpoint}/`;
+  const pending = `jet-pending:${endpoint}/`;
   for (let i = 0; i < sessionStorage.length; i++) {
     const key = sessionStorage.key(i);
     if (!key || (!key.startsWith(prefix) && !key.startsWith(pending))) continue;

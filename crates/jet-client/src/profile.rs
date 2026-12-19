@@ -11,7 +11,7 @@ use toml_edit::{DocumentMut, value};
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Service {
-    AirCommand,
+    Jet,
     Hangar,
     Formation,
     FileStore,
@@ -20,7 +20,7 @@ pub enum Service {
 impl Service {
     pub fn code(self) -> &'static str {
         match self {
-            Self::AirCommand => "air_command",
+            Self::Jet => "jet",
             Self::Hangar => "hangar",
             Self::Formation => "formation",
             Self::FileStore => "file_store",
@@ -29,10 +29,10 @@ impl Service {
 
     pub fn environment_key(self) -> &'static str {
         match self {
-            Self::AirCommand => "AIR_COMMAND_SOCKET",
-            Self::Hangar => "AIR_COMMAND_HANGAR_URL",
-            Self::Formation => "AIR_COMMAND_FORMATION_URL",
-            Self::FileStore => "AIR_COMMAND_FILE_STORE_URL",
+            Self::Jet => "JET_SOCKET",
+            Self::Hangar => "JET_HANGAR_URL",
+            Self::Formation => "JET_FORMATION_URL",
+            Self::FileStore => "JET_FILE_STORE_URL",
         }
     }
 }
@@ -68,7 +68,7 @@ struct ClientConfig {
 pub fn default_path() -> Result<PathBuf> {
     Ok(dirs::config_dir()
         .context("Cannot determine the user's configuration directory")?
-        .join("air-command/clients.toml"))
+        .join("jet/clients.toml"))
 }
 
 pub fn resolve_endpoint(

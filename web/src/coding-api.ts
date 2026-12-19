@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { Api, ApiError, type Meta, useConnection } from "@air-command/ui";
+import { Api, ApiError, type Meta, useConnection } from "@jet/ui";
 import { draftChange } from "./draft-ids";
 import type { Attachment } from "./models";
 
@@ -58,8 +58,8 @@ export function useStoredSubmission<T>(name: string) {
       if (next) sessionStorage.setItem(name, JSON.stringify(next));
       else sessionStorage.removeItem(name);
       if (
-        name.startsWith("air-command-draft:") ||
-        name.startsWith("air-command-pending:")
+        name.startsWith("jet-draft:") ||
+        name.startsWith("jet-pending:")
       ) {
         window.dispatchEvent(new Event(draftChange));
       }
@@ -75,8 +75,8 @@ export function useConfiguredService(
   enabled = true,
 ) {
   const { secondary } = useConnection();
-  const config = window.AIR_COMMAND_CONFIG as
-    | (NonNullable<typeof window.AIR_COMMAND_CONFIG> & {
+  const config = window.JET_CONFIG as
+    | (NonNullable<typeof window.JET_CONFIG> & {
         fileStoreApiBase?: string;
         formationApiBase?: string;
       })

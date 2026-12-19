@@ -12,10 +12,10 @@ pub mod text;
 pub mod textarea;
 pub mod theme;
 
-pub use air_command_client::{api, profile};
+pub use jet_client::{api, profile};
 
 #[derive(Debug, Parser)]
-#[command(version, about = "Open Air Command from the terminal")]
+#[command(version, about = "Open Jet from the terminal")]
 pub struct Arguments {
     /// HTTPS API base, including any path prefix.
     #[arg(long)]

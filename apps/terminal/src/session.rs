@@ -6,19 +6,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use air_command_terminal::{Arguments, text::TextInput, theme::THEMES};
 use anyhow::Result;
 use clap::Parser;
 use crossterm::event::{KeyCode, KeyEvent};
+use jet_terminal::{Arguments, text::TextInput, theme::THEMES};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 #[derive(Parser)]
-#[command(
-    name = "air-command",
-    version,
-    about = "Open an Air Command conversation"
-)]
+#[command(name = "jet", version, about = "Open a Jet conversation")]
 pub struct Options {
     #[command(flatten)]
     pub connection: Arguments,
