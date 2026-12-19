@@ -1,26 +1,7 @@
 //! Jet records displayed in the fleet and Conversation views.
 
+pub use jet_client::coding::Instance;
 use jet_client::{api::Reference, coding::transcript::Transcript};
-use serde::Deserialize;
-
-#[derive(Clone, Deserialize)]
-pub struct Instance {
-    pub id: String,
-    pub label: String,
-    pub node: Reference,
-    pub group: Reference,
-    pub template: Option<Reference>,
-    pub workspace: String,
-    pub connector: String,
-    pub model: String,
-    #[serde(default)]
-    pub effort: String,
-    pub status: String,
-    #[serde(default)]
-    pub waiting_for_decision: bool,
-    pub reachability: String,
-    pub conversation_id: Option<String>,
-}
 
 pub fn label(reference: &Reference) -> &str {
     reference.label.as_deref().unwrap_or(&reference.id)
@@ -39,8 +20,6 @@ pub fn page_path(resource: &str, lifecycle: Option<&str>, cursor: Option<&str>) 
     }
     format!("{resource}?{}", query.finish())
 }
-
-pub use jet_client::coding::model_name;
 
 #[cfg(test)]
 mod tests {

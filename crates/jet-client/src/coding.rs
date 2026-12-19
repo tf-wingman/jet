@@ -3,12 +3,12 @@
 pub mod transcript;
 pub mod work;
 
-use crate::api::{Method, Page, ServiceClient};
+use crate::api::{Method, Reference, ServiceClient};
+use crate::ssh::Connector;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
 use std::path::Path;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::io::ReaderStream;
@@ -201,79 +201,24 @@ impl PendingInput {
     }
 }
 
-#[derive(Deserialize)]
-pub struct Node {
+#[derive(Clone, Deserialize)]
+pub struct Instance {
     pub id: String,
-    pub ssh: NodeAddress,
-    pub connector: Option<String>,
-    pub source: Option<String>,
+    pub label: String,
+    pub target: Reference,
+    pub workspace: String,
+    pub tool_name: String,
+    pub model: String,
+    #[serde(default)]
+    pub effort: String,
+    pub status: String,
+    #[serde(default)]
+    pub waiting_for_decision: bool,
     pub reachability: String,
-    pub retired_at: Option<String>,
+    pub conversation_id: Option<String>,
 }
 
-#[derive(Deserialize)]
-pub struct NodeAddress {
-    pub user: String,
-    pub host: String,
-}
-
-#[derive(Deserialize)]
-pub struct Group {
-    pub id: String,
-    pub base_group: String,
-    pub origin: String,
-    pub compatible_template_ids: Vec<String>,
-    pub retired_at: Option<String>,
-}
-
-#[derive(Deserialize)]
-pub struct Template {
-    pub id: String,
-    pub source: Option<String>,
-    pub name: String,
-    pub retired_at: Option<String>,
-}
-
-#[derive(Deserialize)]
-pub struct Harness {
-    pub id: String,
-    pub name: String,
-    pub connector: String,
-    #[serde(default)]
-    pub default_model: String,
-    #[serde(default)]
-    pub default_effort: String,
-    pub compatible_template_ids: Vec<String>,
-    pub retired_at: Option<String>,
-}
-
-pub fn model_name(id: &str) -> String {
-    let name = id.rsplit('/').next().unwrap_or(id);
-    name.split('-')
-        .map(|word| {
-            if word.eq_ignore_ascii_case("gpt") {
-                return "GPT".into();
-            }
-            let mut chars = word.chars();
-            chars.next().map_or_else(String::new, |first| {
-                first.to_uppercase().chain(chars).collect()
-            })
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-        .replacen("GPT ", "GPT-", 1)
-}
-
-pub fn tool_name(connector: &str) -> &str {
-    match connector {
-        "codex" => "Codex",
-        "opencode" => "OpenCode",
-        "claude_code" => "Claude Code",
-        _ => connector,
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 pub struct Selection {
     pub model: String,
     pub effort: String,
@@ -281,42 +226,33 @@ pub struct Selection {
 
 #[derive(Clone, Deserialize)]
 pub struct ModelChoice {
+    #[serde(rename = "id")]
     pub model: String,
+    pub label: String,
     pub efforts: Vec<String>,
 }
 
 #[derive(Deserialize)]
-pub struct Tool {
-    connector: String,
-    models: Vec<ModelChoice>,
+struct Items<T> {
+    items: Vec<T>,
 }
 
-impl Harness {
-    pub fn name_in_picker(&self) -> String {
-        format!("{} · {}", tool_name(&self.connector), self.name)
-    }
-
-    pub fn defaults(&self) -> Selection {
-        Selection {
-            model: self.default_model.clone(),
-            effort: self.default_effort.clone(),
+pub async fn models(client: &ServiceClient, target_id: &str) -> Result<Vec<ModelChoice>> {
+    let id = Uuid::parse_str(target_id)?;
+    let mut choices = client
+        .workspace_api()?
+        .get::<Items<ModelChoice>>(&format!("targets/{id}/models"))
+        .await?
+        .items;
+    for choice in &mut choices {
+        if choice.efforts.is_empty() {
+            choice.efforts.push("default".into());
         }
     }
+    Ok(choices)
 }
 
-pub async fn tools(client: &ServiceClient, node_id: &str) -> Result<Vec<Tool>> {
-    let query = url::form_urlencoded::Serializer::new(String::new())
-        .append_pair("node_id", node_id)
-        .finish();
-    client.get(&format!("coding-tools?{query}")).await
-}
-
-pub fn model_choices(tools: &[Tool], connector: &str, current: &Selection) -> Vec<ModelChoice> {
-    let mut choices = tools
-        .iter()
-        .find(|tool| tool.connector == connector)
-        .map(|tool| tool.models.clone())
-        .unwrap_or_default();
+pub fn model_choices(mut choices: Vec<ModelChoice>, current: &Selection) -> Vec<ModelChoice> {
     if let Some(choice) = choices
         .iter_mut()
         .find(|choice| choice.model == current.model)
@@ -324,12 +260,17 @@ pub fn model_choices(tools: &[Tool], connector: &str, current: &Selection) -> Ve
         if !current.effort.is_empty() && !choice.efforts.contains(&current.effort) {
             choice.efforts.push(current.effort.clone());
         }
-    } else if !current.model.is_empty() && !current.effort.is_empty() {
+    } else if !current.model.is_empty() {
         choices.insert(
             0,
             ModelChoice {
                 model: current.model.clone(),
-                efforts: vec![current.effort.clone()],
+                label: current.model.clone(),
+                efforts: vec![if current.effort.is_empty() {
+                    "default".into()
+                } else {
+                    current.effort.clone()
+                }],
             },
         );
     }
@@ -382,100 +323,45 @@ impl SettingsCommand {
     }
 }
 
-pub struct DirectCatalog {
-    pub group_id: String,
-    pub nodes: Vec<Node>,
-    pub templates: Vec<Template>,
-    pub harnesses: Vec<Harness>,
-    by_node: HashMap<String, Vec<Tool>>,
+#[derive(Deserialize)]
+pub struct ConnectionOption {
+    pub id: String,
+    label: String,
+    account: String,
+    connector: Connector,
+    #[serde(skip)]
+    pub models: Vec<ModelChoice>,
 }
 
-impl DirectCatalog {
+impl ConnectionOption {
+    pub fn name(&self) -> String {
+        format!("{}@{} · {}", self.account, self.label, self.connector.name)
+    }
+}
+
+pub struct ConnectionCatalog {
+    pub targets: Vec<ConnectionOption>,
+}
+
+impl ConnectionCatalog {
     pub async fn load(client: &ServiceClient) -> Result<Self> {
-        let (mut nodes, groups, mut templates, mut harnesses) = tokio::try_join!(
-            directory::<Node>(client, "nodes"),
-            directory::<Group>(client, "groups"),
-            directory::<Template>(client, "templates"),
-            directory::<Harness>(client, "harnesses"),
-        )?;
-        let group = groups
-            .into_iter()
-            .find(|group| {
-                group.base_group == "direct"
-                    && group.origin == "built_in"
-                    && group.retired_at.is_none()
-            })
-            .context("Jet has no built-in Direct Coding group")?;
-        nodes.retain(|node| node.retired_at.is_none() && node.reachability == "reachable");
-        harnesses.retain(|harness| harness.retired_at.is_none());
-        templates.retain(|template| {
-            template.retired_at.is_none()
-                && group.compatible_template_ids.contains(&template.id)
-                && harnesses
-                    .iter()
-                    .any(|harness| harness.compatible_template_ids.contains(&template.id))
-        });
-        nodes.retain(|node| {
-            templates
-                .iter()
-                .any(|template| template.source == node.source)
-        });
-        let mut by_node = HashMap::new();
-        for node in &nodes {
-            if let Ok(choices) = tools(client, &node.id).await {
-                by_node.insert(node.id.clone(), choices);
-            }
+        let mut targets = client
+            .workspace_api()?
+            .get::<Items<ConnectionOption>>("targets")
+            .await?
+            .items;
+        for target in &mut targets {
+            // A tool may support creation with defaults even when model discovery is unavailable.
+            target.models = models(client, &target.id).await.unwrap_or_default();
         }
-        Ok(Self {
-            group_id: group.id,
-            nodes,
-            templates,
-            harnesses,
-            by_node,
-        })
-    }
-
-    pub fn models(&self, node: &Node, harness: &Harness) -> Vec<ModelChoice> {
-        model_choices(
-            self.by_node
-                .get(&node.id)
-                .map(Vec::as_slice)
-                .unwrap_or_default(),
-            &harness.connector,
-            &harness.defaults(),
-        )
-    }
-}
-
-pub async fn directory<T: serde::de::DeserializeOwned>(
-    client: &ServiceClient,
-    path: &str,
-) -> Result<Vec<T>> {
-    let mut items = Vec::new();
-    let mut cursor: Option<String> = None;
-    loop {
-        let mut url = client.endpoint(path)?;
-        url.query_pairs_mut().append_pair("limit", "100");
-        if let Some(value) = &cursor {
-            url.query_pairs_mut().append_pair("cursor", value);
-        }
-        let query = url.query().context("Missing page query")?;
-        let page: Page<T> = client.get(&format!("{path}?{query}")).await?;
-        items.extend(page.items);
-        cursor = page.next_cursor;
-        if cursor.is_none() {
-            return Ok(items);
-        }
+        Ok(Self { targets })
     }
 }
 
 #[derive(Clone, Serialize)]
 pub struct InstanceDraft {
-    pub node_id: String,
+    pub target_id: String,
     pub label: String,
-    pub group_id: String,
-    pub template_id: String,
-    pub harness_id: String,
     pub workspace: String,
     #[serde(flatten)]
     pub settings: Option<Selection>,

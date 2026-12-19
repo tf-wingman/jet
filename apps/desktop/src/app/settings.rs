@@ -2,9 +2,7 @@ use super::creation::dropdown;
 use super::*;
 use jet_client::{
     api::ApiFailure,
-    coding::{
-        ModelChoice, Selection, SettingsCommand, model_choices, model_name, tool_name, tools,
-    },
+    coding::{ModelChoice, Selection, SettingsCommand, model_choices, models},
 };
 
 pub(super) struct ModelFields {
@@ -81,13 +79,13 @@ impl ModelFields {
             .iter()
             .filter(|choice| {
                 choice.model.to_lowercase().contains(&search)
-                    || model_name(&choice.model).to_lowercase().contains(&search)
+                    || choice.label.to_lowercase().contains(&search)
             })
             .cloned()
             .collect::<Vec<_>>();
         let names = choices
             .iter()
-            .map(|choice| model_name(&choice.model))
+            .map(|choice| choice.label.clone())
             .collect::<Vec<_>>();
         let options = gtk::StringList::new(&names.iter().map(String::as_str).collect::<Vec<_>>());
         let index = choices
@@ -143,7 +141,7 @@ impl Desktop {
         };
 
         let dialog = gtk::Window::builder()
-            .title(format!("{} model settings", tool_name(&instance.connector)))
+            .title(format!("{} model settings", instance.tool_name))
             .default_width(470)
             .transient_for(&self.window)
             .modal(true)
@@ -190,12 +188,12 @@ impl Desktop {
             let etag = version
                 .etag
                 .context("Jet did not return the instance version")?;
-            let tools = tools(&reader, &version.data.node.id).await?;
+            let available = models(&reader, &version.data.target.id).await?;
             let current = Selection {
                 model: version.data.model,
                 effort: version.data.effort,
             };
-            let choices = model_choices(&tools, &version.data.connector, &current);
+            let choices = model_choices(available, &current);
             Ok::<_, anyhow::Error>((id, etag, current, choices))
         });
         let window = dialog.downgrade();

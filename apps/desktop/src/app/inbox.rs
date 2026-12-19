@@ -462,7 +462,11 @@ fn matches_query(instance: &Instance, query: &str) -> bool {
         "{} {} {}",
         instance.label,
         instance.workspace,
-        instance.node.label.as_deref().unwrap_or(&instance.node.id)
+        instance
+            .target
+            .label
+            .as_deref()
+            .unwrap_or(&instance.target.id)
     )
     .to_lowercase();
     query.split_whitespace().all(|word| fields.contains(word))
@@ -480,7 +484,11 @@ fn instance_row(instance: &Instance) -> gtk::Button {
     let title = ellipsized(&instance.label);
     title.add_css_class("row-title");
     lines.append(&title);
-    let location = instance.node.label.as_deref().unwrap_or(&instance.node.id);
+    let location = instance
+        .target
+        .label
+        .as_deref()
+        .unwrap_or(&instance.target.id);
     let host = location.rsplit_once('@').map_or(location, |(_, host)| host);
     let workspace = std::path::Path::new(&instance.workspace)
         .file_name()

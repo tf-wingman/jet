@@ -4,8 +4,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use jet_client::{
     api::{ApiFailure, ServiceClient},
     coding::{
-        Attachment, DirectCatalog, Harness, InstanceDraft, ModelChoice, PendingInput, Selection,
-        SettingsCommand, TurnReceipt, model_choices, tool_name, tools,
+        Attachment, ConnectionCatalog, InstanceDraft, ModelChoice, PendingInput, Selection,
+        SettingsCommand, TurnReceipt, model_choices, models,
     },
 };
 use jet_terminal::{form::Form, text::TextInput, textarea::TextArea};
@@ -106,9 +106,7 @@ impl ModelPicker {
             .enumerate()
             .filter_map(|(index, option)| {
                 (option.model.to_lowercase().contains(&self.search)
-                    || jet_client::coding::model_name(&option.model)
-                        .to_lowercase()
-                        .contains(&self.search))
+                    || option.label.to_lowercase().contains(&self.search))
                 .then_some(index)
             })
             .collect()
@@ -146,10 +144,10 @@ impl ModelPicker {
 
     pub fn update(&self, form: &mut Form, offset: usize) {
         let selection = self.selection();
-        let model = selection.as_ref().map_or_else(
-            || "Profile default".to_owned(),
-            |value| jet_client::coding::model_name(&value.model),
-        );
+        let model = self
+            .options
+            .get(self.model)
+            .map_or_else(|| "Tool default".to_owned(), |value| value.label.clone());
         let model = if self.search.is_empty() {
             model
         } else {
@@ -166,9 +164,8 @@ impl ModelPicker {
             }
         };
         form.fields[offset].1 = TextInput::new(model);
-        form.fields[offset + 1].1 = TextInput::new(
-            selection.map_or_else(|| "Profile default".into(), |value| value.effort),
-        );
+        form.fields[offset + 1].1 =
+            TextInput::new(selection.map_or_else(|| "Tool default".into(), |value| value.effort));
     }
 }
 
@@ -199,7 +196,7 @@ pub fn picker_key(picker: &mut ModelPicker, form: &mut Form, offset: usize, key:
 
 pub struct SettingsEditor {
     instance: String,
-    connector: String,
+    tool_name: String,
     etag: String,
     initial: Selection,
     pub picker: ModelPicker,
@@ -216,18 +213,15 @@ impl SettingsEditor {
         let etag = version
             .etag
             .ok_or_else(|| anyhow::anyhow!("Jet did not return the instance version"))?;
-        let tools = tools(client, &instance.node.id).await?;
+        let available = models(client, &instance.target.id).await?;
         let initial = Selection {
             model: instance.model,
             effort: instance.effort,
         };
-        let picker = ModelPicker::new(
-            model_choices(&tools, &instance.connector, &initial),
-            &initial,
-        );
+        let picker = ModelPicker::new(model_choices(available, &initial), &initial);
         Ok(Self {
             instance: instance.id,
-            connector: instance.connector,
+            tool_name: instance.tool_name,
             etag,
             initial,
             picker,
@@ -237,7 +231,7 @@ impl SettingsEditor {
 
     pub fn form(&self) -> Form {
         let mut form = Form::new(
-            &format!("{} model settings", tool_name(&self.connector)),
+            &format!("{} model settings", self.tool_name),
             [
                 ("Model · ← / → or type to find".into(), String::new()),
                 ("Reasoning · ← / →".into(), String::new()),
@@ -265,23 +259,22 @@ impl SettingsEditor {
 }
 
 pub struct Creation {
-    catalog: DirectCatalog,
-    selected: [usize; 3],
+    catalog: ConnectionCatalog,
+    selected: usize,
     pub model: ModelPicker,
     pub pending: Option<(Uuid, InstanceDraft)>,
 }
 
 impl Creation {
     pub async fn load(client: &ServiceClient) -> Result<Self> {
-        let catalog = DirectCatalog::load(client).await?;
-        ensure!(!catalog.nodes.is_empty(), "Jet has no reachable nodes");
+        let catalog = ConnectionCatalog::load(client).await?;
         ensure!(
-            !catalog.templates.is_empty(),
-            "No direct template has a compatible coding tool"
+            !catalog.targets.is_empty(),
+            "Add a connection before creating a thread"
         );
         let mut creation = Self {
             catalog,
-            selected: [0; 3],
+            selected: 0,
             model: ModelPicker::default(),
             pending: None,
         };
@@ -289,38 +282,9 @@ impl Creation {
         Ok(creation)
     }
 
-    fn templates(&self) -> impl Iterator<Item = &jet_client::coding::Template> {
-        self.catalog
-            .templates
-            .iter()
-            .filter(|template| template.source == self.catalog.nodes[self.selected[0]].source)
-    }
-
-    fn selected_template(&self) -> &jet_client::coding::Template {
-        self.templates()
-            .nth(self.selected[1])
-            .expect("compatible template")
-    }
-
-    fn harnesses(&self) -> impl Iterator<Item = &Harness> {
-        let template = &self.selected_template().id;
-        let connector = self.catalog.nodes[self.selected[0]].connector.as_deref();
-        self.catalog.harnesses.iter().filter(move |harness| {
-            harness.compatible_template_ids.contains(template)
-                && connector.is_none_or(|expected| expected == harness.connector)
-        })
-    }
-
-    fn harness(&self) -> &Harness {
-        self.harnesses()
-            .nth(self.selected[2])
-            .expect("compatible coding tool")
-    }
-
     fn reset_model(&mut self) {
-        let node = &self.catalog.nodes[self.selected[0]];
-        let harness = self.harness();
-        self.model = ModelPicker::new(self.catalog.models(node, harness), &harness.defaults());
+        let target = &self.catalog.targets[self.selected];
+        self.model = ModelPicker::new(target.models.clone(), &Selection::default());
     }
 
     pub fn form(&self) -> Form {
@@ -328,10 +292,8 @@ impl Creation {
             "New coding thread",
             [
                 ("Thread name".into(), String::new()),
-                ("Workspace on the selected node".into(), String::new()),
-                ("Node · ← / →".into(), String::new()),
-                ("Template · ← / →".into(), String::new()),
-                ("Coding tool · ← / →".into(), String::new()),
+                ("Workspace".into(), String::new()),
+                ("Connection · ← / →".into(), String::new()),
                 ("Model · ← / → or type to find".into(), String::new()),
                 ("Reasoning · ← / →".into(), String::new()),
             ],
@@ -342,37 +304,15 @@ impl Creation {
     }
 
     fn update(&self, form: &mut Form) {
-        let node = &self.catalog.nodes[self.selected[0]];
-        for (index, name) in [
-            format!("{}@{}", node.ssh.user, node.ssh.host),
-            self.selected_template().name.clone(),
-            self.harness().name_in_picker(),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            form.fields[index + 2].1 = TextInput::new(name);
-        }
-        self.model.update(form, 5);
+        form.fields[2].1 = TextInput::new(self.catalog.targets[self.selected].name());
+        self.model.update(form, 3);
     }
 
     pub fn cycle(&mut self, form: &mut Form, delta: isize) {
-        if form.focus >= 5 {
-            self.model.cycle(form.focus == 5, delta);
+        if form.focus >= 3 {
+            self.model.cycle(form.focus == 3, delta);
         } else {
-            let index = form.focus - 2;
-            let count = match index {
-                0 => self.catalog.nodes.len(),
-                1 => self.templates().count(),
-                _ => self.harnesses().count(),
-            };
-            self.selected[index] = wrap(self.selected[index], delta, count);
-            if index == 0 {
-                self.selected[1] = 0;
-            }
-            if index <= 1 {
-                self.selected[2] = 0;
-            }
+            self.selected = wrap(self.selected, delta, self.catalog.targets.len());
             self.reset_model();
         }
         self.update(form);
@@ -385,16 +325,10 @@ impl Creation {
             !label.is_empty() && !workspace.is_empty(),
             "Enter a label and workspace"
         );
-        let settings = self
-            .model
-            .selection()
-            .filter(|choice| *choice != self.harness().defaults());
+        let settings = self.model.selection();
         Ok(InstanceDraft {
-            node_id: self.catalog.nodes[self.selected[0]].id.clone(),
+            target_id: self.catalog.targets[self.selected].id.clone(),
             label: label.into(),
-            group_id: self.catalog.group_id.clone(),
-            template_id: self.selected_template().id.clone(),
-            harness_id: self.harness().id.clone(),
             workspace: workspace.into(),
             settings,
         })

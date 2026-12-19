@@ -2,7 +2,7 @@ use super::settings::ModelFields;
 use super::*;
 use jet_client::{
     api::ApiFailure,
-    coding::{DirectCatalog, InstanceDraft},
+    coding::{ConnectionCatalog, InstanceDraft, Selection},
 };
 use uuid::Uuid;
 
@@ -14,11 +14,8 @@ struct Form {
     status: gtk::Label,
     label: gtk::Entry,
     workspace: gtk::Entry,
-    node: gtk::DropDown,
-    template: gtk::DropDown,
-    harness: gtk::DropDown,
-    compatible_harnesses: RefCell<Vec<usize>>,
-    catalog: DirectCatalog,
+    target: gtk::DropDown,
+    catalog: ConnectionCatalog,
     models: Rc<ModelFields>,
     owner: ServiceClient,
     deployment: String,
@@ -36,7 +33,7 @@ impl Desktop {
         let owner = client.clone();
         let job = self
             .runtime
-            .spawn(async move { DirectCatalog::load(&client).await });
+            .spawn(async move { ConnectionCatalog::load(&client).await });
         let app = Rc::downgrade(self);
         gtk::glib::spawn_future_local(async move {
             let result = job
@@ -52,7 +49,7 @@ impl Desktop {
                 Ok(catalog) => Form::present(&app, catalog, owner, meta.deployment.id),
                 Err(error) => set_status(
                     &app.fleet_status,
-                    &format!("Loading instance options · {error:#}"),
+                    &format!("Loading connections · {error:#}"),
                     true,
                 ),
             }
@@ -75,7 +72,7 @@ impl Desktop {
 impl Form {
     fn present(
         app: &Rc<Desktop>,
-        catalog: DirectCatalog,
+        catalog: ConnectionCatalog,
         owner: ServiceClient,
         deployment: String,
     ) {
@@ -95,29 +92,17 @@ impl Form {
         let fields = column(6);
         let label = gtk::Entry::new();
         let workspace = gtk::Entry::builder()
-            .placeholder_text("/path/on/the/selected/node")
+            .placeholder_text("/path/to/workspace")
             .build();
         fields.append(&field_label("Thread name", &label));
         fields.append(&label);
-        fields.append(&field_label("Workspace on node", &workspace));
+        fields.append(&field_label("Workspace", &workspace));
         fields.append(&workspace);
-        let node = dropdown(
+        let target = dropdown(
             &fields,
-            "Node",
-            catalog
-                .nodes
-                .iter()
-                .map(|node| format!("{}@{}", node.ssh.user, node.ssh.host)),
+            "Connection",
+            catalog.targets.iter().map(|target| target.name()),
         );
-        let template = dropdown(
-            &fields,
-            "Template",
-            catalog
-                .templates
-                .iter()
-                .map(|template| template.name.clone()),
-        );
-        let harness = dropdown(&fields, "Coding tool", std::iter::empty());
         let models = ModelFields::new(&fields);
         let status = text("");
         body.append(&fields);
@@ -133,32 +118,17 @@ impl Form {
             status,
             label,
             workspace,
-            node,
-            template,
-            harness,
+            target,
             catalog,
             models,
             owner,
             deployment,
-            compatible_harnesses: RefCell::default(),
             pending: RefCell::default(),
             sending: Cell::new(false),
         });
-        form.update_templates();
+        form.update_models();
         let weak = Rc::downgrade(&form);
-        form.template.connect_selected_notify(move |_| {
-            if let Some(form) = weak.upgrade() {
-                form.update_harnesses()
-            }
-        });
-        let weak = Rc::downgrade(&form);
-        form.node.connect_selected_notify(move |_| {
-            if let Some(form) = weak.upgrade() {
-                form.update_templates();
-            }
-        });
-        let weak = Rc::downgrade(&form);
-        form.harness.connect_selected_notify(move |_| {
+        form.target.connect_selected_notify(move |_| {
             if let Some(form) = weak.upgrade() {
                 form.update_models();
             }
@@ -203,109 +173,32 @@ impl Form {
         form.dialog.present();
     }
 
-    fn templates(&self) -> impl Iterator<Item = &jet_client::coding::Template> {
-        let node = self.catalog.nodes.get(self.node.selected() as usize);
-        self.catalog
-            .templates
-            .iter()
-            .filter(move |template| node.is_some_and(|node| template.source == node.source))
-    }
-
-    fn update_templates(&self) {
-        let names: Vec<_> = self
-            .templates()
-            .map(|template| template.name.as_str())
-            .collect();
-        self.template.set_model(Some(&gtk::StringList::new(&names)));
-        self.update_harnesses();
-    }
-
-    fn update_harnesses(&self) {
-        let Some(template) = self.templates().nth(self.template.selected() as usize) else {
-            self.create.set_sensitive(false);
-            set_status(&self.status, "No compatible templates are available.", true);
-            return;
-        };
-        let connector = self
-            .catalog
-            .nodes
-            .get(self.node.selected() as usize)
-            .and_then(|node| node.connector.as_deref());
-        let mut compatible = self.compatible_harnesses.borrow_mut();
-        *compatible = self
-            .catalog
-            .harnesses
-            .iter()
-            .enumerate()
-            .filter(|(_, harness)| {
-                harness.compatible_template_ids.contains(&template.id)
-                    && connector.is_none_or(|expected| expected == harness.connector)
-            })
-            .map(|(index, _)| index)
-            .collect();
-        let names: Vec<_> = compatible
-            .iter()
-            .map(|index| {
-                let harness = &self.catalog.harnesses[*index];
-                harness.name_in_picker()
-            })
-            .collect();
-        drop(compatible);
-        let options: Vec<_> = names.iter().map(String::as_str).collect();
-        self.harness
-            .set_model(Some(&gtk::StringList::new(&options)));
-        self.update_models();
-        let message = if self.catalog.nodes.is_empty() {
-            "No reachable nodes are available."
-        } else if names.is_empty() {
-            "No coding tools support this template."
-        } else {
-            ""
-        };
-        set_status(&self.status, message, !message.is_empty());
-        self.create.set_sensitive(message.is_empty());
-    }
-
-    fn selected_harness(&self) -> Option<&jet_client::coding::Harness> {
-        let index = *self
-            .compatible_harnesses
-            .borrow()
-            .get(self.harness.selected() as usize)?;
-        self.catalog.harnesses.get(index)
-    }
-
     fn update_models(&self) {
-        if let Some((node, harness)) = self
-            .catalog
-            .nodes
-            .get(self.node.selected() as usize)
-            .zip(self.selected_harness())
-        {
+        if let Some(target) = self.catalog.targets.get(self.target.selected() as usize) {
             self.models
-                .set(self.catalog.models(node, harness), &harness.defaults());
+                .set(target.models.clone(), &Selection::default());
+        } else {
+            self.create.set_sensitive(false);
+            set_status(
+                &self.status,
+                "Add a connection before creating a thread.",
+                true,
+            );
         }
     }
 
     fn draft(&self) -> Option<InstanceDraft> {
-        let node = self.catalog.nodes.get(self.node.selected() as usize)?;
-        let template = self.templates().nth(self.template.selected() as usize)?;
-        let harness = self.selected_harness()?;
+        let target = self.catalog.targets.get(self.target.selected() as usize)?;
         let label = self.label.text().trim().to_owned();
         let workspace = self.workspace.text().trim().to_owned();
         if label.is_empty() || workspace.is_empty() {
             return None;
         }
         Some(InstanceDraft {
-            node_id: node.id.clone(),
+            target_id: target.id.clone(),
             label,
-            group_id: self.catalog.group_id.clone(),
-            template_id: template.id.clone(),
-            harness_id: harness.id.clone(),
             workspace,
-            settings: self
-                .models
-                .selection()
-                .filter(|choice| *choice != harness.defaults()),
+            settings: self.models.selection(),
         })
     }
 
@@ -322,7 +215,7 @@ impl Form {
             let Some(draft) = self.draft() else {
                 set_status(
                     &self.status,
-                    "Select an instance configuration and enter a label and workspace.",
+                    "Select a connection and enter a thread name and workspace.",
                     true,
                 );
                 return;
@@ -336,7 +229,7 @@ impl Form {
         self.create.set_sensitive(false);
         self.cancel.set_sensitive(false);
         self.dialog.set_deletable(false);
-        set_status(&self.status, "Creating instance…", false);
+        set_status(&self.status, "Creating thread…", false);
         let client = self.owner.clone();
         let job = app
             .runtime

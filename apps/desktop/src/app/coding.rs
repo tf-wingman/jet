@@ -436,11 +436,10 @@ impl Desktop {
         if let Some(instance) = selected.as_ref() {
             self.coding.role.set_text(
                 instance
-                    .template
-                    .as_ref()
-                    .and_then(|template| template.label.as_deref())
-                    .or(instance.group.label.as_deref())
-                    .unwrap_or(&instance.connector),
+                    .target
+                    .label
+                    .as_deref()
+                    .unwrap_or(&instance.target.id),
             );
         }
         let tunable = selected
@@ -453,9 +452,7 @@ impl Desktop {
         if let Some(instance) = tunable {
             self.coding.model.set_label(&format!(
                 "{} · {} · {}",
-                tool_name(&instance.connector),
-                jet_client::coding::model_name(&instance.model),
-                instance.effort
+                instance.tool_name, instance.model, instance.effort
             ));
             if let Some(label) = self.coding.model.child().and_downcast::<gtk::Label>() {
                 label.set_ellipsize(gtk::pango::EllipsizeMode::End);

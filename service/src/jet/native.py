@@ -13,10 +13,8 @@ from pydantic import BaseModel, Field
 
 from . import ssh
 from .attachments import Attachment
-from .connectors import CONNECTORS, descriptions
+from .connectors import descriptions
 from .connectors.base import ConnectorError, Disconnected
-
-DIRECT = "ssh"
 
 
 def now():
@@ -31,11 +29,9 @@ def native_instance(key, target, thread, reachability="reachable"):
     return {
         "id": key,
         "label": thread["title"],
-        "node": {"id": str(target.id), "label": target.label},
-        "group": {"id": DIRECT, "label": target.connector.name},
-        "base_group": "direct",
+        "target": {"id": str(target.id), "label": target.label},
         "workspace": thread["workspace"],
-        "connector": target.provider,
+        "tool_name": target.connector.name,
         "model": thread.get("model") or "",
         "effort": thread.get("effort") or "",
         "status": "ended" if thread.get("archived") else "idle",
@@ -46,11 +42,9 @@ def native_instance(key, target, thread, reachability="reachable"):
 
 
 class NewThread(BaseModel):
-    node_id: str
+    target_id: UUID
     label: str = Field(min_length=1, max_length=200)
     workspace: str = Field(min_length=1, max_length=4096)
-    harness_id: str
-    template_id: str = DIRECT
     model: str | None = None
     effort: str | None = None
 
@@ -153,72 +147,6 @@ def router(runtime):
             "connectors": descriptions(),
         }
 
-    @api.get("/nodes")
-    async def nodes():
-        local = [
-            {
-                "id": str(target.id),
-                "ssh": {
-                    "user": target.account,
-                    "host": f"{target.label} · {target.connector.name}",
-                },
-                "connector": target.provider,
-                "reachability": "reachable",
-            }
-            for target in state.active_targets.values()
-        ]
-        return page(local)
-
-    @api.get("/groups")
-    async def groups():
-        return page(
-            [
-                {
-                    "id": DIRECT,
-                    "base_group": "direct",
-                    "origin": "built_in",
-                    "compatible_template_ids": [DIRECT],
-                }
-            ]
-        )
-
-    @api.get("/templates")
-    async def templates():
-        return page([{"id": DIRECT, "name": "SSH"}])
-
-    @api.get("/harnesses")
-    async def harnesses():
-        items = [
-            {
-                "id": name,
-                "name": "Remote service",
-                "connector": name,
-                "compatible_template_ids": [DIRECT],
-            }
-            for name in CONNECTORS
-            if any(target.provider == name for target in state.active_targets.values())
-        ]
-        return page(items)
-
-    def node_source(node_id: str):
-        target = state.active_targets.get(UUID(node_id))
-        if target is None:
-            raise HTTPException(404, "The selected connection is unavailable.")
-        return target
-
-    @api.get("/coding-tools")
-    async def tools(node_id: str):
-        target = node_source(node_id)
-        return [
-            {
-                "connector": target.provider,
-                "models": [
-                    {"model": model["id"], "efforts": model["efforts"] or ["default"]}
-                    for model in await runtime.models(target)
-                ],
-            }
-        ]
-
     @api.get("/instances")
     async def instances(lifecycle: str = "open", cursor: str | None = None):
         archived = lifecycle == "ended"
@@ -261,9 +189,9 @@ def router(runtime):
 
     @api.post("/instances")
     async def create(body: NewThread, idempotency_key: Annotated[UUID, Header()]):
-        target = node_source(body.node_id)
-        if body.harness_id != target.provider:
-            raise HTTPException(409, "Choose the coding tool configured for this SSH target.")
+        target = state.active_targets.get(body.target_id)
+        if target is None:
+            raise HTTPException(404, "The selected connection is unavailable.")
         result = await runtime.create(
             target,
             idempotency_key,

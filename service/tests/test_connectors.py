@@ -2,6 +2,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -104,3 +105,53 @@ def test_only_installed_tools_are_advertised_and_allowed(tmp_path):
     assert CONNECTORS["codex"].actions == ("interrupt", "steer")
     assert not CONNECTORS["opencode"].actions
     assert CONNECTORS["opencode"].password_required
+
+
+@pytest.mark.asyncio
+async def test_native_clients_create_threads_from_the_shared_target_catalog(tmp_path, monkeypatch):
+    monkeypatch.setitem(CONNECTORS, FixtureTool.id, FixtureTool())
+    state = State(tmp_path / "config", tmp_path / "state")
+    socket = tmp_path / "jet.sock"
+    app = application(state, None, 58426, socket)
+
+    async def on_socket(scope, receive, send):
+        await app({**scope, "server": (str(socket), None)}, receive, send)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=on_socket), base_url="http://localhost"
+    ) as client:
+        meta = (await client.get("/native/v1/meta")).raise_for_status().json()
+        catalog = (await client.get("/api/v1/connectors")).raise_for_status().json()
+        assert meta["connectors"] == catalog["items"]
+        tool = next(item for item in meta["connectors"] if item["id"] == "fixture")
+        response = await client.post(
+            "/api/v1/targets",
+            json={"label": "Test", "alias": "host", "provider": tool["id"]},
+        )
+        assert response.status_code == 201
+        targets = (await client.get("/api/v1/targets")).raise_for_status().json()
+        target = targets["items"][0]
+        assert target["connector"] == tool
+        models = await client.get(f"/api/v1/targets/{target['id']}/models")
+        model = models.raise_for_status().json()["items"][0]
+        assert model["label"] == "Test model"
+        draft = {
+            "target_id": target["id"],
+            "label": "Example",
+            "workspace": "/work",
+            "model": model["id"],
+            "effort": "default",
+        }
+        headers = {"Idempotency-Key": str(uuid4())}
+        created = await client.post("/native/v1/instances", json=draft, headers=headers)
+        thread = created.raise_for_status().json()
+        assert thread["target"] == {"id": target["id"], "label": target["label"]}
+        assert thread["tool_name"] == tool["name"]
+        restored = await client.get(f"/native/v1/instances/{thread['id']}")
+        assert restored.raise_for_status().json()["model"] == model["id"]
+        repeated = await client.post("/native/v1/instances", json=draft, headers=headers)
+        assert repeated.raise_for_status().json()["id"] == thread["id"]
+        missing = await client.post(
+            "/native/v1/instances", json={**draft, "target_id": str(uuid4())}, headers=headers
+        )
+        assert missing.status_code == 404

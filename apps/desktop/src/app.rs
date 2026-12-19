@@ -9,15 +9,14 @@ use crate::theme;
 use anyhow::{Context, Result};
 use clap::Parser;
 use jet_client::{
-    api::{Meta, Page, Reference, ServiceClient, ThreadSelection},
+    api::{Meta, Page, ServiceClient, ThreadSelection},
     coding::{
-        tool_name,
+        Instance,
         transcript::{Entry, Transcript},
     },
     profile,
 };
 use libadwaita::{self as adw, gtk, prelude::*};
-use serde::Deserialize;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -59,25 +58,6 @@ impl Connection {
         let thread = ThreadSelection::from_arguments(args.target, args.thread)?;
         Ok(Self { path, thread })
     }
-}
-
-#[derive(Clone, Deserialize)]
-struct Instance {
-    id: String,
-    label: String,
-    node: Reference,
-    group: Reference,
-    template: Option<Reference>,
-    workspace: String,
-    connector: String,
-    model: String,
-    #[serde(default)]
-    effort: String,
-    status: String,
-    #[serde(default)]
-    waiting_for_decision: bool,
-    reachability: String,
-    conversation_id: Option<String>,
 }
 
 #[derive(Default)]
@@ -847,7 +827,11 @@ impl Desktop {
     }
 
     fn describe_instance(&self, instance: &Instance) {
-        let host = instance.node.label.as_deref().unwrap_or(&instance.node.id);
+        let host = instance
+            .target
+            .label
+            .as_deref()
+            .unwrap_or(&instance.target.id);
         let workspace = PathBuf::from(&instance.workspace);
         let name = workspace
             .file_name()
@@ -857,14 +841,9 @@ impl Desktop {
             .set_text(&format!("{name}  /  {}", instance.label));
         self.instance_title
             .set_tooltip_text(Some(&instance.workspace));
-        let role = instance
-            .group
-            .label
-            .as_deref()
-            .unwrap_or(&instance.group.id);
         self.instance_details.set_text(&format!(
-            "{host} · {role} · {} / {} · {} · {}\n{}",
-            tool_name(&instance.connector),
+            "{host} · {} / {} · {} · {}\n{}",
+            instance.tool_name,
             instance.model,
             instance.status,
             instance.reachability,

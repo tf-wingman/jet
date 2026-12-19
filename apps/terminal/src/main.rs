@@ -714,7 +714,7 @@ impl App {
                 return;
             }
             match action {
-                FormAction::Focus(index) if (2..7).contains(&index) => {
+                FormAction::Focus(index) if (2..5).contains(&index) => {
                     form.focus = index;
                     if creation.pending.is_none() {
                         creation.cycle(form, 1);
@@ -1116,7 +1116,7 @@ impl App {
                     }
                     return true;
                 }
-                if (2..7).contains(&form.focus) {
+                if (2..5).contains(&form.focus) {
                     match key.code {
                         KeyCode::Left | KeyCode::Up => creation.cycle(form, -1),
                         KeyCode::Right | KeyCode::Down | KeyCode::Char(' ') => {
@@ -1125,8 +1125,8 @@ impl App {
                         KeyCode::Enter | KeyCode::Tab | KeyCode::BackTab => {
                             form.key(key);
                         }
-                        _ if form.focus == 5 => {
-                            direct::picker_key(&mut creation.model, form, 5, key);
+                        _ if form.focus == 3 => {
+                            direct::picker_key(&mut creation.model, form, 3, key);
                         }
                         _ => {}
                     }

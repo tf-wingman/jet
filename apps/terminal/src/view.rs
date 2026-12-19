@@ -1,5 +1,4 @@
 use crate::{Action, App, live::Control, markdown::Accent, model, timeline::Tone};
-use jet_client::coding::tool_name;
 use jet_terminal::{
     form::{Form, FormAction},
     reader::Reader,
@@ -287,7 +286,7 @@ fn footer(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
     let context = app.current().filter(|_| app.reading).map_or_else(
         || app.deployment.clone(),
         |item| {
-            let host = model::label(&item.node);
+            let host = model::label(&item.target);
             let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
             format!("{}:{host}", item.workspace)
         },
@@ -508,7 +507,7 @@ fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
                 i.label.clone()
             };
             let name = cell(&caption, width);
-            let location = model::label(&i.node);
+            let location = model::label(&i.target);
             let host = location.rsplit_once('@').map_or(location, |(_, host)| host);
             let host = cell(&format!("{host} · {}", i.workspace), width);
             ListItem::new(vec![
@@ -590,11 +589,7 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette) 
     let mut heading = Vec::new();
     if app.details {
         for context in [
-            format!(
-                "{} · {}",
-                model::label(&instance.group),
-                instance.reachability
-            ),
+            format!("{} · {}", instance.tool_name, instance.reachability),
             instance.workspace.clone(),
             instance.id.clone(),
         ] {
@@ -896,20 +891,13 @@ fn composer(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette
         );
     }
     let metadata = app.current().map(|instance| {
-        let role = cell(
-            model::label(instance.template.as_ref().unwrap_or(&instance.group)),
-            usize::from(content.width),
-        );
+        let role = cell(model::label(&instance.target), usize::from(content.width));
         let effort = if instance.effort.is_empty() {
             String::new()
         } else {
             format!(" · {}", instance.effort)
         };
-        let model = format!(
-            " · {} {}{effort}",
-            model::model_name(&instance.model),
-            tool_name(&instance.connector)
-        );
+        let model = format!(" · {} {}{effort}", instance.model, instance.tool_name);
         (role, model)
     });
     let files = if let Some(draft) = app.draft_mut() {

@@ -146,6 +146,13 @@ impl ServiceClient {
         })
     }
 
+    pub fn workspace_api(&self) -> Result<Self> {
+        Ok(Self {
+            base: self.base.join("/api/v1/")?,
+            http: self.http.clone(),
+        })
+    }
+
     pub fn endpoint(&self, path: &str) -> Result<Url> {
         let target = self.base.join(path.trim_start_matches('/'))?;
         if target.origin() != self.base.origin() {
