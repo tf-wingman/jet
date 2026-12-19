@@ -105,6 +105,24 @@ highlighting. Untagged, unknown and very large blocks remain readable as
 plain code. Use the copy control on the web or desktop to copy the source.
 The terminal respects `NO_COLOR`.
 
+### File previews
+
+Click a filename in a reply or a changed-file list to open it on the right.
+Use the arrow beside a changed file to expand its diff. Markdown and HTML
+open in **Preview**. Choose **Source** for highlighted code. Press Esc to
+collapse the panel and use the thread header to reopen it.
+
+In the terminal, leave the editor with Esc, then use Tab and Enter to select
+a file. Press `v` to switch views, use the arrow or page keys to scroll,
+and press `f` to hide or reopen the file. Narrow terminals show the file
+at full width. HTML appears as formatted text in the terminal.
+
+Jet reads the current file on the thread's own host. SSH previews require
+`python3` on that host. Only regular UTF-8 files up to 256 KiB inside the
+thread workspace can open. Jet rejects symlinks and parent-directory paths.
+HTML previews show static content and inline CSS with scripts and external
+resources disabled. Large or minified files may display as plain source.
+
 ## Zoom
 
 Use **Zoom out**, **Reset zoom** and **Zoom in** beside the web and desktop theme
