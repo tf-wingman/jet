@@ -1,14 +1,16 @@
 //! Ratatui spans from the same CommonMark parser used by the GTK client.
 
+use jet_client::coding::highlight::{Ink, highlight, language};
 use jet_terminal::{reader::Reader, text::inert};
 use pulldown_cmark::{Alignment, Event, Options, Parser, Tag, TagEnd};
+use ratatui::style::Modifier;
 use unicode_width::UnicodeWidthStr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Accent {
-    Strong,
-    Code,
-    Link,
+    Prose(Option<Ink>, Modifier),
+    Syntax(Option<Ink>),
+    Language,
     Marker,
     TableHeader,
     Rule,
@@ -29,8 +31,8 @@ struct Document {
     line: Fragments,
     lists: Vec<Option<u64>>,
     links: Vec<String>,
-    strong: usize,
-    code: bool,
+    styles: Vec<(Ink, Modifier)>,
+    code: Option<(String, String)>,
     table: Option<Table>,
 }
 
@@ -62,16 +64,37 @@ impl Document {
         }
     }
 
-    fn mark(&self) -> Mark {
-        if self.code {
-            Some(Accent::Code)
-        } else if !self.links.is_empty() {
-            Some(Accent::Link)
-        } else if self.strong > 0 {
-            Some(Accent::Strong)
-        } else {
-            None
+    fn mark(&self, inline: Option<Ink>) -> Mark {
+        let mut color = inline;
+        let mut modifiers = Modifier::empty();
+        for &(ink, modifier) in self.styles.iter().rev() {
+            color.get_or_insert(ink);
+            modifiers |= modifier;
         }
+        (color.is_some() || !modifiers.is_empty()).then_some(Accent::Prose(color, modifiers))
+    }
+
+    fn code_block(&mut self) {
+        let Some((name, source)) = self.code.take() else {
+            return;
+        };
+        self.push(
+            Some(Accent::Language),
+            if name.is_empty() { "text" } else { &name },
+        );
+        self.end_line();
+        // Strip terminal escapes before splitting into tokens.
+        let clean = inert(&source);
+        for (ink, part) in highlight(&name, &clean) {
+            for line in part.split_inclusive('\n') {
+                let text = line.strip_suffix('\n').unwrap_or(line);
+                self.line.push((Some(Accent::Syntax(ink)), text.into()));
+                if line.ends_with('\n') {
+                    self.end_line();
+                }
+            }
+        }
+        self.gap();
     }
 
     fn end_line(&mut self) {
@@ -117,32 +140,45 @@ impl Document {
                     self.gap();
                 }
             }
-            Event::Start(Tag::Strong | Tag::Heading { .. }) => self.strong += 1,
-            Event::End(TagEnd::Strong | TagEnd::Heading(_)) => {
-                self.strong = self.strong.saturating_sub(1);
+            Event::Start(Tag::Heading { .. }) => self.styles.push((Ink::Heading, Modifier::BOLD)),
+            Event::Start(Tag::Strong) => self.styles.push((Ink::Strong, Modifier::BOLD)),
+            Event::Start(Tag::Emphasis) => self.styles.push((Ink::Emphasis, Modifier::ITALIC)),
+            Event::Start(Tag::Strikethrough) => {
+                self.styles.push((Ink::Comment, Modifier::CROSSED_OUT))
+            }
+            Event::End(
+                TagEnd::Strong | TagEnd::Heading(_) | TagEnd::Emphasis | TagEnd::Strikethrough,
+            ) => {
+                self.styles.pop();
                 if matches!(event, Event::End(TagEnd::Heading(_))) {
                     self.gap();
                 }
             }
-            Event::Start(Tag::CodeBlock(_)) => {
+            Event::Start(Tag::CodeBlock(kind)) => {
                 self.gap();
-                self.code = true;
+                self.code = Some((language(kind), String::new()));
             }
-            Event::End(TagEnd::CodeBlock) => {
-                self.code = false;
-                self.gap();
+            Event::End(TagEnd::CodeBlock) => self.code_block(),
+            Event::Text(text) if self.code.is_some() => {
+                if let Some((_, source)) = &mut self.code {
+                    source.push_str(&text);
+                }
             }
             Event::Text(text) | Event::Html(text) | Event::InlineHtml(text) => {
-                self.push(self.mark(), &text);
+                self.push(self.mark(None), &text);
             }
-            Event::Code(text) => self.push(Some(Accent::Code), &text),
-            Event::Start(Tag::Link { dest_url, .. }) => self.links.push(dest_url.into_string()),
+            Event::Code(text) => self.push(self.mark(Some(Ink::Inline)), &text),
+            Event::Start(Tag::Link { dest_url, .. }) => {
+                self.styles.push((Ink::Function, Modifier::UNDERLINED));
+                self.links.push(dest_url.into_string());
+            }
             Event::End(TagEnd::Link) => {
                 if let Some(url) = self.links.pop()
                     && self.table.is_none()
                 {
-                    self.push(Some(Accent::Link), &format!(" ({url})"));
+                    self.push(self.mark(None), &format!(" ({url})"));
                 }
+                self.styles.pop();
             }
             Event::Start(Tag::List(start)) => self.lists.push(start),
             Event::End(TagEnd::List(_)) => {
@@ -172,7 +208,7 @@ impl Document {
             }
             Event::End(TagEnd::Paragraph) if !self.lists.is_empty() => self.flush(),
             Event::End(TagEnd::Paragraph | TagEnd::BlockQuote(_)) => self.gap(),
-            Event::SoftBreak => self.push(self.mark(), " "),
+            Event::SoftBreak => self.push(self.mark(None), " "),
             Event::HardBreak => self.end_line(),
             Event::TaskListMarker(done) => {
                 self.push(Some(Accent::Marker), if done { "☑ " } else { "☐ " })
@@ -313,9 +349,18 @@ mod tests {
         let parts = &result[0];
         for expected in [
             (Some(Accent::Marker), "- "),
-            (Some(Accent::Strong), "Edited"),
-            (Some(Accent::Code), "hello.py"),
-            (Some(Accent::Link), "review"),
+            (
+                Some(Accent::Prose(Some(Ink::Strong), Modifier::BOLD)),
+                "Edited",
+            ),
+            (
+                Some(Accent::Prose(Some(Ink::Inline), Modifier::empty())),
+                "hello.py",
+            ),
+            (
+                Some(Accent::Prose(Some(Ink::Function), Modifier::UNDERLINED)),
+                "review",
+            ),
         ] {
             assert!(
                 parts
@@ -323,6 +368,24 @@ mod tests {
                     .any(|(mark, text)| (*mark, text.as_str()) == expected)
             );
         }
+    }
+
+    #[test]
+    fn nested_emphasis_and_streaming_syntax_keep_their_styles() {
+        let result = render("**bold *both*** ~~old~~\n\n~~~rust\nlet value = 42;", 80);
+        let parts = result.into_iter().flatten().collect::<Vec<_>>();
+        assert!(parts.contains(&(
+            Some(Accent::Prose(
+                Some(Ink::Emphasis),
+                Modifier::BOLD | Modifier::ITALIC
+            )),
+            "both".into()
+        )));
+        assert!(parts.contains(&(
+            Some(Accent::Prose(Some(Ink::Comment), Modifier::CROSSED_OUT)),
+            "old".into()
+        )));
+        assert!(parts.contains(&(Some(Accent::Syntax(Some(Ink::Number))), "42".into())));
     }
 
     #[test]
@@ -338,11 +401,8 @@ mod tests {
                 .iter()
                 .all(|width| *width == widths[0] && *width <= 52)
         );
-        assert!(
-            result
-                .iter()
-                .flatten()
-                .any(|(mark, text)| *mark == Some(Accent::Strong) && text == "Zellij")
-        );
+        assert!(result.iter().flatten().any(|(mark, text)| *mark
+            == Some(Accent::Prose(Some(Ink::Strong), Modifier::BOLD))
+            && text == "Zellij"));
     }
 }

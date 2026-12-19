@@ -1,4 +1,5 @@
 use crate::{Action, App, live::Control, markdown::Accent, model, timeline::Tone};
+use jet_client::coding::highlight::{Ink, Palette as ReplyPalette};
 use jet_terminal::{
     form::{Form, FormAction},
     reader::Reader,
@@ -21,8 +22,7 @@ pub struct SessionPalette {
     prompt: Color,
     composer: Color,
     popup: Color,
-    strong: Color,
-    code: Color,
+    reply: ReplyPalette<Color>,
     rule: Color,
     table_rule: Color,
 }
@@ -31,30 +31,30 @@ impl SessionPalette {
     pub fn new(name: &str, depth: ColorDepth) -> anyhow::Result<Self> {
         let mut ink = Palette::new(name, depth)?;
         let colors = match name {
-            // Canvas, text, muted, rule, selected, rail, prompt, composer, popup, strong, code.
+            // Canvas, text, muted, rule, selected, rail, prompt, composer, popup.
             "solarized-dark" => [
                 0x002b36, 0x839496, 0x81969a, 0x46a5e8, 0x194653, 0x002531, 0x04313c, 0x0b3642,
-                0x0a3440, 0xff8d53, 0xa6ad31,
+                0x0a3440,
             ],
             "solarized-light" => [
                 0xfdf6e3, 0x334b54, 0x526970, 0x006b9f, 0xe0edf0, 0xf0e8d3, 0xf1ead6, 0xeee8d5,
-                0xf3eddc, 0xa83d11, 0x546a05,
+                0xf3eddc,
             ],
             "monokai-dark" => [
                 0x272822, 0xf8f8f2, 0xb7b8ae, 0xba94ff, 0x47483e, 0x23241f, 0x2d2e29, 0x36372e,
-                0x35362f, 0xfd971f, 0xa6e22e,
+                0x35362f,
             ],
             "monokai-light" => [
                 0xf8f5ec, 0x292b24, 0x666454, 0x753991, 0xf3e6ed, 0xf2eddf, 0xf3eddf, 0xf0e9da,
-                0xf3ecdf, 0x9b4105, 0x4d6413,
+                0xf3ecdf,
             ],
             "material-dark" => [
                 0x141720, 0xedf1f9, 0xa7b1c4, 0xb2bfff, 0x2f3959, 0x161a26, 0x1b2131, 0x222a3d,
-                0x222a3d, 0xffbf91, 0x9be0bf,
+                0x222a3d,
             ],
             _ => [
                 0xf5f6f9, 0x202737, 0x586376, 0x3448a3, 0xe4e9fc, 0xebedf2, 0xeff1f9, 0xe8ecf8,
-                0xeceff8, 0x993d15, 0x156346,
+                0xeceff8,
             ],
         };
         let [
@@ -67,8 +67,6 @@ impl SessionPalette {
             prompt,
             composer,
             popup,
-            strong,
-            code,
         ] = colors.map(|value| convert(value, depth));
         ink.background = background;
         ink.foreground = foreground;
@@ -82,8 +80,7 @@ impl SessionPalette {
             prompt,
             composer,
             popup,
-            strong,
-            code,
+            reply: ReplyPalette::new(name).map(|rgb| convert(rgb, depth)),
             rule: if name == "solarized-dark" {
                 convert(0x268bd2, depth)
             } else {
@@ -676,12 +673,22 @@ fn detail(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette) 
             let band = Rect::new(rows[1].x, rows[1].y + index as u16, rows[1].width, 1);
             let mut style = match row.map(|row| row.tone) {
                 Some(Tone::Prompt) => palette.base().bg(colors.prompt),
+                Some(Tone::Code) => palette.base().bg(colors.reply.get(Ink::Panel)),
                 Some(Tone::Detail) => palette.base().fg(palette.muted),
                 Some(Tone::Heading) => palette.base().fg(palette.accent),
                 Some(Tone::Added) => palette.base().fg(palette.good),
                 Some(Tone::Failed) => palette.base().fg(palette.bad),
                 Some(Tone::Body) | None => palette.base(),
             };
+            if row.is_some_and(|row| matches!(row.tone, Tone::Code)) {
+                frame.render_widget(Block::new().style(style), band);
+                rule(
+                    frame,
+                    band,
+                    colors.reply.get(Ink::Heading),
+                    colors.reply.get(Ink::Panel),
+                );
+            }
             if row.is_some_and(|row| matches!(row.tone, Tone::Prompt)) {
                 frame.render_widget(Block::new().style(style), band);
                 rule(frame, band, colors.rule, colors.prompt);
@@ -762,11 +769,16 @@ fn rich_line<'a>(
             spans.push(Span::styled(&text[at - offset..start - offset], style));
         }
         let mark = match accent {
-            Accent::Strong => style.fg(colors.strong).add_modifier(Modifier::BOLD),
-            Accent::Code => style.fg(colors.code),
-            Accent::Link => style
-                .fg(colors.ink.accent)
-                .add_modifier(Modifier::UNDERLINED),
+            Accent::Prose(ink, modifiers) => ink
+                .map_or(style, |ink| style.fg(colors.reply.get(ink)))
+                .add_modifier(*modifiers),
+            Accent::Language => style
+                .fg(colors.reply.get(Ink::Heading))
+                .add_modifier(Modifier::BOLD),
+            Accent::Syntax(Some(Ink::Comment)) => style
+                .fg(colors.reply.get(Ink::Comment))
+                .add_modifier(Modifier::ITALIC),
+            Accent::Syntax(ink) => ink.map_or(style, |ink| style.fg(colors.reply.get(ink))),
             Accent::Marker => style.fg(colors.ink.accent),
             Accent::TableHeader => style.fg(colors.ink.accent).add_modifier(Modifier::BOLD),
             Accent::Rule => style.fg(colors.table_rule),

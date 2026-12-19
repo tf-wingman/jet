@@ -26,6 +26,7 @@ pub enum Disclosure {
 #[derive(Clone, Copy)]
 pub enum Tone {
     Body,
+    Code,
     Prompt,
     Detail,
     Heading,
@@ -93,7 +94,11 @@ impl Builder {
 
     fn reply(&mut self, text: &str, width: usize) {
         for row in markdown::render(text, width) {
-            self.row_fragments(row, Tone::Body, None);
+            let tone = match row.first() {
+                Some((Some(Accent::Language | Accent::Syntax(_)), _)) => Tone::Code,
+                _ => Tone::Body,
+            };
+            self.row_fragments(row, tone, None);
         }
     }
 
