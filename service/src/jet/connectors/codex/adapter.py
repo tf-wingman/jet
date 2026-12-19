@@ -182,7 +182,10 @@ async def observed_turn(remote: Codex, thread: dict) -> ObservedTurn | None:
         live = True
     # The daemon can announce activity before the new turn is visible in history.
     started = latest.get("startedAt") if live else None
-    revision = hashlib.blake2s(json.dumps(latest, sort_keys=True).encode(), digest_size=12)
+    # Summary views can omit intermediate messages and tool activity for an entire turn.
+    # The thread timestamp advances as Codex persists those items.
+    progress = (thread.get("updatedAt"), latest)
+    revision = hashlib.blake2s(json.dumps(progress, sort_keys=True).encode(), digest_size=12)
     return ObservedTurn(
         revision=revision.hexdigest(),
         started_at_ms=int(started * 1000) if started is not None else None,

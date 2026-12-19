@@ -59,6 +59,21 @@ async def test_codex_observes_only_the_latest_turn_without_resuming():
 
 
 @pytest.mark.asyncio
+async def test_codex_refreshes_when_progress_is_absent_from_the_turn_summary():
+    tool = connector("codex")
+    remote = external_codex()
+    thread = remote.read_thread.return_value
+    thread["updatedAt"] = 1250
+    first = await tool.observe(remote, "thread")
+    thread["updatedAt"] += 1
+    current = await tool.observe(remote, "thread")
+    assert current.revision != first.revision
+    assert current.started_at_ms == first.started_at_ms
+    assert await tool.observe(remote, "thread") == current
+    remote.list_turns.assert_awaited_with("thread", limit=1, view="summary")
+
+
+@pytest.mark.asyncio
 async def test_codex_detects_an_external_cli_but_not_a_crash_or_abort():
     tool = connector("codex")
     remote = external_codex("notLoaded")
