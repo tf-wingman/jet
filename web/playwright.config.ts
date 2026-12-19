@@ -9,9 +9,5 @@ export default defineConfig({
     launchOptions: { executablePath: "/usr/bin/chromium" },
     trace: "retain-on-failure",
   },
-  webServer: {
-    command:
-      "npm run build -- --base=/coding/ --outDir=dist-test && npm run preview -- --port 59425 --base=/coding/ --outDir=dist-test",
-    url: "http://127.0.0.1:59425/coding/",
-  },
+  globalSetup: "./tests/preview.mjs",
 });
