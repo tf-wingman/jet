@@ -6,7 +6,7 @@ import { ZoomControls } from "./zoom";
 import "./appearance.css";
 
 type Settings = { scene: string; motion: boolean; font: number };
-const defaults: Settings = { scene: "comet", motion: true, font: 15 };
+const defaults: Settings = { scene: "nyan", motion: true, font: 15 };
 const key = "jet-appearance";
 
 function load(): Settings {

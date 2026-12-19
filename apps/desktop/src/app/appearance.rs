@@ -40,17 +40,30 @@ impl Line {
         let frame = Rc::new(Cell::new(20u64));
         let current = scene.clone();
         let tick = frame.clone();
+        let cat = gtk::gdk_pixbuf::Pixbuf::from_read(
+            &include_bytes!("../../../../assets/nyan-cat.png")[..],
+        )
+        .expect("bundled Nyan Cat PNG");
         art.set_draw_func(move |_, ctx, width, height| {
             let Some(sprite) = current.get() else { return };
             let scale = if width >= 200 { 2 } else { 1 };
             ctx.translate(0., ((height - status::HEIGHT * scale) / 2) as f64);
             ctx.scale(scale as f64, scale as f64);
-            sprite.paint((width / scale).min(120), tick.get(), |x, y, rgb| {
+            let width = (width / scale).min(120);
+            sprite.paint(width, tick.get(), |x, y, rgb| {
                 let channel = |shift| ((rgb >> shift) & 255u32) as f64 / 255.;
                 ctx.set_source_rgb(channel(16), channel(8), channel(0));
                 ctx.rectangle(x as f64, y as f64, 1., 1.);
                 let _ = ctx.fill();
             });
+            if let Some((x, center, size, backwards)) = sprite.cat(width, tick.get()) {
+                let ratio = size as f64 / cat.width() as f64;
+                ctx.translate((if backwards { x + size } else { x }) as f64, center as f64);
+                ctx.scale(if backwards { -ratio } else { ratio }, ratio);
+                ctx.set_source_pixbuf(&cat, 0., -(cat.height() as f64) / 2.);
+                ctx.source().set_filter(gtk::cairo::Filter::Good);
+                let _ = ctx.paint();
+            }
         });
 
         // Only a mapped working line or an open settings preview needs a clock.

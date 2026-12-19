@@ -1,4 +1,4 @@
-//! Original pixel art shared with the browser. A loop represents activity only.
+//! Status art shared with the browser. A loop represents activity only.
 use super::CodingState;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const HEIGHT: i32 = 18;
 pub const FRAME_MS: u64 = 100;
 pub const TEXT_ONLY: &str = "plain";
-pub const DEFAULT: &str = "comet";
+pub const DEFAULT: &str = "nyan";
 
 #[derive(Deserialize)]
 pub struct Scene {
@@ -63,18 +63,82 @@ fn stamp(rows: &[String], mut pixel: impl FnMut(i32, i32, u32)) {
     }
 }
 
-pub fn rainbow_position(frame: usize, travel: usize) -> (usize, bool) {
+pub fn nyan_step(frame: usize, distance: usize) -> i32 {
+    [0, 1, 2, 1, 0, -1, -2, -1][(frame / 2).wrapping_sub(distance) % 8]
+}
+
+pub fn nyan_position(frame: usize, travel: usize, space: bool) -> (usize, bool) {
+    if space {
+        let drift = (frame % 80).abs_diff(40);
+        return (travel * (90 - drift / 2) / 100, false);
+    }
     let backwards = frame % 120 >= 60;
     let offset = frame % 60 * travel / 60;
     (if backwards { travel - offset } else { offset }, backwards)
 }
 
 impl Scene {
+    /// Place the transparent square PNG over the track, centered on its leading step.
+    pub fn cat(&self, width: i32, frame: u64) -> Option<(i32, i32, i32, bool)> {
+        if width < 64 || !matches!(self.sky.as_str(), "space" | "rainbow") {
+            return None;
+        }
+        let space = self.sky == "space";
+        let size = if space { 21 } else { 26 };
+        let (offset, backwards) = nyan_position(frame as usize, (width - size - 2) as usize, space);
+        let center = HEIGHT / 2
+            + if space {
+                nyan_step(frame as usize, 0)
+            } else {
+                0
+            };
+        Some((offset as i32 + 1, center, size, backwards))
+    }
+
     pub fn paint(&self, width: i32, frame: u64, mut pixel: impl FnMut(i32, i32, u32)) {
         if width < 64 {
             return;
         }
         let time = (frame % 240) as i32;
+        if self.sky == "space" {
+            let sky = color('N');
+            for y in 0..HEIGHT {
+                let inset = match y.min(HEIGHT - 1 - y) {
+                    0 => 3,
+                    1 => 1,
+                    _ => 0,
+                };
+                for x in inset..width - inset {
+                    pixel(x, y, sky);
+                }
+            }
+            for i in 0..10 {
+                let x = (i * 37 - time * 2).rem_euclid(width - 6) + 3;
+                let y = (i * 11 + 3).rem_euclid(HEIGHT - 2) + 1;
+                let ink = color(if (i + time / 2) % 3 == 0 { 'w' } else { 'm' });
+                pixel(x, y, ink);
+                if (i + time / 2) % 7 == 0 {
+                    for d in [-1, 1] {
+                        pixel(x + d, y, ink);
+                        pixel(x, y + d, ink);
+                    }
+                }
+            }
+            let (left, _, _, _) = self.cat(width, frame).unwrap();
+            let end = left + 7;
+            for (band, key) in self.trail.chars().enumerate() {
+                let ink = color(key);
+                for x in 0..end {
+                    let delay = (end - 1 - x) as usize / 7;
+                    let y = 3 + nyan_step(time as usize, delay) + 2 * band as i32;
+                    if x > 0 || (2..HEIGHT - 2).contains(&y) {
+                        pixel(x, y, ink);
+                        pixel(x, y + 1, ink);
+                    }
+                }
+            }
+            return;
+        }
         if self.sky == "rainbow" {
             let height = self.trail.len() as i32;
             for (j, key) in self.trail.chars().enumerate() {
@@ -89,18 +153,6 @@ impl Scene {
                     pixel(x, (HEIGHT - height) / 2 + j as i32, ink);
                 }
             }
-            let size = self
-                .sprite
-                .iter()
-                .map(String::len)
-                .max()
-                .unwrap_or_default();
-            let (offset, backwards) = rainbow_position(time as usize, width as usize - size - 2);
-            let y = (HEIGHT - self.sprite.len() as i32) / 2;
-            stamp(&self.sprite, |i, j, ink| {
-                let x = if backwards { size as i32 - 1 - i } else { i };
-                pixel(offset as i32 + 1 + x, y + j, ink);
-            });
             return;
         }
         let sea = self.sky == "sea";
@@ -207,7 +259,7 @@ mod tests {
 
     #[test]
     fn artwork_fits_the_strip_and_moves() {
-        assert_eq!(ART.scenes.len(), 9);
+        assert_eq!(ART.scenes.len(), 10);
         assert!(scene(TEXT_ONLY).is_none());
         for item in &ART.scenes {
             let frame = |time| {
@@ -216,9 +268,9 @@ mod tests {
                     assert!((-1..=120).contains(&x) && (0..HEIGHT).contains(&y));
                     pixels.push((x, y, ink));
                 });
-                pixels
+                (pixels, item.cat(120, time))
             };
-            assert!(frame(0).len() > 70);
+            assert!(frame(0).0.len() > 70);
             assert_ne!(frame(0), frame(14));
             assert_eq!(frame(0), frame(240));
         }
@@ -226,7 +278,7 @@ mod tests {
 
     #[test]
     fn rainbow_fills_the_track_and_mirrors_at_each_end() {
-        let scene = scene("comet").unwrap();
+        let scene = scene("nyan-bar").unwrap();
         for width in [64, 120] {
             let frame = |time| {
                 let mut pixels = vec![0; (width * HEIGHT) as usize];
@@ -236,14 +288,29 @@ mod tests {
                 pixels
             };
             let left = frame(0);
-            let mut right = frame(60);
-            assert_ne!(left, right);
+            let (x, _, size, reversed) = scene.cat(width, 0).unwrap();
+            assert!(!reversed);
+            assert_eq!(
+                scene.cat(width, 60),
+                Some((width - x - size, HEIGHT / 2, size, true))
+            );
             assert_eq!(left[(width * 8) as usize], color('G'));
             assert_eq!(left[(width * 9 - 1) as usize], color('G'));
-            for row in right.chunks_mut(width as usize) {
-                row.reverse();
-            }
-            assert_eq!(left, right);
+            assert_eq!(left, frame(60));
+        }
+    }
+
+    #[test]
+    fn stepped_trail_follows_the_cat_with_a_delay() {
+        let scene = scene(DEFAULT).unwrap();
+        assert_eq!(scene.name, "Nyan Cat");
+        for frame in 0..240 {
+            let (x, y, _, _) = scene.cat(120, frame).unwrap();
+            let mut strip = [[0; 120]; HEIGHT as usize];
+            scene.paint(120, frame, |x, y, ink| strip[y as usize][x as usize] = ink);
+            assert_eq!(strip[(y - 6) as usize][x as usize], color('R'));
+            let (_, prior, _, _) = scene.cat(120, (frame + 238) % 240).unwrap();
+            assert_eq!(strip[(prior - 6) as usize][x as usize - 1], color('R'));
         }
     }
 

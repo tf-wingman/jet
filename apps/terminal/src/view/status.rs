@@ -31,10 +31,8 @@ impl App {
                 self.saved.theme.clone_from(&self.settings.theme);
             }
             1 => {
-                let index = ART
-                    .scenes
-                    .iter()
-                    .position(|scene| scene.id == self.settings.status_theme)
+                let index = status::scene(&self.settings.status_theme)
+                    .and_then(|saved| ART.scenes.iter().position(|scene| scene.id == saved.id))
                     .unwrap_or(ART.scenes.len());
                 let chosen = ART.scenes.get(next(index, ART.scenes.len() + 1));
                 self.settings.status_theme =
@@ -101,14 +99,51 @@ fn line(
     let room = remaining
         .saturating_sub(subject.width() + if mill { 3 } else { 0 })
         .min(27);
-    if scene.sky == "rainbow" && room >= 4 {
-        let (offset, _) = status::rainbow_position(frame, room);
+    if matches!(scene.sky.as_str(), "space" | "rainbow") && room >= 4 {
+        let space = scene.sky == "space";
+        let columns = (room + subject.width()).min(remaining);
+        let pastry = columns >= subject.width() + 9;
+        let size = subject.width() + if pastry { 5 } else { 0 };
+        let (offset, backwards) = status::nyan_position(frame, columns - size, space);
         let gradient = scene.trail.as_bytes();
-        let columns = room + subject.width();
         for col in 0..columns {
             if col == offset {
-                spans.push(Span::styled(subject.clone(), bold.fg(ink.foreground)));
-            } else if col < offset || col >= offset + subject.width() {
+                let face = Span::styled(subject.clone(), bold.fg(ink.foreground));
+                if pastry {
+                    let crust = bold.fg(convert(0xffca79, colors.depth));
+                    let icing = bold
+                        .fg(convert(0xd70087, colors.depth))
+                        .bg(convert(0xffafd7, colors.depth));
+                    let mut cat = [
+                        Span::styled("∿", bold.fg(ink.muted)),
+                        Span::styled("▐", crust),
+                        Span::styled("∷∷", icing),
+                        Span::styled("▌", crust),
+                        face,
+                    ];
+                    if backwards {
+                        cat.reverse();
+                    }
+                    spans.extend(cat);
+                } else {
+                    spans.push(face);
+                }
+            } else if space && col < offset {
+                let key = gradient[col * gradient.len() / offset] as char;
+                let step = status::nyan_step(frame, (offset - 1 - col) / 2);
+                let mark = ["▔", "▀", "━", "▄", "▁"][(step + 2) as usize];
+                spans.push(Span::styled(
+                    mark,
+                    bold.fg(convert(status::color(key), colors.depth)),
+                ));
+            } else if space && col >= offset + size {
+                let mark = if (col + frame / 2) % 5 == 0 {
+                    "✦"
+                } else {
+                    " "
+                };
+                spans.push(Span::styled(mark, bold.fg(ink.muted)));
+            } else if col < offset || col >= offset + size {
                 let key = gradient[col * gradient.len() / columns] as char;
                 let color = convert(status::color(key), colors.depth);
                 spans.push(Span::styled("━", bold.fg(color)));
@@ -279,10 +314,15 @@ mod tests {
         let colors = SessionPalette::new("material-dark", ColorDepth::Rgb).unwrap();
         for width in [28, 40, 80] {
             let strip = line(&app, colors, width, "Working", "0:42", true);
-            assert_eq!(strip.width(), width.min(51));
-            assert!(strip.to_string().ends_with('━'));
+            assert_eq!(strip.width(), width.min(49));
+            assert!(strip.to_string().contains("^•ᴥ•^"));
+            if width >= 40 {
+                assert!(strip.to_string().contains("▐∷∷▌"));
+            }
         }
         assert!(app.animation_delay().is_none());
+        app.adjust_appearance(1, 1);
+        assert_eq!(app.settings.status_theme, "nyan-bar");
         app.adjust_appearance(1, 1);
         assert_eq!(app.settings.status_theme, "heavy");
         assert!(app.animation_delay().is_some());
@@ -291,6 +331,7 @@ mod tests {
         let saved = load();
         assert_eq!(saved.settings.status_theme, "heavy");
         assert!(!saved.settings.motion);
+        app.adjust_appearance(1, -1);
         app.adjust_appearance(1, -1);
         app.adjust_appearance(1, -1);
         assert_eq!(app.settings.status_theme, status::TEXT_ONLY);

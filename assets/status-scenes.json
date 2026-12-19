@@ -6,7 +6,8 @@
     "a": "b4502f", "f": "773535", "n": "e7945a", "e": "ffd7a7",
     "R": "ff0000", "1": "ff6400", "O": "ffc800", "2": "ffe400", "Y": "ffff00",
     "3": "80ff00", "G": "00ff00", "4": "00ff80", "C": "00ffff", "5": "0080ff",
-    "B": "0000ff", "6": "2d00ce", "V": "5a009d"
+    "B": "0000ff", "6": "2d00ce", "V": "5a009d",
+    "N": "00005f", "A": "ffaf00", "L": "87ff00", "U": "0087ff", "I": "0000af"
   },
   "mill": [
     "......aa", "......aa", "......aa", "......aa", "......a", "aaaaa.a",
@@ -20,23 +21,12 @@
   ],
   "scenes": [
     {
-      "id": "comet", "name": "Comet cat", "trail": "R1O2Y3G4C5B6V", "sky": "rainbow",
-      "terminal": ["=^•ᴥ•^=", "=^˘ᴥ˘^="],
-      "sprite": [
-        ".............kk......kk",
-        "............kook....kook",
-        "............kohkkkkkkhok",
-        "....kkk.....kokddddddkok",
-        "...kwwdk....kkdkkkkkkdkk",
-        "....kkdk..kkkywccyywccyk",
-        ".....kddkkbbkycttyycttyk",
-        "......kkdddckdkkkwwkkkdk",
-        "......kddddckddwwhwwdddk",
-        ".....kdddkkbckdwwkwwwdk",
-        "...kkddkdwwkbbkkkkkkkkkk",
-        "...kwwkkwwwwwwkbbkkddwwk",
-        "....kk..kkkkkkk....kkkk"
-      ]
+      "id": "nyan", "name": "Nyan Cat", "trail": "RAYLUI", "sky": "space",
+      "terminal": ["^•ᴥ•^", "^˘ᴥ˘^"], "sprite": []
+    },
+    {
+      "id": "nyan-bar", "name": "Nyan Cat · Bar", "trail": "R1O2Y3G4C5B6V", "sky": "rainbow",
+      "terminal": ["^•ᴥ•^", "^˘ᴥ˘^"], "sprite": []
     },
     {
       "id": "heavy", "name": "SpaceX Super Heavy", "trail": "ooywwyo", "sky": "stars",

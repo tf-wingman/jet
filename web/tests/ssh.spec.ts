@@ -331,12 +331,20 @@ test("shows elapsed work, previews all status themes, and remembers reading pref
   await expect(line).toContainText("Working");
   await expect(line.locator("time")).toHaveText(/1:1\d/);
   const frame = () => line.locator("canvas").evaluate(canvas => (canvas as HTMLCanvasElement).toDataURL());
-  const ends = await line.locator("canvas").evaluate(node => {
+  await expect(line.locator("canvas")).toHaveAttribute("data-scene", "nyan");
+  const trail = await line.locator("canvas").evaluate(node => {
     const canvas = node as HTMLCanvasElement;
     const ctx = canvas.getContext("2d")!;
-    return [0, canvas.width - 1].map(x => [...ctx.getImageData(x, 8, 1, 1).data]);
+    const red = (x: number) => {
+      const column = ctx.getImageData(x, 0, 1, canvas.height).data;
+      for(let i = 0; i < column.length; i += 4)
+        if (column[i] === 255 && column[i + 1] === 0) return i / 4;
+      return -1;
+    };
+    return [red(40), red(68)];
   });
-  expect(ends).toEqual([[0, 255, 0, 255], [0, 255, 0, 255]]);
+  expect(trail[0]).toBeGreaterThan(0);
+  expect(Math.abs(trail[0] - trail[1])).toEqual(4);
   const initial = await frame();
   await expect.poll(frame).not.toBe(initial);
   await line.click();
@@ -346,13 +354,13 @@ test("shows elapsed work, previews all status themes, and remembers reading pref
   await dialog.getByRole("switch").click();
   await dialog.getByRole("button", {name:"Increase text size"}).click();
   await dialog.getByRole("button", {name:"Zoom in"}).click();
-  for (const id of ["comet","heavy","artemis","shuttle","falcon","knight","dolphin","shark","whale"]) {
+  for (const id of ["nyan","nyan-bar","heavy","artemis","shuttle","falcon","knight","dolphin","shark","whale"]) {
     await picker.selectOption(id);
     const art = dialog.locator("canvas");
     await expect(art).toHaveAttribute("data-scene",id);
     designs.add(await art.evaluate(canvas => (canvas as HTMLCanvasElement).toDataURL()));
   }
-  expect(designs.size).toBe(9);
+  expect(designs.size).toBe(10);
   await page.reload();
   await expect(line.locator("canvas")).toHaveAttribute("data-scene","whale");
   await expect(page.locator(".coding-markdown")).toHaveCSS("font-size","16px");

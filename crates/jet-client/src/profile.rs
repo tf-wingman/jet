@@ -150,7 +150,7 @@ mod tests {
         let path = directory.path().join("clients.toml");
         fs::write(&path, "[profiles.dev.jet]\ntheme = 'solarized-dark'\n").unwrap();
         let mut current = load(&path, "dev").unwrap();
-        assert_eq!(current.status_theme, "comet");
+        assert_eq!(current.status_theme, "nyan");
         current.status_theme = "whale".into();
         current.motion = false;
         current.text_size = 18;

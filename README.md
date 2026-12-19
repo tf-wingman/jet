@@ -135,10 +135,13 @@ menu. In the terminal, use **Ctrl+P → Preferences** or press `,` outside
 the editor. Use the arrow keys to select a row and change its value. Press
 Esc to return to the thread.
 
-Choose **Comet cat**, SpaceX Super Heavy, NASA Artemis, Space shuttle,
-Fighter jet, Don Quixote, Dolphin, Shark, Whale or **Text only**. Turn off
-**Animations** to keep a still illustration. Each client remembers its own
-preferences. The terminal draws a compact version in one row.
+**Nyan Cat** is the default status theme. The cat bobs through a star field
+with a stepped rainbow tail. Choose **Nyan Cat · Bar** to see it travel back
+and forth across a full rainbow. The other options are SpaceX Super Heavy,
+NASA Artemis, Space shuttle, Fighter jet, Don Quixote, Dolphin, Shark, Whale
+and **Text only**. Turn off **Animations** to keep a still illustration.
+Each client remembers its own preferences. The terminal draws a compact
+version with colored text and block characters in one row.
 
 ### Text size and zoom
 
