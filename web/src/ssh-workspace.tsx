@@ -1,5 +1,5 @@
-import { ZoomControls } from "./zoom";
-import { Api, ApiError, Dialog, ErrorNotice, ThemePicker } from "@jet/ui";
+import { Appearance, AppearanceSettings, useAppearance, WorkingLine } from "./appearance";
+import { Api, ApiError, Dialog, ErrorNotice } from "@jet/ui";
 import {
   useInfiniteQuery,
   useMutation,
@@ -43,6 +43,8 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
   const navigate = useNavigate();
   const cache = useQueryClient();
   const [dialog, showDialog] = useState<"connection" | "new" | "preferences">();
+  const [appearance, changeAppearance] = useAppearance();
+  const preferences = () => showDialog("preferences");
   const [drawer, setDrawer] = useState(false);
   const [selected, setSelected] = useState("");
   const add = () => showDialog("connection");
@@ -64,19 +66,20 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
       void navigate(threadUrl(previous.target, previous.thread), { replace: true });
   }, [restoreSelection, targets.isFetched, targets.data, navigate]);
   return (
+    <Appearance.Provider value={appearance}>
     <div className="coding-app">
       <main className="coding-workspace ssh-workspace" data-instance-selected="true" data-drawer={drawer ? "open" : "closed"}>
         <div className="rail-container" onClick={(event) => {
           if ((event.target as HTMLElement).closest("a,button:not([aria-expanded],[aria-pressed])")) setDrawer(false);
         }}>
-          <HostRail targets={items} add={add} create={create} settings={() => showDialog("preferences")} />
+          <HostRail targets={items} add={add} create={create} settings={preferences} />
         </div>
         {drawer && <button className="coding-drawer-scrim" aria-label="Close sidebar" onClick={() => setDrawer(false)}/>}
         <section className="coding-detail coding-thread" aria-label="Conversation">
           <button className="quiet mobile-menu" aria-label="Open sidebar" onClick={() => setDrawer(true)}><PanelLeft size={18}/></button>
           <ErrorNotice error={targets.error} retry={() => targets.refetch()}/>
           {current && nativeId ? (
-            <Conversation key={threadPath(current.id, nativeId)} target={current} id={nativeId}/>
+            <Conversation key={threadPath(current.id, nativeId)} target={current} id={nativeId} preferences={preferences}/>
           ) : targets.isPending ? <p className="coding-note">Loading hosts…</p>
             : targets.error instanceof ApiError && targets.error.status === 401
               ? <p className="coding-note">Open the sign-in link from jet-service login-url.</p>
@@ -116,8 +119,7 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
         )}
         {dialog === "preferences" && (
           <Dialog title="Preferences" close={() => showDialog(undefined)}>
-            <ThemePicker />
-            <ZoomControls />
+            <AppearanceSettings change={changeAppearance} close={() => showDialog(undefined)} />
             <ConnectionSettings saved={(id) => {
               if (id === selected) setSelected("");
               void cache.invalidateQueries({ queryKey: targetsKey });
@@ -127,13 +129,14 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
         )}
       </main>
     </div>
+    </Appearance.Provider>
   );
 }
 
 type Draft = { text: string; attachments?: Attachment[] };
 type Submission = Draft & { key: string };
 
-function Conversation({ target, id }: { target: Target; id: string }) {
+function Conversation({ target, id, preferences }: { target: Target; id: string; preferences: () => void }) {
   const path = threadPath(target.id, id);
   const [file, setFile] = useState<string>();
   const [collapsed, setCollapsed] = useState(false);
@@ -213,6 +216,7 @@ function Conversation({ target, id }: { target: Target; id: string }) {
         return;
       }
       setLatest(input.key);
+      void cache.invalidateQueries({ queryKey: ["ssh", "activity", target.id, id] });
       if (result.state === "completed") {
         savePending(null);
         saveDraft(null);
@@ -222,7 +226,7 @@ function Conversation({ target, id }: { target: Target; id: string }) {
   const thread = history.data?.pages[0]?.thread;
   const text = pending?.text ?? draft?.text ?? "";
   const attachments = (pending ?? draft)?.attachments ?? [];
-  const running = ["running", "active", "pending", "queued"].includes(
+  const running = ["running", "active", "pending", "queued", "inProgress"].includes(
     status.data?.state ?? "",
   );
   useEffect(() => {
@@ -340,14 +344,24 @@ function Conversation({ target, id }: { target: Target; id: string }) {
                 )}
               </article>
             ))}
-            {running && (
+            {running && status.data?.reply && (
               <article className="coding-message" aria-label="Live reply">
-                <Reply text={status.data?.reply || "Working…"} openFile={openFile} />
+                <Reply text={status.data.reply} openFile={openFile} />
               </article>
             )}
           </div>
         </div>
       </div>
+      {(running || send.isPending) && (
+        <WorkingLine
+          preferences={preferences}
+          start={status.data?.started_at_ms}
+          paused={status.isError || !!status.data?.decisions?.length}
+          label={status.isError ? "Reconnecting" : status.data?.decisions?.length
+            ? "Needs input" : send.isPending ? "Sending"
+              : ["pending", "queued"].includes(status.data?.state ?? "") ? "Queued" : "Working"}
+        />
+      )}
       {thread && (
         <LiveControls
           activity={status.data}

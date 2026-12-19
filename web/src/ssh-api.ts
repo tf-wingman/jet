@@ -62,6 +62,7 @@ export type Operation = {
   turn_id?: string;
 };
 export type Activity = {
+  started_at_ms?: number;
   state: string;
   turn_id?: string;
   reply: string;

@@ -311,3 +311,55 @@ test("opens workspace files beside the thread and renders documents safely on na
   await expect(panel.getByRole("heading")).toHaveText("Flight plan");
   expect(await panel.evaluate(n => n.scrollWidth <= n.clientWidth)).toBe(true);
 });
+
+test("shows elapsed work, previews all status themes, and remembers reading preferences", async ({page}) => {
+  let state = "running";
+  const started_at_ms = Date.now() - 72000;
+  await page.route("**/api/v1/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/targets")) return route.fulfill({json:{items:[targets[0]]}});
+    if (path.endsWith("/threads")) return route.fulfill({json:{items:[summary("one")], next_cursor:null}});
+    if (path.endsWith("/activity")) return route.fulfill({json:{
+      state: state === "approval" ? "running" : state, started_at_ms,
+      reply:"## Route selection\n\nChecking **destinations** in `route.ts`.",
+      decisions:state === "approval" ? [{id:"one",prompt:{title:"Continue?",choices:[]}}] : [],
+    }});
+    return route.fulfill({json:{thread:summary("one"),items:[],next_cursor:null}});
+  });
+  await page.goto("./threads/one/ses_same");
+  const line = page.locator("button.turn-line");
+  await expect(line).toContainText("Working");
+  await expect(line.locator("time")).toHaveText(/1:1\d/);
+  const frame = () => line.locator("canvas").evaluate(canvas => (canvas as HTMLCanvasElement).toDataURL());
+  const initial = await frame();
+  await expect.poll(frame).not.toBe(initial);
+  await line.click();
+  const dialog = page.getByRole("dialog");
+  const picker = dialog.getByLabel("Status theme");
+  const designs = new Set<string>();
+  await dialog.getByRole("switch").click();
+  await dialog.getByRole("button", {name:"Increase text size"}).click();
+  await dialog.getByRole("button", {name:"Zoom in"}).click();
+  for (const id of ["comet","heavy","artemis","shuttle","falcon","knight","dolphin","shark","whale"]) {
+    await picker.selectOption(id);
+    const art = dialog.locator("canvas");
+    await expect(art).toHaveAttribute("data-scene",id);
+    designs.add(await art.evaluate(canvas => (canvas as HTMLCanvasElement).toDataURL()));
+  }
+  expect(designs.size).toBe(9);
+  await page.reload();
+  await expect(line.locator("canvas")).toHaveAttribute("data-scene","whale");
+  await expect(page.locator(".coding-markdown")).toHaveCSS("font-size","16px");
+  const still = await frame();
+  await page.waitForTimeout(300);
+  expect(await frame()).toEqual(still);
+  await page.setViewportSize({width:380,height:720});
+  await line.click();
+  await picker.selectOption("plain");
+  await dialog.getByRole("button",{name:"Close preferences"}).click();
+  await expect(line.locator("canvas")).toHaveCount(0);
+  state = "approval";
+  await expect(line).toContainText("Needs input");
+  state = "idle";
+  await expect(line).toHaveCount(0);
+});

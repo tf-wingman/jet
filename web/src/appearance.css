@@ -1,0 +1,181 @@
+.coding-app
+  :is(.coding-message-text, .coding-markdown, .coding-composer textarea) {
+  font-size: var(--reading-size, 15px);
+}
+.coding-app :is(.file-source pre, .file-source code, .coding-excerpt) {
+  font-size: calc(var(--reading-size, 15px) - 1px);
+}
+.coding-app .turn-line {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  min-height: 39px;
+  gap: 11px;
+  font:
+    580 13px/1.3 Inter,
+    sans-serif;
+  color: var(--text);
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  white-space: nowrap;
+}
+.coding-thread > button.turn-line {
+  width: min(
+    calc(100% - 2 * var(--coding-gutter)),
+    calc(var(--conversation-width) - 2 * var(--coding-gutter))
+  );
+  margin: 4px auto 0;
+}
+.coding-thread > button.turn-line:hover {
+  background: color-mix(in srgb, var(--selection) 55%, transparent);
+}
+.turn-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.turn-light {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-left: 3px;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.turn-line[data-paused="true"] .turn-light {
+  background: #de9426;
+  box-shadow: 0 0 0 4px #de942622;
+}
+.turn-line time {
+  color: var(--muted);
+  font:
+    12px/1.3 "IBM Plex Mono",
+    monospace;
+  font-variant-numeric: tabular-nums;
+}
+.turn-line canvas {
+  width: min(240px, 55%);
+  height: auto;
+  min-width: 0;
+  max-height: 36px;
+  image-rendering: pixelated;
+  margin-left: 6px;
+}
+.ssh-workspace dialog:has(.appearance) {
+  position: fixed;
+  width: min(464px, calc(100vw / var(--app-zoom, 1) - 24px));
+  max-height: calc(100dvh / var(--app-zoom, 1) - 36px);
+}
+.appearance {
+  display: grid;
+  gap: 9px;
+  padding-bottom: 15px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.appearance h3 {
+  margin: 14px 0 2px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 620;
+}
+.ssh-workspace .appearance label,
+.appearance .setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 480;
+}
+.ssh-workspace dialog .appearance select {
+  width: min(60%, 218px);
+  font-size: 13px;
+  min-height: 34px;
+  padding-block: 5px;
+  text-overflow: ellipsis;
+}
+.appearance [role="group"] {
+  display: flex;
+  border: 1px solid var(--line);
+  background: var(--coding-canvas);
+  border-radius: 8px;
+  padding: 2px;
+}
+.appearance button {
+  min-width: 32px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+}
+.appearance button:hover {
+  background: var(--selection);
+  color: var(--text);
+}
+.appearance button:nth-child(2) {
+  min-width: 64px;
+  color: var(--text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.appearance .appearance-close {
+  position: absolute;
+  top: 20px;
+  right: 18px;
+}
+.turn-sample {
+  min-width: 0;
+  padding: 6px;
+  background: var(--coding-composer);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-bottom: 4px;
+}
+.motion-switch {
+  cursor: pointer;
+  position: relative;
+  min-height: 32px;
+}
+.ssh-workspace .motion-switch input {
+  position: absolute;
+  right: 0;
+  width: 40px;
+  opacity: 0;
+  cursor: pointer;
+}
+.motion-switch span {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  justify-content: space-between;
+  color: var(--coding-canvas);
+  background: var(--muted);
+  width: 37px;
+  height: 22px;
+  border-radius: 12px;
+  padding: 3px;
+}
+.motion-switch span::after {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--coding-canvas);
+}
+.motion-switch input:checked + span {
+  background: var(--accent);
+}
+.motion-switch input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+[data-motion="off"] .coding-app * {
+  animation: none !important;
+  transition: none !important;
+}
