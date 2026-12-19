@@ -1,0 +1,198 @@
+{
+  "palette": {
+    "k": "19233d", "d": "314262", "s": "637997", "m": "90a8c6", "l": "c8dbeb", "w": "f9fcff",
+    "r": "fa5264", "o": "ff9541", "y": "ffcf50", "g": "47d99c", "c": "4edbef", "b": "508afa",
+    "p": "a77bff", "v": "6653c9", "h": "ff8ab3", "t": "018eaa", "u": "2166ad",
+    "a": "b4502f", "f": "773535", "n": "e7945a", "e": "ffd7a7"
+  },
+  "mill": [
+    "......aa", "......aa", "......aa", "......aa", "......a", "aaaaa.a",
+    "aaaaaaka.aaaaa", "......a.aaaaaa", ".....afa", "....afffa", "....keeeak",
+    "....keekak", "....keeeak", "...kkeffakk", "...klefflak"
+  ],
+  "mill_turn": [
+    ".aa.......aa", "aaaa.....aaaa", ".aaaa...aaaa", "..aa...aaaa", "...aa..aa",
+    ".....aa", "......k", "....aaaaa", "...aaafa.aa", "..aaafffa.aa",
+    ".aa.keeeak.aa", "aa..keekak..aa", "....keeeak", "...kkeffakk", "...klefflak"
+  ],
+  "scenes": [
+    {
+      "id": "comet", "name": "Comet cat", "trail": "roygcbp", "sky": "stars",
+      "terminal": ["=^•ᴥ•^=", "=^˘ᴥ˘^="],
+      "sprite": [
+        ".............kk......kk",
+        "............kook....kook",
+        "............kohkkkkkkhok",
+        "....kkk.....kokddddddkok",
+        "...kwwdk....kkdkkkkkkdkk",
+        "....kkdk..kkkywccyywccyk",
+        ".....kddkkbbkycttyycttyk",
+        "......kkdddckdkkkwwkkkdk",
+        "......kddddckddwwhwwdddk",
+        ".....kdddkkbckdwwkwwwdk",
+        "...kkddkdwwkbbkkkkkkkkkk",
+        "...kwwkkwwwwwwkbbkkddwwk",
+        "....kk..kkkkkkk....kkkk"
+      ]
+    },
+    {
+      "id": "heavy", "name": "SpaceX Super Heavy", "trail": "ooywwyo", "sky": "stars",
+      "terminal": ["≋▐▮▮▮▮▓▶", "≡▐▮▮▮▮▓▶"],
+      "sprite": [
+        "....................dk",
+        "......dk...........dsk......dk",
+        "......dmk.........dssk.....dsk",
+        "....kkdmdkkkkkkkkkdddk.kkkdddk",
+        "...kolwwlwwwwlwwwwlwlkkwwwwwllkk",
+        "..yysllllmllllmllllmlsslllmllmmlk",
+        ".wyylmmmlmmmmlmmmmlmlddssssssdddk",
+        "..yysmmmmsmmmmsmmmmsdkkddddddkkk",
+        "...koddsmddddddddddsdk.kkkkkk",
+        "......dmk.........dssk.....dsk",
+        "......dk...........dsk......dk",
+        "....................dk"
+      ]
+    },
+    {
+      "id": "artemis", "name": "NASA Artemis", "trail": "rrooyyw", "sky": "stars",
+      "terminal": ["»╞══╦═▷", "›╞══╦═▷"],
+      "sprite": [
+        ".....kkkkkkkkkkkkkkkkk",
+        "....klwwwwmwwwwmwwwwlmk",
+        "....kdmmmmkmmmmkmmmmmddk",
+        ".....kkkkkkkkkkkkkkkkkk..kk",
+        "...kysaoooooyooooooyooooakkllk",
+        "..oywknooooonoooooonoooonklwwlkk",
+        ".yywwkaaaaaaaaaaaaaaaaaaaklwwllwkkddd",
+        "..oywkfaaaaafaaaaaafaaaafkslmmdk",
+        "...kysfffffffffffffffffffkkddk",
+        ".....kkkkkkkkkkkkkkkkkk..kk",
+        "....klwwwwmwwwwmwwwwlmk",
+        "....kdmmmmkmmmmkmmmmmddk",
+        ".....kkkkkkkkkkkkkkkkk"
+      ]
+    },
+    {
+      "id": "shuttle", "name": "Space shuttle", "trail": "bclwwlc", "sky": "stars",
+      "terminal": ["≈◢━━━━▶", "≋◢━━━━▶"],
+      "sprite": [
+        ".....kk",
+        ".....kwk",
+        ".....kwwkk",
+        "......kwwwkk",
+        "......klwwwwkkk",
+        ".....kkdlllllllkkkkkkkk",
+        "...kksskwlwwwwwwwwwwwwlkk",
+        "..cywkdkwlwwwwwwwwwwddkllk",
+        ".cwywkmkwlwwwwwwwlwwwwwwwlk",
+        "..cywkdklmllllllllllmmmmmdk",
+        "...kksskkddddddddddddddkkk",
+        ".....kk.kkkkkkkkkkkkkkk",
+        "......kllwwwkk",
+        "......kdkkk"
+      ]
+    },
+    {
+      "id": "falcon", "name": "Fighter jet", "trail": "rwlbc", "sky": "sky",
+      "terminal": ["»━╋━━▷", "›━╋━━▷"],
+      "sprite": [
+        "....kkk.......k",
+        "....krdk......kdkk",
+        ".....krmk......kmmdk",
+        ".....kdmmk.....ksmmmk",
+        ".....kddmmkkkkkkdmmmmdk.kkk",
+        "...kkdmmmlllllllllllllkkcccdk",
+        "..oyksllwwwwwwwwwwwwwwllttddmkk",
+        ".oywkdmmssssmmmmmmmssssssmmmlllkkk",
+        "..orkkdddddkmmmmmkddddddddddddkk",
+        "....kllmkkkmmmlkk.kkkkkkkkkk",
+        "...kkkkk.kmmllk",
+        "........kmmmk",
+        ".......kdkk",
+        ".......kk"
+      ]
+    },
+    {
+      "id": "knight", "name": "Don Quixote", "trail": "ny", "sky": "mill",
+      "terminal": ["♞╱──›", "♘╱──›"],
+      "sprite": [
+        "..........ss",
+        "........sllms...............d",
+        ".......ssmmsd.............s",
+        ".........keek...........s",
+        ".........kew..........s",
+        "......rrrkmk........s",
+        "....rrr.kllk......s...k.k",
+        ".......kmlmkksses....kakk",
+        ".......ksmsk..s....kkanaak",
+        "...kkkkkddkkskkkkkkaaaakank",
+        "..kffnaaooyyyaaaafaaakk.kk",
+        ".ffkanaaakmkaaaaaaafk",
+        "ff.kaaaafkdkfffffakk",
+        "f..kafkk.kk.....kakk",
+        "..kaak.ak......kak.ak",
+        ".kk....kk.....kk....kk"
+      ]
+    },
+    {
+      "id": "dolphin", "name": "Dolphin", "trail": "ctw", "sky": "sea",
+      "terminal": ["≈◜◠◝›", "∿◝◡◜›"],
+      "sprite": [
+        ".........kkk",
+        ".........kcmkk",
+        "..........kccmkk",
+        ".......kkkkcccckkkk",
+        ".....kkcclllccccccckk",
+        "....kcclccccccccccccck",
+        "...kcccttttccccccckccck",
+        "..kcttkkkttttlllllltttkkkk",
+        "..kttk...kkwlwwwwwwwwwwllk",
+        "kkttk......kttkwwwwkkkkkk",
+        "kclck.......kctkkkk",
+        "kckck........kk",
+        "kk.kk"
+      ]
+    },
+    {
+      "id": "shark", "name": "Shark", "trail": "ulc", "sky": "sea",
+      "terminal": ["᚛▸◢━━▸", "᚛▷◢━━▸"],
+      "sprite": [
+        "..............k",
+        ".............kmk",
+        "kk..........kmmk",
+        "ksk........kmmsk",
+        ".kmk.....kkmmmmskkkkkk",
+        ".kmmkkkkmmlllllmmmmmmmkk",
+        "..kmmmmmmmmmmmsmsmsmmmmmk",
+        "...ksssssssssdsdsdssskssskk",
+        "..ksskkklllwwwwwwwwwwwwlllk",
+        ".ksmk...kkwwwwwwwkkwkwkkkk",
+        ".kmk......kkksmkkwwwwkk",
+        "ksk........kmmk.kkkkk",
+        "kk........kmkk",
+        "..........kk"
+      ]
+    },
+    {
+      "id": "whale", "name": "Whale", "trail": "bcucl", "sky": "sea",
+      "terminal": ["≋◥▇▇◤", "∿◥▇▇◤"],
+      "sprite": [
+        "...................cc...cc",
+        "..................c..c.c..c",
+        "......................c",
+        ".kk.............kkkkkkkkkk",
+        ".kbkk.........kkbccccccbbbk",
+        "..kbbkk......kbbbbbbbbbbbbbk",
+        "...kbbkk....kbbbbbbbbbbbbbbk",
+        "kkkbbbk....kbbbbbbbbbbbbbbbk",
+        "kbbbbbkkkkkbbbbbbbbbbbbkkbbk",
+        ".kkkkbbbbbbbbbbuuubbbbbbbubk",
+        ".....kkbbbbbbbbubbuuwwwwwwk",
+        ".......kkkuuuuuubbuuwlwlwlk",
+        "..........kkkkkuuubukwlwkk",
+        "...............kkkuukkkk",
+        "..................kkk"
+      ]
+    }
+  ]
+}

@@ -3,6 +3,7 @@
 pub mod directory;
 pub mod highlight;
 pub mod preview;
+pub mod status;
 pub mod transcript;
 pub mod work;
 
@@ -19,6 +20,7 @@ use uuid::Uuid;
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct CodingState {
+    pub started_at_ms: Option<u64>,
     pub actions: Vec<String>,
     pub turn: Option<TurnReceipt>,
     #[serde(default)]
