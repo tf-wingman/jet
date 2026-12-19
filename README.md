@@ -123,7 +123,26 @@ thread workspace can open. Jet rejects symlinks and parent-directory paths.
 HTML previews show static content and inline CSS with scripts and external
 resources disabled. Large or minified files may display as plain source.
 
-## Zoom
+## Work status and appearance
+
+A status line above the composer shows the current turn and elapsed time.
+Jet keeps the timer running when you reopen the thread. **Needs input** pauses
+the animation until you answer. The moving trail shows that work is ongoing.
+It does not predict how much time remains.
+
+Open **Preferences** from the sidebar in the web app or the desktop inbox
+menu. In the terminal, use **Ctrl+P → Preferences** or press `,` outside
+the editor. Use the arrow keys to select a row and change its value. Press
+Esc to return to the thread.
+
+Choose **Comet cat**, SpaceX Super Heavy, NASA Artemis, Space shuttle,
+Fighter jet, Don Quixote, Dolphin, Shark, Whale or **Text only**. Turn off
+**Animations** to keep a still illustration. Each client remembers its own
+preferences. The terminal draws a compact version in one row.
+
+### Text size and zoom
+
+**Text size** adjusts conversation and code text in the web and desktop apps.
 
 Use **Zoom out**, **Reset zoom** and **Zoom in** beside the web and desktop theme
 settings, or press Ctrl+-, Ctrl+0 and Ctrl++ (or Ctrl+=). The web app also accepts
