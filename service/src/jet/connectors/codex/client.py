@@ -38,7 +38,9 @@ class Codex:
     @classmethod
     @asynccontextmanager
     async def connect(cls, alias: str):
-        daemon = json.loads(await ssh.command(alias, "codex app-server daemon version"))
+        daemon = json.loads(
+            await ssh.tool_command(alias, ("codex", "app-server", "daemon", "version"))
+        )
         path = daemon.get("socketPath")
         if daemon.get("status") != "running" or not path:
             raise ssh.SshError("The selected host's Codex app-server daemon is stopped.")

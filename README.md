@@ -43,6 +43,9 @@ automatic startup.
 
 1. Verify that your OpenSSH alias or `user@host` works without an interactive
    password prompt. Verify the host key with OpenSSH before connecting in Jet.
+   Jet looks for each tool on the SSH command path first, then in the account's
+   login shell. Tools available only in interactive shells need to be on one
+   of those paths.
 2. Set up the coding tool on the remote account.
    - **Codex** uses the remote user's app-server daemon. Sign in on the host
      and run `codex app-server daemon start`.

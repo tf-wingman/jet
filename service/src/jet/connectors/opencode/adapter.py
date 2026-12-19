@@ -25,7 +25,7 @@ def thread_summary(native):
 class OpenCodeConnector(SshConnector[OpenCode]):
     id = "opencode"
     name = "OpenCode"
-    start_command = "opencode service start"
+    start_command = ("opencode", "service", "start")
     default_port = 49374
     password_required = True
     retry_create = True

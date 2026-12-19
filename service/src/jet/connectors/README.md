@@ -9,8 +9,10 @@ credentials and active turns scoped to the selected connection.
 1. Add a package under `service/src/jet/connectors/`. Put protocol calls in
    `client.py` and translate between that API and Jet in `adapter.py`.
 2. Implement `Connector[Remote]` from `base.py`. For tools that run over
-   OpenSSH, extend `SshConnector[Remote]` and set a fixed `start_command`.
-   This supplies account verification, workspace resolution and file staging.
+   OpenSSH, extend `SshConnector[Remote]` and set `start_command` to a tuple
+   of executable and arguments. The base class supplies account verification,
+   workspace resolution and file staging. Use `ssh.tool_command` for CLI probes so Jet
+   can find tools installed on the remote account's login PATH.
    The shipped connection forms collect an SSH alias, label, optional port and
    optional password file. A transport that needs different inputs will also
    need a settings schema and client fields.

@@ -20,7 +20,7 @@ def thread_summary(native):
 class CodexConnector(SshConnector[Codex]):
     id = "codex"
     name = "Codex"
-    start_command = "codex app-server daemon start"
+    start_command = ("codex", "app-server", "daemon", "start")
     native_archive = True
     actions = ("interrupt", "steer")
 

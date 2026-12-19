@@ -84,6 +84,20 @@ async def command(alias: str, fixed_command: str) -> str:
         await terminate(process)
 
 
+async def tool_command(alias: str, argv: tuple[str, ...]) -> str:
+    """Use the account's login environment only for tools missing from the SSH PATH."""
+    invocation = shlex.join(argv)
+    # Test availability before running anything. Retrying a failed start could
+    # launch the runtime twice. Keep login banners out of machine-readable output.
+    login = shlex.quote(f"{invocation} >&3 3>&-")
+    return await command(
+        alias,
+        f"command -v {shlex.quote(argv[0])} >/dev/null 2>&1 || "
+        f'exec "$SHELL" -lc {login} 3>&1 >/dev/null; '
+        f"{invocation}",
+    )
+
+
 async def workspace(alias: str, path: str) -> str:
     if not path.startswith("/") or any(ord(char) < 32 for char in path):
         raise ValueError("Enter an absolute directory on the selected SSH host.")

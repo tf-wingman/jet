@@ -129,7 +129,7 @@ class Connector[Remote](ABC):
 class SshConnector[Remote](Connector[Remote]):
     """SSH transport shared by tools running on a remote account."""
 
-    start_command: str
+    start_command: tuple[str, ...]
 
     async def identity(self, settings):
         result = (await ssh.command(settings.alias, "id -un && uname -n")).strip().splitlines()
@@ -139,7 +139,7 @@ class SshConnector[Remote](Connector[Remote]):
 
     async def start(self, settings):
         try:
-            await ssh.command(settings.alias, self.start_command)
+            await ssh.tool_command(settings.alias, self.start_command)
         except ssh.SshError as error:
             raise ssh.SshError("The selected coding runtime did not confirm startup.") from error
 
