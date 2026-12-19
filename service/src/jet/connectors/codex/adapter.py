@@ -109,10 +109,7 @@ class CodexConnector(SshConnector[Codex]):
             effort=effort,
             attachments=attachments,
         )
-        turn["turn_id"] = result["turn"]["id"]
-        turn["state"] = "running"
-        turn["remote"] = remote
-        record("running", turn_id=turn["turn_id"])
+        record("running", turn_id=result["turn"]["id"])
         terminal = await follow_codex(remote, thread, turn)
         result = await remote.list_turns(thread)
         output_id = next(
@@ -125,7 +122,7 @@ class CodexConnector(SshConnector[Codex]):
             ),
             None,
         )
-        record(terminal, turn_id=turn["turn_id"], output_entry_id=output_id)
+        record(terminal, output_entry_id=output_id)
 
     async def find_turn(self, remote, thread, key):
         matches = {}

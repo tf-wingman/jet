@@ -253,10 +253,14 @@ class Runtime:
             return await self.stage_inputs(target, key, inputs)
 
         def record(status, **details):
+            turn["state"] = status
+            if "turn_id" in details:
+                turn["turn_id"] = details["turn_id"]
             self.state.settle(key, status, **details)
 
         try:
             async with self.remote(target) as remote:
+                turn["remote"] = remote
                 await target.connector.run(remote, thread, turn, model, effort, stage, record)
         except (ConnectorError, Conflict, ssh.SshError) as error:
             uncertain = (

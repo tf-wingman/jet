@@ -103,8 +103,7 @@ class OpenCodeConnector(SshConnector[OpenCode]):
                     await ready.wait()
             result = await remote.prompt(thread, turn["text"], key, attachments=attachments)
             message_id = result["id"]
-            turn.update(state="queued", turn_id=message_id, remote=remote)
-            record("queued", message_id=message_id)
+            record("queued", turn_id=message_id)
             async with asyncio.timeout(3600):
                 while True:
                     page = await remote.list_messages(thread)
@@ -112,8 +111,7 @@ class OpenCodeConnector(SshConnector[OpenCode]):
                     is_active = await remote.active(thread)
                     owned_execution = is_active and current_open_prompt(messages) == message_id
                     if owned_execution and turn["state"] == "queued":
-                        turn["state"] = "running"
-                        record("running", message_id=message_id)
+                        record("running")
                     if owned_execution:
                         turn["decisions"] = await opencode_decisions(
                             remote, thread, key, turn["decisions"]
@@ -133,7 +131,7 @@ class OpenCodeConnector(SshConnector[OpenCode]):
     async def find_turn(self, remote, thread, key):
         message_id = "msg_" + key.hex
         if any(item["id"] == message_id for item in await remote.inbox(thread)):
-            return "queued", {"message_id": message_id}
+            return "queued", {"turn_id": message_id}
         cursor = None
         messages = []
         for _ in range(20):
@@ -144,7 +142,7 @@ class OpenCodeConnector(SshConnector[OpenCode]):
                 if found is not None:
                     return found
                 if current_open_prompt(messages) == message_id and await remote.active(thread):
-                    return "running", {"message_id": message_id}
+                    return "running", {"turn_id": message_id}
                 break
             cursor = page["cursor"]["next"]
             if not cursor:
@@ -245,7 +243,7 @@ def open_turn_result(messages, message_id):
         {"succeeded": "completed", "interrupted": "interrupted"}.get(
             completion["outcome"], "failed"
         ),
-        {"message_id": message_id, "output_entry_id": final},
+        {"turn_id": message_id, "output_entry_id": final},
     )
 
 

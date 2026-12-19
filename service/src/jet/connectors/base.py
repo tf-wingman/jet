@@ -102,7 +102,12 @@ class Connector[Remote](ABC):
         stage: Callable[[], Awaitable[list[tuple[Path, str]]]],
         record: Callable,
     ) -> None:
-        """Stage inputs after validation and report durable state changes via record."""
+        """Stage validated inputs. Report the tool ID with record("running", turn_id=id).
+
+        Jet updates the active turn and the durable receipt together. Use "queued"
+        before "running" for asynchronous submissions. Report the final state with
+        an optional output_entry_id once the tool confirms completion.
+        """
 
     @abstractmethod
     async def find_turn(

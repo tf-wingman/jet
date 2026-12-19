@@ -59,7 +59,6 @@ export type Operation = {
   message?: string;
   thread?: RemoteThread;
   turn_id?: string;
-  message_id?: string;
 };
 export type Activity = {
   state: string;

@@ -11,11 +11,11 @@ def test_command_key_survives_restart_and_preserves_target(tmp_path):
     target, other, key = uuid4(), uuid4(), uuid4()
     state = State(tmp_path / "config", tmp_path / "state")
     assert state.reserve(target, key, "send", ["ses_1", "Hello"])[1]
-    state.settle(key, "queued", message_id="msg_1")
+    state.settle(key, "queued", turn_id="msg_1")
     reopened = State(tmp_path / "config", tmp_path / "state")
     row, fresh = reopened.reserve(target, key, "send", ["ses_1", "Hello"])
     assert not fresh
-    assert row["message_id"] == "msg_1"
+    assert row["turn_id"] == "msg_1"
     with pytest.raises(Conflict):
         reopened.reserve(other, key, "send", ["ses_1", "Hello"])
     with pytest.raises(Conflict):

@@ -62,7 +62,7 @@ def test_opencode_recovery_binds_the_completion_to_the_exact_prompt():
     ]
     assert open_turn_result(messages, "prompt1") == (
         "failed",
-        {"message_id": "prompt1", "output_entry_id": None},
+        {"turn_id": "prompt1", "output_entry_id": None},
     )
     assert open_turn_result(messages, "missing") is None
     assert current_open_prompt(messages) is None

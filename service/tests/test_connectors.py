@@ -156,3 +156,48 @@ async def test_native_clients_create_threads_from_the_shared_target_catalog(tmp_
             "/native/v1/instances", json={**draft, "target_id": str(uuid4())}, headers=headers
         )
         assert missing.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_runtime_routes_controls_from_the_recorded_tool_turn(tmp_path, monkeypatch):
+    started = asyncio.Event()
+    finish = asyncio.Event()
+    deliveries = []
+
+    class ControllableTool(FixtureTool):
+        actions = ("interrupt",)
+
+        async def run(self, remote, thread, turn, model, effort, stage, record):
+            record("running", turn_id="owned")
+            started.set()
+            await finish.wait()
+            record("interrupted")
+
+        async def control(self, remote, thread, turn_id, key, action, text):
+            deliveries.append((remote, thread, turn_id, action))
+            finish.set()
+
+    monkeypatch.setitem(CONNECTORS, FixtureTool.id, ControllableTool())
+    state = State(tmp_path / "config", tmp_path / "state")
+    runtime = Runtime(state)
+    settings = SshSettings(label="Test", alias="host", provider="fixture")
+    target = state.add(await runtime.probe(settings))
+    key = uuid4()
+    await runtime.send(target, "local", key, "hello", None, None)
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        duplicate = await runtime.send(target, "local", key, "hello", None, None)
+        assert duplicate == {"state": "running", "turn_id": "owned"}
+        stale = await runtime.control(target, "local", "old", uuid4(), "interrupt")
+        assert stale["state"] == "target_finished"
+        unsupported = await runtime.control(target, "local", "owned", uuid4(), "steer")
+        assert unsupported["state"] == "unsupported"
+        result = await runtime.control(target, "local", "owned", uuid4(), "interrupt")
+        assert result["state"] == "delivered"
+        assert deliveries == [("host", "local", "owned", "interrupt")]
+    finally:
+        finish.set()
+        await asyncio.gather(*runtime.jobs)
+    assert state.commands[str(key)]["state"] == "interrupted"
+    assert state.commands[str(key)]["turn_id"] == "owned"
+    assert runtime.active_turn(target, "local") is None

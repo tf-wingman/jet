@@ -29,7 +29,7 @@ credentials and active turns scoped to the selected connection.
 | Connect | Verify account and host with `identity`. Open and close the protocol client in `connect`. Check authentication and report the version in `probe`. |
 | Browse | Return normalized threads using `summary()` from `directory`, `read`, `create` and `manage`. Return history entries with stable IDs, a user or assistant role and text. Supply a cursor when more rows are available. |
 | Models | Return an ID, display label and list of reasoning efforts per model. Return an empty list of efforts if the tool has no such setting. |
-| Send | Validate the thread before calling `stage()`. Report changes with `record()` and expose live reply text, pending decisions and the active turn ID on the turn. |
+| Send | Validate the thread before calling `stage()`. Call `record("running", turn_id=id)` when the tool acknowledges a turn. Update live reply text and decisions on the turn. Report the final state through `record()`. |
 | Recover | Use the original request key to look up the submission in `find_turn`. Return the observed status and references, or `None` when ownership is uncertain. |
 | Control | Only advertise actions that can be scoped to the active turn. Verify that a decision still belongs to that turn before sending an answer. |
 
