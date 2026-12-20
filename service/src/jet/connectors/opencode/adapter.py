@@ -63,7 +63,7 @@ class OpenCodeConnector(SshConnector[OpenCode]):
         items = await remote.list_models(canonical)
         return [
             {
-                "id": f"{item['providerID']}/{item['modelID']}",
+                "id": f"{item['providerID']}/{item['id']}",
                 "label": f"{item['name']} · {item['providerID']}",
                 "efforts": [],
             }

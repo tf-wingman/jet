@@ -1,9 +1,31 @@
+import json
 from uuid import UUID
 
 import httpx
 import pytest
 
+from jet.connectors.opencode.adapter import OpenCodeConnector
 from jet.connectors.opencode.client import OpenCode, OpenCodeError
+
+
+@pytest.mark.asyncio
+async def test_model_selection_uses_the_opencode_catalog_id_for_creation_and_prompts():
+    def serve(request):
+        if request.url.path == "/api/model":
+            model = {"id": "alias", "modelID": "upstream", "providerID": "test", "name": "Test"}
+            return httpx.Response(200, json={"data": [{**model, "enabled": True}]})
+        body = json.loads(request.content)
+        assert body["model"] == {"providerID": "test", "id": "alias"}
+        return httpx.Response(200, json={"data": body})
+
+    async with httpx.AsyncClient(
+        base_url="http://localhost", transport=httpx.MockTransport(serve)
+    ) as client:
+        remote = OpenCode(client, "2.6.4")
+        tool = OpenCodeConnector()
+        model = (await tool.models(remote, None, None))[0]["id"]
+        session = await tool.create(remote, "/work", "Test", UUID(int=1), model)
+        await remote.switch_model(session["id"], model)
 
 
 @pytest.mark.asyncio

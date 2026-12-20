@@ -170,4 +170,4 @@ def model_reference(model: str):
     provider, delimiter, name = model.partition("/")
     if not delimiter or not provider or not name:
         raise ValueError("Choose an OpenCode model with a provider and a model ID.")
-    return {"providerID": provider, "modelID": name}
+    return {"providerID": provider, "id": name}
