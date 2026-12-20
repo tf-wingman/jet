@@ -200,6 +200,45 @@ async def test_only_an_explicitly_finished_codex_turn_allows_a_new_start(session
         await send(remote, "thread", {"turn_id": "main"}, uuid4(), "follow", [])
 
 
+@pytest.mark.asyncio
+async def test_send_during_startup_survives_a_turn_ending_before_steer(session):
+    state, target, first = session
+    runtime = Runtime(state)
+    second = Codex(None)
+    second.read_thread = first.read_thread
+    second.resume = AsyncMock()
+    second.start = AsyncMock(return_value={"turn": {"id": "next"}})
+    second.list_turns = AsyncMock(return_value={"data": []})
+    connections = iter([first, second])
+
+    @asynccontextmanager
+    async def connect(source):
+        yield next(connections)
+
+    runtime.remote = connect
+    first.call.side_effect = CodexError({"message": "no active turn to steer"})
+    key = uuid4()
+    initial, follow, retry = await asyncio.gather(
+        runtime.send(target, "thread", uuid4(), "one", None, None),
+        runtime.send(target, "thread", key, "two", None, None),
+        runtime.send(target, "thread", key, "two", None, None),
+    )
+    try:
+        assert initial["turn_id"] == "main"
+        assert follow == retry == {"state": "running", "turn_id": "next"}
+        first.call.assert_awaited_once()
+        second.start.assert_awaited_once()
+        assert second.start.await_args.args == ("thread", "two", str(key))
+        # A late event from the old connection must not remove the replacement.
+        notify(first, "turn/completed", turn={"id": "main", "status": "completed"})
+        await asyncio.sleep(0)
+        assert runtime.active_turn(target, "thread")["key"] == key
+    finally:
+        notify(second, "turn/completed", turnId="next", turn={"id": "next", "status": "completed"})
+        await asyncio.wait_for(asyncio.gather(*runtime.jobs), 2)
+    assert state.commands[str(key)]["state"] == "completed"
+
+
 def test_opencode_one_idle_marker_completes_multiple_inputs_in_the_same_execution():
     messages = [
         {"type": "idle", "id": "new", "outcome": "failed"},
