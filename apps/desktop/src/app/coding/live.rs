@@ -1,18 +1,17 @@
 use super::*;
-use jet_client::coding::{CodingSnapshot, Decision, answer, control, events};
+use jet_client::coding::{CodingSnapshot, Decision, answer, events};
 use tokio::{sync::watch, time::sleep};
 use uuid::Uuid;
 
 #[derive(Clone)]
-enum Action {
-    Steer { turn_id: String, text: String },
-    Interrupt { turn_id: String },
-    Answer { decision: Decision, choice: String },
+struct Answer {
+    decision: Decision,
+    choice: String,
 }
 
 struct Pending {
     id: Uuid,
-    action: Action,
+    action: Answer,
     sending: bool,
 }
 
@@ -35,8 +34,6 @@ pub(super) struct Live {
     work: gtk::Box,
     working: gtk::Label,
     pub decisions: gtk::Box,
-    pub steer: gtk::Button,
-    pub interrupt: gtk::Button,
     pub recover: gtk::Button,
     pub connected: Cell<bool>,
     displayed_text: RefCell<String>,
@@ -71,16 +68,12 @@ impl Live {
         activity.append(&work);
         activity.append(&working);
         activity.append(&scroll);
-        let steer = gtk::Button::with_label("Steer turn");
-        let interrupt = gtk::Button::with_label("Interrupt turn");
-        let recover = gtk::Button::with_label("Recover action");
+        let recover = gtk::Button::with_label("Recover answer");
         Self {
             activity,
             work,
             working,
             decisions,
-            steer,
-            interrupt,
             recover,
             connected: Cell::new(false),
             displayed_text: RefCell::default(),
@@ -97,8 +90,6 @@ impl Live {
 
 impl Desktop {
     pub(super) fn wire_live(self: &Rc<Self>) {
-        self.on_click(&self.coding.live.steer, |app| app.turn_action(true));
-        self.on_click(&self.coding.live.interrupt, |app| app.turn_action(false));
         self.on_click(&self.coding.live.recover, |app| app.submit_action(None));
     }
 
@@ -238,29 +229,18 @@ impl Desktop {
         });
     }
 
-    pub(super) fn render_live_controls(
-        &self,
-        state: Option<&CodingState>,
-        target: Option<&Target>,
-    ) {
+    pub(super) fn render_live_controls(&self, target: Option<&Target>) {
         let live = &self.coding.live;
         let pending = live.pending.borrow();
         let action = target.and_then(|target| pending.get(target));
-        let offers =
-            |name: &str| state.is_some_and(|state| state.actions.iter().any(|value| value == name));
-        live.steer.set_visible(offers("steer"));
-        live.steer
-            .set_sensitive(action.is_none() && !self.coding.message().trim().is_empty());
-        live.interrupt.set_visible(offers("interrupt"));
-        live.interrupt.set_sensitive(action.is_none());
         live.recover.set_visible(action.is_some());
         live.recover
             .set_sensitive(action.is_some_and(|action| !action.sending));
         live.recover
             .set_label(if action.is_some_and(|action| action.sending) {
-                "Submitting action…"
+                "Submitting answer…"
             } else {
-                "Recover action"
+                "Recover answer"
             });
         let notices = live.notices.borrow();
         let notice = target.and_then(|target| notices.get(target));
@@ -316,37 +296,7 @@ impl Desktop {
         }
     }
 
-    fn turn_action(self: &Rc<Self>, steer: bool) {
-        let (Some(target), Some(state)) = (self.target(), self.coding.state.borrow().clone())
-        else {
-            return;
-        };
-        let Some(turn) = state.turn else {
-            return;
-        };
-        let name = if steer { "steer" } else { "interrupt" };
-        if !state.actions.iter().any(|action| action == name) {
-            return;
-        }
-        let action = if steer {
-            self.save_draft();
-            let text = self.coding.message();
-            if text.trim().is_empty() {
-                return;
-            }
-            Action::Steer {
-                turn_id: turn.request_id,
-                text,
-            }
-        } else {
-            Action::Interrupt {
-                turn_id: turn.request_id,
-            }
-        };
-        self.submit_action(Some((target, action)));
-    }
-
-    fn submit_action(self: &Rc<Self>, intent: Option<(Target, Action)>) {
+    fn submit_action(self: &Rc<Self>, intent: Option<(Target, Answer)>) {
         let (Some(target), Some(client)) = (self.target(), self.client.borrow().clone()) else {
             return;
         };
@@ -379,48 +329,16 @@ impl Desktop {
         self.render_composer();
         self.show_decisions();
         let instance = target.instance.clone();
-        let worker_action = action.clone();
         let job = self.runtime.spawn(async move {
-            match worker_action {
-                Action::Steer { turn_id, text } => {
-                    let receipt = control(&client, &instance, &turn_id, id, Some(&text)).await?;
-                    if receipt.instance_id != instance
-                        || receipt.request_id != turn_id
-                        || receipt.action != "steer"
-                    {
-                        anyhow::bail!("Jet returned a different turn control");
-                    }
-                    Ok((
-                        format!("Steer · {}", receipt.state),
-                        receipt.state != "delivered",
-                        None,
-                    ))
-                }
-                Action::Interrupt { turn_id } => {
-                    let receipt = control(&client, &instance, &turn_id, id, None).await?;
-                    if receipt.instance_id != instance
-                        || receipt.request_id != turn_id
-                        || receipt.action != "interrupt"
-                    {
-                        anyhow::bail!("Jet returned a different turn control");
-                    }
-                    Ok((
-                        format!("Interrupt · {}", receipt.state),
-                        !matches!(receipt.state.as_str(), "requested" | "delivered"),
-                        None,
-                    ))
-                }
-                Action::Answer { decision, choice } => {
-                    let delivered = answer(&client, &instance, &decision, id, &choice).await?;
-                    if delivered.id != decision.id
-                        || delivered.request_id != decision.request_id
-                        || !delivered.closed
-                    {
-                        anyhow::bail!("Jet returned a different decision");
-                    }
-                    Ok(("Answer recorded".into(), false, Some(delivered)))
-                }
+            let decision = action.decision;
+            let delivered = answer(&client, &instance, &decision, id, &action.choice).await?;
+            if delivered.id != decision.id
+                || delivered.request_id != decision.request_id
+                || !delivered.closed
+            {
+                anyhow::bail!("Jet returned a different decision");
             }
+            Ok(delivered)
         });
         let app = Rc::downgrade(self);
         gtk::glib::spawn_future_local(async move {
@@ -434,12 +352,10 @@ impl Desktop {
             let live = &app.coding.live;
             let current = app.target().as_ref() == Some(&target);
             let mut pending = live.pending.borrow_mut();
-            let mut clear_input = false;
             let notice = match response {
-                Ok((notice, attention, decision)) => {
+                Ok(decision) => {
                     pending.remove(&target);
                     if current
-                        && let Some(decision) = decision
                         && let Some(state) = app.coding.state.borrow_mut().as_mut()
                         && let Some(item) = state
                             .requests
@@ -448,15 +364,7 @@ impl Desktop {
                     {
                         *item = decision;
                     }
-                    if !attention
-                        && let Action::Steer { text, .. } = action
-                        && let Some(draft) = app.coding.drafts.borrow_mut().get_mut(&target)
-                        && draft.text == text
-                    {
-                        draft.text.clear();
-                        clear_input = current && app.coding.message() == text;
-                    }
-                    (notice, attention)
+                    ("Answer recorded".into(), false)
                 }
                 Err(error) => {
                     if error
@@ -473,9 +381,6 @@ impl Desktop {
             drop(pending);
             live.notices.borrow_mut().insert(target, notice);
             if current {
-                if clear_input {
-                    app.coding.input.buffer().set_text("");
-                }
                 app.render_composer();
                 app.show_decisions();
                 app.refresh_coding();
@@ -518,7 +423,7 @@ fn decision_row(app: &Rc<Desktop>, request: &Decision) -> gtk::Box {
         app.on_click(&button, move |app| {
             app.submit_action(Some((
                 target.clone(),
-                Action::Answer {
+                Answer {
                     decision: decision.clone(),
                     choice: choice.clone(),
                 },
@@ -542,7 +447,7 @@ fn decision_row(app: &Rc<Desktop>, request: &Decision) -> gtk::Box {
                 if !choice.trim().is_empty() {
                     app.submit_action(Some((
                         target.clone(),
-                        Action::Answer {
+                        Answer {
                             decision: decision.clone(),
                             choice,
                         },

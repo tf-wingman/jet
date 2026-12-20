@@ -218,9 +218,18 @@ pub struct Working {
 }
 
 impl CodingState {
+    pub fn queued_notice(&self) -> Option<String> {
+        self.queued_message.as_deref().map(|text| {
+            let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            format!("Queued · {line}")
+        })
+    }
+
     pub fn observation_changed(&self, previous: Option<&Self>) -> bool {
         self.observed_revision.as_ref()
             != previous.and_then(|state| state.observed_revision.as_ref())
+            || self.input_revision.as_ref()
+                != previous.and_then(|state| state.input_revision.as_ref())
     }
 
     pub fn working(&self) -> Option<Working> {
@@ -332,6 +341,25 @@ mod tests {
         assert_eq!(external.working().unwrap().label, "Needs input");
         assert!(idle.observation_changed(Some(&external)));
         assert!(idle.working().is_none());
+    }
+
+    #[test]
+    fn follow_up_refreshes_history_without_restarting_work() {
+        let mut state: CodingState = serde_json::from_str(
+            r#"{"actions":["send"],"turn":{"request_id":"one","instance_id":"a","state":"running"},
+            "started_at_ms":42,"queued_message":"Also\ncheck tests"}"#,
+        )
+        .unwrap();
+        let before = state.clone();
+        assert_eq!(
+            state.queued_notice().as_deref(),
+            Some("Queued · Also check tests")
+        );
+        state.input_revision = Some("second".into());
+        state.queued_message = None;
+        assert!(state.observation_changed(Some(&before)));
+        assert!(state.queued_notice().is_none());
+        assert_eq!(state.working(), before.working());
     }
 
     #[test]

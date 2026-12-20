@@ -27,7 +27,7 @@ use jet_terminal::{
     text::{TextInput, inert},
     theme::{ColorDepth, THEMES},
 };
-use live::{Control, Dialog, Live, Pending, Receipt, Update};
+use live::{Dialog, Live, Pending, Receipt, Update};
 use model::{Conversation, Instance, page_path};
 use ratatui::{layout::Position, widgets::ListState};
 use session::{LastThread, Options, ThemePicker};
@@ -66,7 +66,6 @@ enum Action {
     ToggleFile,
     FileMode,
     Settings,
-    Control(Control, String),
     Decisions(String),
     RetryControl,
     LiveForm(FormAction),
@@ -535,6 +534,8 @@ impl App {
             self.live.refresh_history = true;
         }
         if let Some(receipt) = latest
+            && !matches!(receipt.state.as_str(), "pending" | "failed" | "uncertain")
+            && self.write.is_none()
             && let Some(scope) = self.scope()
             && self
                 .drafts
@@ -924,28 +925,15 @@ impl App {
             }
             if let Some(state) = &self.coding
                 && let Some(turn) = &state.turn
+                && !state.requests.is_empty()
             {
-                if self.has_action("steer") {
-                    commands.push((
-                        "Steer turn",
-                        Action::Control(Control::Steer, turn.request_id.clone()),
-                    ));
-                }
-                if self.has_action("interrupt") {
-                    commands.push((
-                        "Interrupt turn",
-                        Action::Control(Control::Interrupt, turn.request_id.clone()),
-                    ));
-                }
-                if !state.requests.is_empty() {
-                    commands.push(("Turn requests", Action::Decisions(turn.request_id.clone())));
-                }
+                commands.push(("Turn requests", Action::Decisions(turn.request_id.clone())));
             }
             if self
                 .scope()
                 .is_some_and(|scope| self.pending_control.contains_key(&scope))
             {
-                commands.push(("Retry turn control", Action::RetryControl));
+                commands.push(("Retry answer", Action::RetryControl));
             }
             commands.push(("Thread details", Action::Details));
         }
@@ -1027,7 +1015,6 @@ impl App {
             Action::ToggleFile => self.preview.toggle(),
             Action::FileMode => self.preview.mode(),
             Action::Settings => self.model_settings_form(),
-            Action::Control(control, id) => self.control_dialog(control, Some(&id)),
             Action::Decisions(id) => self.decisions_dialog(Some(&id)),
             Action::RetryControl => self.retry_control(),
             Action::LiveForm(action) => self.live_form_action(action, column, width),
@@ -1234,8 +1221,6 @@ impl App {
             KeyCode::Char('i') if self.reading => self.action(Action::Compose, 0, 0),
             KeyCode::Char('a') if self.reading => self.action(Action::Attach, 0, 0),
             KeyCode::Char('o') if self.reading => self.action(Action::Settings, 0, 0),
-            KeyCode::Char('s') if self.reading => self.control_dialog(Control::Steer, None),
-            KeyCode::Char('b') if self.reading => self.control_dialog(Control::Interrupt, None),
             KeyCode::Char('d') if self.reading => self.decisions_dialog(None),
             KeyCode::Char('u') if self.reading => self.action(Action::RetryControl, 0, 0),
             KeyCode::Char('x') if self.reading => {

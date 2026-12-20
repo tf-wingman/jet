@@ -95,7 +95,8 @@ impl Composer {
         let live = live::Live::new();
         container.append(&live.decisions);
         container.append(&status);
-        container.append(&buttons(&[&live.steer, &live.interrupt, &live.recover]));
+        live.recover.set_halign(gtk::Align::Start);
+        container.append(&live.recover);
         let surface = gtk::Box::new(gtk::Orientation::Vertical, 0);
         surface.add_css_class("coding-composer");
         surface.set_vexpand(false);
@@ -371,6 +372,8 @@ impl Desktop {
             && let Some(notice) = turn.notice()
         {
             (notice, turn.error_code.is_some())
+        } else if let Some(message) = state.as_ref().and_then(CodingState::queued_notice) {
+            (message, false)
         } else {
             (String::new(), false)
         };
@@ -383,7 +386,7 @@ impl Desktop {
             turn.paused = true;
         }
         self.working.update(working);
-        self.render_live_controls(state.as_ref(), target.as_ref());
+        self.render_live_controls(target.as_ref());
         let files = draft
             .map(|draft| {
                 draft
@@ -430,7 +433,7 @@ impl Desktop {
         self.coding.model.set_visible(tunable.is_some());
         self.coding
             .model
-            .set_sensitive(send_allowed && !pending && !sending && !uploading);
+            .set_sensitive(send_allowed && working.is_none() && !pending && !sending && !uploading);
         if let Some(instance) = tunable {
             self.coding.model.set_label(&format!(
                 "{} · {} · {}",
@@ -546,9 +549,6 @@ impl Desktop {
         drop(drafts);
         if current {
             if accepted {
-                if let Some(state) = self.coding.state.borrow_mut().as_mut() {
-                    state.actions.retain(|action| action != "send");
-                }
                 self.coding.input.buffer().set_text("");
                 self.load_transcript(None);
             }

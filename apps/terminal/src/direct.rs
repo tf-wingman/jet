@@ -341,7 +341,9 @@ impl Creation {
 
 impl App {
     pub(super) fn model_settings_available(&self) -> bool {
-        self.can_send() && self.draft().is_none_or(|draft| draft.pending.is_none())
+        self.can_send()
+            && !self.active_turn()
+            && self.draft().is_none_or(|draft| draft.pending.is_none())
     }
 
     pub(super) fn model_settings_form(&mut self) {
@@ -537,6 +539,9 @@ impl App {
                         self.poll_at = Some(Instant::now());
                     }
                     self.load_transcript(Direction::First);
+                    if self.rail.is_none() && self.form.is_none() && self.live_dialog.is_none() {
+                        self.compose();
+                    }
                 }
             }
             WriteReply::Sent(scope, Err(error)) => {

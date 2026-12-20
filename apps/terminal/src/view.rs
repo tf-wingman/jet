@@ -1,6 +1,6 @@
 mod preview;
 mod status;
-use crate::{Action, App, live::Control, markdown::Accent, model, timeline::Tone};
+use crate::{Action, App, markdown::Accent, model, timeline::Tone};
 use jet_client::coding::highlight::{Ink, Palette as ReplyPalette};
 use jet_terminal::{
     form::{Form, FormAction},
@@ -244,8 +244,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, colors: SessionPalette) {
                 Line::from("p          Thread details"),
                 Line::from("Ctrl-P     Commands, including local and SSH setup"),
                 Line::from("o          Change model and reasoning (idle thread)"),
-                Line::from("s / b      Steer / Interrupt active turn"),
-                Line::from("d / u      Requests / Retry control"),
+                Line::from("d / u      Requests / Retry answer"),
                 Line::from("c          Reconnect to Jet"),
                 Line::from(",          Preferences and status theme"),
                 Line::from(format!("t          Next theme · {}", app.settings.theme)),
@@ -900,33 +899,20 @@ fn turn_buttons(app: &App) -> Vec<(&'static str, Action)> {
     let mut buttons = vec![];
     if let Some(state) = &app.coding
         && let Some(turn) = &state.turn
+        && !state.requests.is_empty()
     {
-        if app.has_action("steer") {
-            buttons.push((
-                "[s Steer]",
-                Action::Control(Control::Steer, turn.request_id.clone()),
-            ));
-        }
-        if app.has_action("interrupt") {
-            buttons.push((
-                "[b Interrupt]",
-                Action::Control(Control::Interrupt, turn.request_id.clone()),
-            ));
-        }
-        if !state.requests.is_empty() {
-            let label = if app.has_action("answer") {
-                "[d Answer]"
-            } else {
-                "[d Decisions]"
-            };
-            buttons.insert(0, (label, Action::Decisions(turn.request_id.clone())));
-        }
+        let label = if app.has_action("answer") {
+            "[d Answer]"
+        } else {
+            "[d Decisions]"
+        };
+        buttons.push((label, Action::Decisions(turn.request_id.clone())));
     }
     if app
         .scope()
         .is_some_and(|scope| app.pending_control.contains_key(&scope))
     {
-        buttons.push(("[u Retry control]", Action::RetryControl));
+        buttons.push(("[u Retry answer]", Action::RetryControl));
     }
     buttons
 }
@@ -956,6 +942,7 @@ fn composer(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette
     let pending = app.draft().is_some_and(|draft| draft.pending.is_some());
     let focused = app.composing;
     let can_send = app.can_send();
+    let queued = app.coding.as_ref().and_then(|state| state.queued_notice());
     let editor = Palette {
         background: colors.composer,
         ..palette
@@ -982,6 +969,13 @@ fn composer(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette
         frame.render_widget(
             Paragraph::new("╵").style(palette.base().fg(colors.rule)),
             Rect::new(area.x, bottom.y, 1, 1),
+        );
+    }
+    if let Some(queued) = queued {
+        frame.render_widget(
+            Paragraph::new(cell(&queued, rows[0].width.into()))
+                .style(editor.base().fg(palette.muted)),
+            rows[0],
         );
     }
     let metadata = app.current().map(|instance| {

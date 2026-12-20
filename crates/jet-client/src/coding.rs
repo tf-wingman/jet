@@ -22,6 +22,8 @@ use uuid::Uuid;
 pub struct CodingState {
     pub started_at_ms: Option<u64>,
     pub observed_revision: Option<String>,
+    pub input_revision: Option<String>,
+    pub queued_message: Option<String>,
     #[serde(default)]
     pub waiting_for_input: bool,
     pub actions: Vec<String>,
@@ -124,37 +126,6 @@ pub async fn events(
     bail!("Coding event stream disconnected")
 }
 
-#[derive(Clone, Debug, Deserialize)]
-pub struct ControlReceipt {
-    pub instance_id: String,
-    pub request_id: String,
-    pub action: String,
-    pub state: String,
-    pub input_entry_id: Option<String>,
-}
-
-pub async fn control(
-    client: &ServiceClient,
-    instance: &str,
-    request_id: &str,
-    key: Uuid,
-    text: Option<&str>,
-) -> Result<ControlReceipt> {
-    let (action, body) = match text {
-        Some(text) => ("steer", json!({"text": text})),
-        None => ("interrupt", json!({})),
-    };
-    client
-        .command(
-            Method::POST,
-            &format!("instances/{instance}/turns/{request_id}/{action}"),
-            &body,
-            &key.to_string(),
-            None,
-        )
-        .await
-}
-
 pub async fn answer(
     client: &ServiceClient,
     instance: &str,
@@ -199,7 +170,7 @@ impl PendingInput {
     }
 
     pub async fn send(&self, client: &ServiceClient, instance: &str) -> Result<TurnReceipt> {
-        client
+        let receipt = client
             .command(
                 Method::POST,
                 &format!("instances/{instance}/turns"),
@@ -207,13 +178,22 @@ impl PendingInput {
                 &self.request_id.to_string(),
                 None,
             )
-            .await
+            .await?;
+        Self::confirmed(receipt)
     }
 
     pub async fn receipt(&self, client: &ServiceClient, instance: &str) -> Result<TurnReceipt> {
-        client
+        let receipt = client
             .get(&format!("instances/{instance}/turns/{}", self.request_id))
-            .await
+            .await?;
+        Self::confirmed(receipt)
+    }
+
+    fn confirmed(receipt: TurnReceipt) -> Result<TurnReceipt> {
+        if receipt.state == "uncertain" {
+            bail!("The tool did not confirm this message. Recover the send to check its status.");
+        }
+        Ok(receipt)
     }
 }
 
@@ -451,6 +431,9 @@ mod tests {
         }))
         .unwrap();
         assert!(receipt.notice().is_none());
+        assert!(PendingInput::confirmed(receipt.clone()).is_ok());
+        receipt.state = "uncertain".into();
+        assert!(PendingInput::confirmed(receipt.clone()).is_err());
         receipt.state = "interrupted".into();
         assert_eq!(receipt.notice().as_deref(), Some("Turn interrupted"));
         receipt.state = "failed".into();
