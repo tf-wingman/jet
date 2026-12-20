@@ -160,17 +160,21 @@ async def test_steer_files_survive_until_completion_and_lost_ack_never_replays(s
 @pytest.mark.asyncio
 async def test_shared_daemon_accepts_input_without_resuming_the_other_client(session):
     _, target, remote = session
+    key = uuid4()
+    message = {"type": "userMessage", "clientId": str(key)}
     remote.read_thread.return_value["status"] = {"type": "active"}
     remote.list_turns.side_effect = [
         {"data": [{"status": "inProgress", "id": "main", "startedAt": 123}]},
-        {"data": [{"status": "completed", "id": "main"}]},
+        {"data": [{"status": "completed", "id": "main", "items": [message]}]},
         {"data": [{"status": "completed", "id": "main"}]},
     ]
-    turn = {"key": uuid4(), "text": "follow", "started_at_ms": 999}
+    turn = {"key": key, "text": "follow", "started_at_ms": 999, "waiting": {}}
     states = []
 
     def record(status, **values):
         states.append(status)
+        if status == "running":
+            assert turn["waiting"] == {key: "follow"}
         turn.update(values)
 
     await target.connector.run(
@@ -178,6 +182,8 @@ async def test_shared_daemon_accepts_input_without_resuming_the_other_client(ses
     )
     assert states == ["running", "completed"]
     assert turn["started_at_ms"] == 123000
+    assert not turn["waiting"]
+    assert turn["input_revision"] == str(key)
     assert remote.call.await_args.args[0] == "turn/steer"
     remote.resume.assert_not_awaited()
     remote.start.assert_not_awaited()

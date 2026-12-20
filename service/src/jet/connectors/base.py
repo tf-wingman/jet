@@ -34,14 +34,18 @@ class ObservedTurn:
     steerable_id: str | None = None
 
 
+def queue_input(turn, key, text, attachments):
+    turn["waiting"][key] = (text.strip() or attachments[0][1])[:160]
+
+
 def input_delivered(turn, key):
     """A provider has moved a pending message into the transcript."""
-    if key == turn.get("key") and not turn.get("input_revision"):
-        turn["input_revision"] = str(key)
-    elif key in turn.get("waiting", {}):
+    if key in turn.get("waiting", {}):
         del turn["waiting"][key]
         turn["input_revision"] = str(key)
         turn["reply"] = ""
+    elif key == turn.get("key") and not turn.get("input_revision"):
+        turn["input_revision"] = str(key)
 
 
 class Connector[Remote](ABC):

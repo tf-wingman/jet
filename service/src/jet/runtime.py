@@ -12,7 +12,7 @@ import httpx
 
 from . import preview, ssh, work
 from .attachments import Files
-from .connectors.base import ConnectorError, Disconnected, ObservedTurn
+from .connectors.base import ConnectorError, Disconnected, ObservedTurn, queue_input
 from .state import Conflict, SshSettings, State, Target
 
 
@@ -241,8 +241,7 @@ class Runtime:
             if turn["state"] not in ("running", "queued"):
                 return files
             # Delivery can be reported on the event stream before the RPC returns.
-            if not turn.get("observed"):
-                turn["waiting"][key] = (text.strip() or files[0][1])[:160]
+            queue_input(turn, key, text, files)
             accepted = await target.connector.steer(turn["remote"], thread, turn, key, text, files)
             if accepted is None:
                 # Only an explicit refusal because work ended permits a new start.

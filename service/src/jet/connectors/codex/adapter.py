@@ -5,7 +5,14 @@ from uuid import UUID, uuid5
 
 from ...state import Conflict
 from ...work import command, excerpt, files, status
-from ..base import ObservedTurn, SshConnector, input_delivered, selected_choice, summary
+from ..base import (
+    ObservedTurn,
+    SshConnector,
+    input_delivered,
+    queue_input,
+    selected_choice,
+    summary,
+)
 from .client import Codex, CodexDisconnected, CodexError
 
 
@@ -125,6 +132,7 @@ class CodexConnector(SshConnector[Codex]):
             ):
                 turn["started_at_ms"] = observed.started_at_ms or turn["started_at_ms"]
                 turn["observed"] = observed
+                queue_input(turn, key, turn["text"], attachments)
                 record("running", turn_id=turn_id)
                 await follow_external(remote, thread, turn, record)
                 return
@@ -183,13 +191,19 @@ class CodexConnector(SshConnector[Codex]):
         }
 
 
-async def observed_turn(remote: Codex, thread: dict) -> ObservedTurn | None:
+async def observed_turn(remote: Codex, thread: dict, *, tracking=None) -> ObservedTurn | None:
     status = thread.get("status", {})
     if status.get("type") not in ("active", "notLoaded"):
         return None
     # Read without resuming, subscribing to approvals, or taking ownership.
-    page = await remote.list_turns(thread["id"], limit=1, view="summary")
+    # The summary may omit later user messages. Check the full current turn
+    # only while waiting for delivery on a connection without a subscription.
+    pending = tracking and tracking["waiting"]
+    page = await remote.list_turns(thread["id"], limit=1, view="full" if pending else "summary")
     latest = next(iter(page["data"]), {})
+    if pending and latest.get("id") == tracking["turn_id"]:
+        for item in latest.get("items", []):
+            record_user_input(tracking, item)
     live = latest.get("status") == "inProgress"
     if status["type"] == "notLoaded" and not live:
         # A different app-server reconstructs an unfinished rollout as interrupted.
@@ -219,9 +233,17 @@ async def observed_turn(remote: Codex, thread: dict) -> ObservedTurn | None:
     )
 
 
+def record_user_input(turn, item):
+    if item.get("type") == "userMessage" and (client_id := item.get("clientId")):
+        try:
+            input_delivered(turn, UUID(client_id))
+        except ValueError:
+            pass  # Other clients can use arbitrary client IDs.
+
+
 async def follow_external(remote, thread, turn, record):
     while True:
-        observed = await observed_turn(remote, await remote.read_thread(thread))
+        observed = await observed_turn(remote, await remote.read_thread(thread), tracking=turn)
         if not observed or observed.steerable_id != turn["turn_id"]:
             page = await remote.list_turns(thread)
             for entry in page["data"]:
@@ -249,13 +271,8 @@ async def follow_codex(remote: Codex, native_id: str, turn: dict):
         owner = params.get("turnId") or params.get("turn", {}).get("id")
         if owner != turn["turn_id"] and method != "serverRequest/resolved":
             continue
-        if method == "item/started" and params["item"]["type"] == "userMessage":
-            client_id = params["item"].get("clientId")
-            if client_id:
-                try:
-                    input_delivered(turn, UUID(client_id))
-                except ValueError:
-                    pass  # Other clients can use arbitrary client IDs.
+        if method == "item/started":
+            record_user_input(turn, params["item"])
         elif method == "item/agentMessage/delta":
             turn["reply"] = (turn["reply"] + params["delta"])[-131072:]
         elif method == "turn/completed":
