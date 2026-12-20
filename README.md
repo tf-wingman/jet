@@ -134,10 +134,17 @@ Jet keeps the timer running when you reopen the thread. **Needs input** pauses
 the animation until you answer. The moving trail shows that work is ongoing.
 It does not predict how much time remains.
 
-Open a Codex thread started in another client to follow its work in Jet.
-Jet refreshes the transcript as Codex saves updates. Handle approvals,
-steering and cancellation in the client that started the turn. Jet enables
-sending again when the turn finishes.
+Use **Send** for both new prompts and follow-ups. The web and desktop apps
+also accept **Ctrl+Enter**. In the terminal, use **Ctrl+S**. If the tool is
+working, Jet sends the message to the active turn. A **Queued** preview
+shows the next follow-up until the tool adds it to the conversation. You
+can keep typing while a command finishes. Answer approvals and forms
+through their own prompts.
+
+Jet can also send a follow-up to a turn started by another client on the
+same Codex app-server or OpenCode server. If a separate Codex CLI process
+owns the turn, Jet can follow its saved progress but cannot send it input.
+Use that CLI to steer the turn or keep a draft in Jet until it finishes.
 
 For a separate Codex CLI session, the daemon can report an unfinished turn
 as interrupted. Jet checks whether the session file is still open on the

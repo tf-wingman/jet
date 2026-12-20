@@ -33,6 +33,7 @@ credentials and active turns scoped to the selected connection.
 | Observe | Optionally implement `observe(remote, thread)` to report an `ObservedTurn` for external work, or `None` when idle. Change its revision when history changes. Observation must leave approvals and turn ownership with the original client. |
 | Models | Return an ID, display label and list of reasoning efforts per model. Return an empty list of efforts if the tool has no such setting. |
 | Send | Validate the thread before calling `stage()`. Call `record("running", turn_id=id)` when the tool acknowledges a turn. Update live reply text and decisions on the turn. Report the final state through `record()`. |
+| Follow up | Implement `steer(remote, thread, turn, key, text, attachments)` if the tool accepts input while working. Submit to its native input queue and return the acknowledged turn or message ID. Call `input_delivered(turn, key)` when the provider shows that message in context. |
 | Recover | Use the original request key to look up the submission in `find_turn`. Return the observed status and references, or `None` when ownership is uncertain. |
 | Control | Only advertise actions that can be scoped to the active turn. Verify that a decision still belongs to that turn before sending an answer. |
 
@@ -45,4 +46,15 @@ and `ConnectorError` on explicit tool errors.
 The adapter sets `default_port` and `password_required` to control connection
 fields. Set `native_archive` only when the tool can archive, restore and list
 archived threads. Otherwise Jet keeps visibility in its local settings.
-`actions` currently supports `interrupt` and `steer`. A tool may offer neither.
+
+Jet serializes submissions per connection and thread. A follow-up gets its
+own request key and shares the active turn's connection and lifetime. Return
+`None` from `steer` only when the provider confirms that the turn ended and
+the message was never accepted. Jet can then start a new turn with the same
+key and staged files. Raise `Disconnected` if delivery is uncertain.
+
+For work started outside Jet, set `ObservedTurn.steerable_id` only if the
+connected runtime can accept input for that exact turn. Recheck ownership in
+`run` before writing. Leave it unset for history-only sessions. The optional
+`actions` list describes the older control API. Clients use the `send`
+capability in the current thread snapshot for all messages.
