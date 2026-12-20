@@ -183,9 +183,8 @@ class Codex:
         result = await self.call("thread/resume", {"threadId": thread_id, "excludeTurns": True})
         return self.check_thread(result, thread_id, cwd)
 
-    async def start(
-        self, thread_id: str, text: str, key: str, *, model=None, effort=None, attachments=()
-    ):
+    @staticmethod
+    def user_input(text, attachments):
         items = [{"type": "text", "text": text, "text_elements": []}] if text else []
         if attachments:
             items.append(
@@ -195,9 +194,14 @@ class Codex:
                     "text_elements": [],
                 }
             )
+        return items
+
+    async def start(
+        self, thread_id: str, text: str, key: str, *, model=None, effort=None, attachments=()
+    ):
         params = {
             "threadId": thread_id,
-            "input": items,
+            "input": self.user_input(text, attachments),
             "clientUserMessageId": key,
         }
         if model:
@@ -209,16 +213,19 @@ class Codex:
     async def interrupt(self, thread_id: str, turn_id: str):
         return await self.call("turn/interrupt", {"threadId": thread_id, "turnId": turn_id})
 
-    async def steer(self, thread_id: str, turn_id: str, text: str, key: str):
-        return await self.call(
+    async def steer(self, thread_id: str, turn_id: str, text: str, key: str, *, attachments=()):
+        result = await self.call(
             "turn/steer",
             {
                 "threadId": thread_id,
                 "expectedTurnId": turn_id,
-                "input": [{"type": "text", "text": text, "text_elements": []}],
+                "input": self.user_input(text, attachments),
                 "clientUserMessageId": key,
             },
         )
+        if result.get("turnId") != turn_id:
+            raise CodexDisconnected("Codex did not confirm the expected turn.")
+        return result
 
     @staticmethod
     def check_thread(result: dict, thread_id: str, cwd: str | None = None):

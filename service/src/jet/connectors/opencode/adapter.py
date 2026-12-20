@@ -9,7 +9,7 @@ import httpx
 
 from ...state import Conflict
 from ...work import command, excerpt, files, status
-from ..base import SshConnector, selected_choice, summary
+from ..base import SshConnector, input_delivered, selected_choice, summary
 from .client import OpenCode, OpenCodeError, model_reference
 
 
@@ -81,10 +81,20 @@ class OpenCodeConnector(SshConnector[OpenCode]):
             {"answer": form_answer(choice)} if kind == "form" else selected_choice(decision, choice)
         )
         page = await remote.list_messages(thread)
-        if current_open_prompt(page["data"]) != turn_id:
+        if current_open_prompt(page["data"]) != decision.get("prompt_id", turn_id):
             return False
         await remote.answer(thread, kind, decision["native_id"], response)
         return True
+
+    async def steer(self, remote, thread, turn, key, text, attachments):
+        message_id = "msg_" + key.hex
+        turn["prompts"][message_id] = key
+        try:
+            await remote.prompt(thread, text, key, attachments=attachments)
+        except (Exception, asyncio.CancelledError):
+            del turn["prompts"][message_id]
+            raise
+        return message_id
 
     async def run(self, remote, thread, turn, model, effort, stage, record):
         key = turn["key"]
@@ -94,6 +104,7 @@ class OpenCodeConnector(SshConnector[OpenCode]):
             if model and not await remote.active(thread):
                 await remote.switch_model(thread, model)
             attachments = await stage()
+            turn["prompts"] = {"msg_" + key.hex: key}
             ready = asyncio.Event()
             events = asyncio.create_task(
                 follow_opencode(remote, thread, "msg_" + key.hex, turn, ready)
@@ -109,19 +120,30 @@ class OpenCodeConnector(SshConnector[OpenCode]):
                     page = await remote.list_messages(thread)
                     messages = page["data"]
                     is_active = await remote.active(thread)
-                    owned_execution = is_active and current_open_prompt(messages) == message_id
+                    current = current_open_prompt(messages)
+                    owned_execution = is_active and current in turn["prompts"]
                     if owned_execution and turn["state"] == "queued":
                         record("running")
                     if owned_execution:
+                        # Recover delivery when the event feed missed it.
+                        for item in reversed(messages):
+                            if item["id"] in turn["prompts"]:
+                                input_delivered(turn, turn["prompts"][item["id"]])
                         turn["decisions"] = await opencode_decisions(
                             remote, thread, key, turn["decisions"]
                         )
+                        for decision in turn["decisions"].values():
+                            decision["prompt_id"] = current
                     else:
                         turn["decisions"] = {}
-                    if resolved := open_turn_result(messages, message_id):
-                        status, references = resolved
-                        record(status, **references)
-                        break
+                    async with turn["lock"]:
+                        # A newly admitted prompt can still be in the inbox
+                        # when the previous execution's idle marker arrives.
+                        latest = next(reversed(turn["prompts"]))
+                        if resolved := open_turn_result(messages, latest):
+                            status, references = resolved
+                            record(status, output_entry_id=references["output_entry_id"])
+                            break
                     await asyncio.sleep(1.5)
         finally:
             if events is not None:
@@ -141,7 +163,7 @@ class OpenCodeConnector(SshConnector[OpenCode]):
                 found = open_turn_result(messages, message_id)
                 if found is not None:
                     return found
-                if current_open_prompt(messages) == message_id and await remote.active(thread):
+                if await remote.active(thread):
                     return "running", {"turn_id": message_id}
                 break
             cursor = page["cursor"]["next"]
@@ -232,9 +254,10 @@ def open_turn_result(messages, message_id):
         return None
     result = []
     for item in reversed(messages[:prompt_index]):
-        if item.get("type") == "user":
-            break
         result.append(item)
+        # One execution may contain several user messages before a single idle marker.
+        if item.get("type") == "idle":
+            break
     completion = next((item for item in result if item["type"] == "idle"), None)
     if completion is None:
         return None
@@ -248,7 +271,7 @@ def open_turn_result(messages, message_id):
 
 
 async def follow_opencode(remote: OpenCode, thread: str, message_id: str, turn: dict, ready):
-    """Read live deltas only after OpenCode delivers this exact inbox item."""
+    """Keep one stream across all prompts admitted to this execution."""
     delivered = False
     try:
         async for event in remote.events():
@@ -259,9 +282,11 @@ async def follow_opencode(remote: OpenCode, thread: str, message_id: str, turn: 
             if data.get("sessionID") != thread:
                 continue
             if kind == "session.inbox.delivered":
-                if delivered and data.get("inboxID") != message_id:
-                    break
-                delivered = data.get("inboxID") == message_id
+                inbox_id = data.get("inboxID")
+                key = turn.get("prompts", {}).get(inbox_id)
+                delivered = inbox_id == message_id or key is not None
+                if key is not None:
+                    input_delivered(turn, key)
             if not delivered:
                 continue
             if kind == "session.text.delta":
@@ -271,7 +296,7 @@ async def follow_opencode(remote: OpenCode, thread: str, message_id: str, turn: 
                 "session.execution.failed",
                 "session.execution.interrupted",
             ):
-                break
+                delivered = False
     except httpx.TransportError, OpenCodeError, ValueError:
         # The durable message window determines the result even when live events are lost.
         pass

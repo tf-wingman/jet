@@ -40,6 +40,7 @@ class Runtime:
         self.stopping = asyncio.Event()
         self.jobs = set()
         self.settings_locks = WeakValueDictionary()
+        self.send_locks = WeakValueDictionary()
         self.work_reports = OrderedDict()
 
     async def probe(self, settings: SshSettings):
@@ -174,6 +175,13 @@ class Runtime:
     ):
         if not text.strip() and not attachments:
             raise ValueError("Enter a message or attach a file.")
+        # Serialize admission, not execution. A second client may send before
+        # the first has received a provider turn ID, or while it stages files.
+        lock = self.send_locks.setdefault((target.id, thread), asyncio.Lock())
+        async with lock:
+            return await self.submit(target, thread, key, text, model, effort, attachments, lock)
+
+    async def submit(self, target, thread, key, text, model, effort, attachments, lock):
         settings = self.state.settings(target.id, thread)
         model = model or settings.get("model")
         effort = effort or settings.get("effort")
@@ -182,18 +190,27 @@ class Runtime:
             payload.append([attachment.model_dump() for attachment in attachments])
         scope = (target.id, thread)
         active = self.turns.get(scope)
-        if active is not None:
-            if active["key"] == key and active["text"] == text:
-                self.state.reserve(target.id, key, "send", payload)
-                return {"state": active["state"], "turn_id": active.get("turn_id")}
-            raise Conflict("This thread already has an unsettled turn.")
         previous, fresh = self.state.reserve(target.id, key, "send", payload)
         if not fresh:
-            return await self.reconcile(key, previous)
+            result = await self.reconcile(key, previous)
+            return self.send_result(result)
         try:
             inputs = self.files.bind(target, thread, attachments)
         except ValueError as error:
-            return self.state.settle(key, "rejected", message=str(error))
+            return self.send_result(self.state.settle(key, "rejected", message=str(error)))
+        staged = None
+        if active and active["state"] in ("pending", "queued", "running"):
+            if not target.connector.steer:
+                return self.send_result(
+                    self.state.settle(
+                        key, "rejected", message="Wait for the current turn to finish."
+                    )
+                )
+            await active["ready"].wait()
+            if active["state"] in ("queued", "running"):
+                staged = await self.follow_up(target, thread, active, key, text, inputs)
+                if staged is None:
+                    return self.send_result(self.state.commands[str(key)])
         turn = self.turns[scope] = {
             "key": key,
             "started_at_ms": int(datetime.fromisoformat(previous["created_at"]).timestamp() * 1000),
@@ -201,11 +218,46 @@ class Runtime:
             "state": "pending",
             "reply": "",
             "decisions": {},
+            "ready": asyncio.Event(),
+            "lock": lock,
+            "followups": [],
+            "waiting": {},
         }
-        job = asyncio.create_task(self.run_turn(target, thread, turn, model, effort, inputs))
+        job = asyncio.create_task(
+            self.run_turn(target, thread, turn, model, effort, inputs, staged)
+        )
         self.jobs.add(job)
         job.add_done_callback(self.jobs.discard)
-        return {"state": "pending"}
+        await turn["ready"].wait()
+        return self.send_result(self.state.commands[str(key)])
+
+    @staticmethod
+    def send_result(record):
+        return {name: record[name] for name in ("state", "turn_id", "message") if name in record}
+
+    async def follow_up(self, target, thread, turn, key, text, inputs):
+        try:
+            files = await self.stage_inputs(target, key, inputs)
+            if turn["state"] not in ("running", "queued"):
+                return files
+            # Delivery can be reported on the event stream before the RPC returns.
+            if not turn.get("observed"):
+                turn["waiting"][key] = (text.strip() or files[0][1])[:160]
+            accepted = await target.connector.steer(turn["remote"], thread, turn, key, text, files)
+            if accepted is None:
+                # Only an explicit refusal because work ended permits a new start.
+                return files
+            turn["followups"].append(key)
+            self.state.settle(key, "running", turn_id=accepted)
+        except (ConnectorError, ValueError, Conflict, ssh.SshError) as error:
+            uncertain = isinstance(error, ConnectorError) and error.status >= 500
+            self.state.settle(key, "uncertain" if uncertain else "rejected", message=str(error))
+            await self.release_inputs(target, key)
+        except Disconnected, httpx.TransportError, OSError, TimeoutError, KeyError, TypeError:
+            self.state.settle(key, "uncertain", message="The tool did not confirm the message.")
+        finally:
+            if key not in turn["followups"]:
+                turn["waiting"].pop(key, None)
 
     async def reconcile(self, key: UUID, record: dict):
         if record.get("operation") != "send":
@@ -271,10 +323,12 @@ class Runtime:
         record = self.state.commands[str(key)]
         self.state.settle(key, record["state"], attachment_directory=None)
 
-    async def run_turn(self, target, thread, turn, model, effort, inputs):
+    async def run_turn(self, target, thread, turn, model, effort, inputs, staged=None):
         key = turn["key"]
 
         async def stage():
+            if staged is not None:
+                return staged
             return await self.stage_inputs(target, key, inputs)
 
         def record(status, **details):
@@ -282,11 +336,18 @@ class Runtime:
             if "turn_id" in details:
                 turn["turn_id"] = details["turn_id"]
             self.state.settle(key, status, **details)
+            turn["ready"].set()
 
         try:
             async with self.remote(target) as remote:
                 turn["remote"] = remote
-                await target.connector.run(remote, thread, turn, model, effort, stage, record)
+                try:
+                    await target.connector.run(remote, thread, turn, model, effort, stage, record)
+                finally:
+                    # Let an in-flight follow-up receive its own acknowledgement.
+                    if turn["ready"].is_set():
+                        async with turn["lock"]:
+                            turn.pop("remote", None)
         except (ConnectorError, Conflict, ssh.SshError) as error:
             uncertain = (
                 turn.get("turn_id") or isinstance(error, ConnectorError) and error.status >= 500
@@ -303,11 +364,31 @@ class Runtime:
         ):
             record("uncertain", message="The coding tool did not confirm the turn outcome.")
         finally:
-            self.turns.pop((target.id, thread), None)
+            turn["ready"].set()
+            if self.active_turn(target, thread) is turn:
+                self.turns.pop((target.id, thread))
+            for followup in turn["followups"]:
+                self.state.settle(
+                    followup,
+                    turn["state"],
+                    output_entry_id=self.state.commands[str(key)].get("output_entry_id"),
+                )
+                await self.release_inputs(target, followup)
             await self.release_inputs(target, key)
 
     def active_turn(self, target: Target, thread: str):
         return self.turns.get((target.id, thread))
+
+    @staticmethod
+    def live_input(target, turn):
+        observed = turn.get("observed")
+        return {
+            "actions": ["send"] if target.connector.steer else [],
+            "queued_message": next(iter(turn.get("waiting", {}).values()), None),
+            "input_revision": turn.get("input_revision"),
+            "observed_revision": observed.revision if observed else None,
+            "waiting_for_input": observed.waiting_for_input if observed else False,
+        }
 
     async def observed_turn(self, target: Target, thread: str) -> ObservedTurn | None:
         if not target.connector.observe or self.active_turn(target, thread):

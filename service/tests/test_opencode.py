@@ -46,6 +46,7 @@ async def test_open_code_send_reuses_provider_id_without_resubmitting_a_second_p
         assert await remote.prompt("ses_example", "Hello", key) == {"id": message_id}
         await remote.prompt("ses_example", "Hello", key)
     assert bodies[0] == bodies[1]
+    assert json.loads(bodies[0])["delivery"] == "steer"
 
 
 @pytest.mark.asyncio
@@ -91,13 +92,17 @@ async def test_open_code_stream_keeps_deltas_bound_to_the_delivered_prompt():
                 ("inbox.delivered", "wanted", {"inboxID": "msg_wanted"}),
                 ("text.delta", "other", {"delta": "other thread"}),
                 ("text.delta", "wanted", {"delta": "wanted text"}),
+                ("inbox.delivered", "wanted", {"inboxID": "msg_follow"}),
+                ("text.delta", "wanted", {"delta": "after follow-up"}),
                 ("execution.succeeded", "wanted", {}),
                 ("text.delta", "wanted", {"delta": "next turn"}),
             ):
                 yield {"type": f"session.{kind}", "data": {"sessionID": session, **fields}}
 
-    turn = {"reply": ""}
+    key = UUID(int=1)
+    turn = {"reply": "", "prompts": {"msg_follow": key}, "waiting": {key: "follow"}}
     ready = Event()
     await follow_opencode(Stream(), "wanted", "msg_wanted", turn, ready)
     assert ready.is_set()
-    assert turn["reply"] == "wanted text"
+    assert turn["reply"] == "after follow-up"
+    assert not turn["waiting"] and turn["input_revision"] == str(key)

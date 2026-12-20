@@ -298,7 +298,7 @@ def application(
                 "started_at_ms": observed.started_at_ms,
                 "waiting_for_input": observed.waiting_for_input,
                 "reply": "",
-                "actions": [],
+                "actions": ["send"] if observed.steerable_id else [],
                 "decisions": [],
             }
         turn = runtime.active_turn(source, thread_id)
@@ -309,7 +309,7 @@ def application(
             "turn_id": turn.get("turn_id"),
             "started_at_ms": turn["started_at_ms"],
             "reply": turn["reply"],
-            "actions": source.connector.actions if turn.get("turn_id") else [],
+            **runtime.live_input(source, turn),
             "decisions": [
                 {"id": decision["id"], "prompt": decision["prompt"]}
                 for decision in turn["decisions"].values()

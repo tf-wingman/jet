@@ -97,7 +97,7 @@ def router(runtime):
             observed := await runtime.observed_turn(target, thread["id"])
         ):
             return {
-                "actions": [],
+                "actions": ["send"] if observed.steerable_id else [],
                 "turn": None,
                 "observed_revision": observed.revision,
                 "started_at_ms": observed.started_at_ms,
@@ -106,34 +106,36 @@ def router(runtime):
                 "text": "",
             }
         current = runtime.active_turn(target, thread["id"])
-        latest = None
-        for key, operation in reversed(state.commands.items()):
-            if (
-                operation.get("target_id") == str(target.id)
-                and operation.get("thread_id") == thread["id"]
-            ):
-                latest = receipt(instance_id, key, operation)
+        if current:
+            key = current["key"]
+            latest = receipt(instance_id, key, state.commands[str(key)])
+            live = runtime.live_input(target, current)
+        else:
+            live = {"actions": ["send"]}
+            latest = None
+            for key, operation in reversed(state.commands.items()):
                 if (
-                    not current
-                    and target.connector.observe
-                    and latest["state"] in ("pending", "running")
+                    operation.get("target_id") == str(target.id)
+                    and operation.get("thread_id") == thread["id"]
                 ):
-                    # An old journal entry cannot keep a finished thread busy after restart.
-                    latest = None
-                break
-        actions = [] if current or thread["archived"] else ["send"]
+                    latest = receipt(instance_id, key, operation)
+                    if target.connector.observe and latest["state"] in ("pending", "running"):
+                        # An old journal entry cannot keep a finished thread busy after restart.
+                        latest = None
+                    break
+        if thread["archived"]:
+            live["actions"] = []
         decisions = []
         if current and current.get("turn_id"):
-            actions.extend(target.connector.actions)
             decisions = [
                 decision_view(decision, current["key"])
                 for decision in current["decisions"].values()
                 if not decision.get("submitting")
             ]
             if decisions:
-                actions.append("answer")
+                live["actions"].append("answer")
         return {
-            "actions": actions,
+            **live,
             "turn": latest,
             "started_at_ms": current["started_at_ms"] if current else None,
             "requests": decisions,
@@ -351,9 +353,11 @@ def router(runtime):
         target, thread = resolve(instance_id)
         if thread["archived"]:
             raise HTTPException(409, "This remote thread does not accept that input.")
-        await runtime.send(
+        result = await runtime.send(
             target, thread["id"], idempotency_key, body.text, None, None, body.attachments
         )
+        if result["state"] == "rejected":
+            raise HTTPException(409, result.get("message", "The message was rejected."))
         return receipt(instance_id, idempotency_key, state.commands[str(idempotency_key)])
 
     @api.put("/uploads/{instance_id}/files/{digest}/content")

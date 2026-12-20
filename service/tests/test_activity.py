@@ -173,7 +173,7 @@ async def test_observation_is_shared_read_only_and_refreshes_through_completion(
         assert activity["state"] == "running"
         assert activity["observed_revision"] == snapshot["observed_revision"]
         assert activity["started_at_ms"] == snapshot["started_at_ms"] == 1234000
-        assert activity["actions"] == snapshot["actions"] == []
+        assert activity["actions"] == snapshot["actions"] == ["send"]
         assert snapshot["turn"] is None and not state.commands
 
         now += 2

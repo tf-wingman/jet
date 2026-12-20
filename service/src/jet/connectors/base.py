@@ -26,11 +26,22 @@ class Disconnected(RuntimeError):
 
 @dataclass(frozen=True)
 class ObservedTurn:
-    """Read-only activity owned by a different client. Never a command receipt."""
+    """Activity owned by another client. Only expose a turn ID if it can be steered."""
 
     revision: str
     started_at_ms: int | None
     waiting_for_input: bool
+    steerable_id: str | None = None
+
+
+def input_delivered(turn, key):
+    """A provider has moved a pending message into the transcript."""
+    if key == turn.get("key") and not turn.get("input_revision"):
+        turn["input_revision"] = str(key)
+    elif key in turn.get("waiting", {}):
+        del turn["waiting"][key]
+        turn["input_revision"] = str(key)
+        turn["reply"] = ""
 
 
 class Connector[Remote](ABC):
@@ -43,6 +54,7 @@ class Connector[Remote](ABC):
     native_archive = False
     retry_create = False
     actions: tuple[str, ...] = ()
+    steer: Callable[[Remote, str, dict, UUID, str, list], Awaitable[str | None]] | None = None
     observe: Callable[[Remote, str], Awaitable[ObservedTurn | None]] | None = None
 
     def describe(self):

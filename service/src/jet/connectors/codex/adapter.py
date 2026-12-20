@@ -1,12 +1,12 @@
 import asyncio
 import hashlib
 import json
-from uuid import uuid5
+from uuid import UUID, uuid5
 
 from ...state import Conflict
 from ...work import command, excerpt, files, status
-from ..base import ObservedTurn, SshConnector, selected_choice, summary
-from .client import Codex, CodexDisconnected
+from ..base import ObservedTurn, SshConnector, input_delivered, selected_choice, summary
+from .client import Codex, CodexDisconnected, CodexError
 
 
 def thread_summary(native):
@@ -99,12 +99,35 @@ class CodexConnector(SshConnector[Codex]):
         else:
             raise ValueError("Choose a supported action and supply any required text.")
 
+    async def steer(self, remote, thread, turn, key, text, attachments):
+        turn_id = turn["turn_id"]
+        try:
+            await remote.steer(thread, turn_id, text, str(key), attachments=attachments)
+        except CodexError as error:
+            if str(error) == "no active turn to steer":
+                return None
+            raise
+        return turn_id
+
     async def run(self, remote, thread, turn, model, effort, stage, record):
         key = turn["key"]
         native = await remote.read_thread(thread)
-        if await observed_turn(remote, native):
-            raise Conflict("Codex already has active work on this thread.")
+        observed = await observed_turn(remote, native)
+        if observed and not observed.steerable_id:
+            raise Conflict("Send this message in the Codex process running the turn.")
         attachments = await stage()
+        if observed:
+            # A shared daemon can accept turn/steer without subscribing to
+            # approvals. A separate CLI's rollout is strictly read-only.
+            turn_id = observed.steerable_id
+            if await self.steer(
+                remote, thread, {"turn_id": turn_id}, key, turn["text"], attachments
+            ):
+                turn["started_at_ms"] = observed.started_at_ms or turn["started_at_ms"]
+                turn["observed"] = observed
+                record("running", turn_id=turn_id)
+                await follow_external(remote, thread, turn, record)
+                return
         await remote.resume(thread, native["cwd"])
         result = await remote.start(
             thread,
@@ -188,11 +211,26 @@ async def observed_turn(remote: Codex, thread: dict) -> ObservedTurn | None:
     revision = hashlib.blake2s(json.dumps(progress, sort_keys=True).encode(), digest_size=12)
     return ObservedTurn(
         revision=revision.hexdigest(),
+        steerable_id=latest.get("id") if live and status["type"] == "active" else None,
         started_at_ms=int(started * 1000) if started is not None else None,
         waiting_for_input=bool(
             {"waitingOnApproval", "waitingOnUserInput"}.intersection(status.get("activeFlags", []))
         ),
     )
+
+
+async def follow_external(remote, thread, turn, record):
+    while True:
+        observed = await observed_turn(remote, await remote.read_thread(thread))
+        if not observed or observed.steerable_id != turn["turn_id"]:
+            page = await remote.list_turns(thread)
+            for entry in page["data"]:
+                if entry["id"] == turn["turn_id"] and entry["status"] != "inProgress":
+                    record(entry["status"])
+                    return
+            raise CodexDisconnected("Codex no longer reports the steered turn.")
+        turn["observed"] = observed
+        await asyncio.sleep(1)
 
 
 async def follow_codex(remote: Codex, native_id: str, turn: dict):
@@ -211,7 +249,14 @@ async def follow_codex(remote: Codex, native_id: str, turn: dict):
         owner = params.get("turnId") or params.get("turn", {}).get("id")
         if owner != turn["turn_id"] and method != "serverRequest/resolved":
             continue
-        if method == "item/agentMessage/delta":
+        if method == "item/started" and params["item"]["type"] == "userMessage":
+            client_id = params["item"].get("clientId")
+            if client_id:
+                try:
+                    input_delivered(turn, UUID(client_id))
+                except ValueError:
+                    pass  # Other clients can use arbitrary client IDs.
+        elif method == "item/agentMessage/delta":
             turn["reply"] = (turn["reply"] + params["delta"])[-131072:]
         elif method == "turn/completed":
             return params["turn"]["status"]

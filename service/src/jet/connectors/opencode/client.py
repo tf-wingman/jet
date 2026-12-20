@@ -109,7 +109,7 @@ class OpenCode:
         return session
 
     async def prompt(self, session_id: str, text: str, key: UUID, *, resume=True, attachments=()):
-        body = {"id": "msg_" + key.hex, "text": text, "resume": resume}
+        body = {"id": "msg_" + key.hex, "text": text, "resume": resume, "delivery": "steer"}
         if attachments:
             body["text"] = "\n\n".join(
                 part for part in (text, describe_attachments(attachments)) if part
