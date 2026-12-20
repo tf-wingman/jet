@@ -199,10 +199,7 @@ function Conversation({ target, id, preferences }: { target: Target; id: string;
   }, [cache, target.id, id, complete]);
   useEffect(() => {
     if (!pending || pending.key !== latest) return;
-    if (
-      complete &&
-      ["rejected", "completed", "interrupted", "failed"].includes(complete)
-    ) {
+    if (complete && !["uncertain", "pending"].includes(complete)) {
       savePending(null);
       if (complete !== "rejected") saveDraft(null);
     }
@@ -210,17 +207,15 @@ function Conversation({ target, id, preferences }: { target: Target; id: string;
   const send = useMutation({
     mutationFn: (input: Submission) => write<Operation>(`${path}/turns`, input),
     onSuccess: (result, input) => {
-      if (result.state === "uncertain") return;
-      if (result.state === "rejected") {
-        savePending(null);
-        return;
-      }
       setLatest(input.key);
       void cache.invalidateQueries({ queryKey: ["ssh", "activity", target.id, id] });
-      if (result.state === "completed") {
+      if (["uncertain", "pending"].includes(result.state)) return;
+      savePending(null);
+      if (result.state !== "rejected") saveDraft(null);
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && [400, 409, 422].includes(error.status))
         savePending(null);
-        saveDraft(null);
-      }
     },
   });
   const thread = history.data?.pages[0]?.thread;
@@ -230,6 +225,9 @@ function Conversation({ target, id, preferences }: { target: Target; id: string;
     status.data?.state ?? "",
   );
   const needsInput = !!status.data?.waiting_for_input || !!status.data?.decisions?.length;
+  const canSubmit = thread && !thread.archived && !send.isPending && !upload.isPending &&
+    (text.trim() || attachments.length) &&
+    (pending || !running || status.data?.actions?.includes("send"));
   useEffect(() => {
     if (thread && !thread.archived) rememberThread(target.id, id);
   }, [thread, target.id, id]);
@@ -237,7 +235,7 @@ function Conversation({ target, id, preferences }: { target: Target; id: string;
     // Coalesce revisions while a slow SSH history fetch is in flight.
     if (!status.data || history.isFetching) return;
     const previous = lastActivity.current;
-    const revision = status.data.observed_revision;
+    const revision = status.data.observed_revision ?? status.data.input_revision;
     lastActivity.current = { running, revision };
     if ((previous.running && !running) || previous.revision !== revision)
       void cache.invalidateQueries({ queryKey: ["ssh", "history", target.id, id] });
@@ -361,7 +359,7 @@ function Conversation({ target, id, preferences }: { target: Target; id: string;
           start={status.data?.started_at_ms}
           paused={status.isError || needsInput}
           label={status.isError ? "Reconnecting" : needsInput
-            ? "Needs input" : send.isPending ? "Sending"
+            ? "Needs input" : send.isPending && !running ? "Sending"
               : ["pending", "queued"].includes(status.data?.state ?? "") ? "Queued" : "Working"}
         />
       )}
@@ -377,17 +375,29 @@ function Conversation({ target, id, preferences }: { target: Target; id: string;
           className="coding-composer coding-session-composer"
           onSubmit={(event) => {
             event.preventDefault();
-            if ((!text.trim() && !attachments.length) || send.isPending || upload.isPending || (running && !pending)) return;
+            if (!canSubmit) return;
             const submission = pending ?? { text, attachments, key: commandKey() };
             savePending(submission);
             send.mutate(submission);
           }}
         >
+          {status.data?.queued_message && (
+            <div className="queued-message" role="status">
+              <strong>Queued</strong>
+              <span>{status.data.queued_message}</span>
+            </div>
+          )}
           <textarea
             aria-label="Message"
             placeholder="Send a message…"
             value={text}
             readOnly={!!pending || thread.archived}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
             onChange={(event) => saveDraft({ text: event.target.value, attachments })}
           />
           <AttachmentList
@@ -401,13 +411,7 @@ function Conversation({ target, id, preferences }: { target: Target; id: string;
             <button
               className="primary"
               type="submit"
-              disabled={
-                thread.archived ||
-                (!text.trim() && !attachments.length) ||
-                send.isPending ||
-                upload.isPending ||
-                (running && !pending)
-              }
+              disabled={!canSubmit}
             >
               {pending && !send.isPending ? "Check send" : "Send"} <ArrowUp size={15}/>
             </button>
@@ -518,10 +522,9 @@ function ThreadSettings({
 type TurnControl = {
   key: string;
   turn_id: string;
-  action: "steer" | "interrupt" | "answer";
-  text?: string;
-  request_id?: string;
-  choice?: string;
+  action: "answer";
+  request_id: string;
+  choice: string;
 };
 
 function LiveControls({
@@ -533,21 +536,18 @@ function LiveControls({
   path: string;
   refresh: () => void;
 }) {
-  const [steer, setSteer] = useState("");
   const [retry, setRetry] = useState<TurnControl>();
   const execute = useMutation({
     mutationFn: (command: TurnControl) =>
       write<Operation>(`${path}/controls`, command),
     onSuccess: (result) => {
       if (result.state !== "uncertain") setRetry(undefined);
-      if (result.state === "delivered") setSteer("");
       refresh();
     },
   });
   const id = activity?.turn_id;
-  if (!id || !activity) return null;
+  if (!id || !activity?.decisions.length) return null;
   const disabled = execute.isPending || retry?.turn_id === id;
-  const actions = activity.actions ?? [];
   function send(body: Omit<TurnControl, "key" | "turn_id">) {
     if (!id) return;
     const request = { ...body, key: commandKey(), turn_id: id };
@@ -555,7 +555,7 @@ function LiveControls({
     execute.mutate(request);
   }
   return (
-    <div className="coding-thread-actions" aria-label="Active turn controls">
+    <div className="coding-thread-actions" aria-label="Turn requests">
       {activity.decisions.map(({ id, prompt }) => (
         <section key={id}>
           <h3>{prompt.title}</h3>
@@ -580,36 +580,9 @@ function LiveControls({
           ))}
         </section>
       ))}
-      {actions.includes("steer") && (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!disabled && steer.trim())
-              send({ action: "steer", text: steer });
-          }}
-        >
-          <input
-            aria-label="Steer message"
-            value={steer}
-            onChange={(event) => setSteer(event.target.value)}
-          />
-          <button type="submit" disabled={disabled || !steer.trim()}>
-            Steer
-          </button>
-        </form>
-      )}
-      {actions.includes("interrupt") && (
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => send({ action: "interrupt" })}
-        >
-          Interrupt
-        </button>
-      )}
       {retry && retry.turn_id === id && !execute.isPending && (
         <button type="button" onClick={() => execute.mutate(retry)}>
-          Check control
+          Check answer
         </button>
       )}
       {execute.error && <p role="alert">{execute.error.message}</p>}

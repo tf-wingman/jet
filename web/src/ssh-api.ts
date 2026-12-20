@@ -64,11 +64,13 @@ export type Operation = {
 export type Activity = {
   started_at_ms?: number;
   observed_revision?: string;
+  input_revision?: string;
+  queued_message?: string;
   waiting_for_input?: boolean;
   state: string;
   turn_id?: string;
   reply: string;
-  actions?: ("interrupt" | "steer")[];
+  actions?: string[];
   decisions: {
     id: string;
     prompt: {

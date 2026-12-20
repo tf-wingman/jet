@@ -414,3 +414,68 @@ test("follows Codex activity started outside Jet without duplicate replies or co
   await expect(send).toBeEnabled();
   await expect(page.getByLabel("Message", {exact:true})).toHaveValue("a draft for later");
 });
+
+test("uses one composer for follow-ups, previews queued text and keeps the next draft", async ({ page }) => {
+  const sent: { text: string; key: string }[] = [];
+  const answers: { action: string; choice: string }[] = [];
+  const started = Date.now() - 45000;
+  let delivered = false;
+  let finished = false;
+  await page.route("**/api/v1/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const json = (body: unknown) => route.fulfill({ json: body });
+    if (path.endsWith("/targets")) return json({ items: [targets[0]] });
+    if (path.endsWith("/threads")) return json({ items: [summary("one")], next_cursor: null });
+    if (path.endsWith("/turns")) {
+      sent.push(route.request().postDataJSON());
+      return json({ state: "running", turn_id: "same" });
+    }
+    if (path.endsWith("/controls")) {
+      answers.push(route.request().postDataJSON());
+      return json({ state: "delivered" });
+    }
+    if (path.includes("/operations/")) return json({ state: finished ? "completed" : "running" });
+    if (path.endsWith("/activity")) {
+      if (!sent.length || finished) return json({ state: "idle", reply: "", decisions: [] });
+      return json({
+        state: "running", turn_id: "same", started_at_ms: started,
+        actions: ["send", "steer", "interrupt"], reply: delivered ? "Continuing" : "Checking",
+        queued_message: delivered ? undefined : sent[1]?.text,
+        input_revision: delivered ? sent[1].key : sent[0].key,
+        decisions: delivered && !answers.length ? [{
+          id: "id", prompt: { title: "Apply?", choices: [{ id: "ok", label: "Approve" }] },
+        }] : [],
+      });
+    }
+    return json({
+      thread: summary("one"), next_cursor: null,
+      items: sent.slice(0, delivered ? 2 : 1).map(item => ({ id: item.key, text: item.text, role: "user" })),
+    });
+  });
+  await page.goto("./threads/one/ses_same");
+  const editor = page.getByRole("textbox", { name: "Message", exact: true });
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await editor.fill("First message");
+  await send.click();
+  await expect(page.getByText("Checking")).toBeVisible();
+  await expect(editor).toHaveValue("");
+  await expect(page.getByRole("button", { name: /Steer|Interrupt/i })).toHaveCount(0);
+  await expect(page.getByRole("textbox")).toHaveCount(1);
+  await editor.fill("Include tests");
+  await expect(send).toBeEnabled();
+  await editor.press("Control+Enter");
+  await expect(page.locator(".queued-message")).toHaveText("QueuedInclude tests");
+  await expect(editor).toHaveValue("");
+  expect(sent.map(item => item.text)).toEqual(["First message", "Include tests"]);
+  expect(sent[0].key).not.toBe(sent[1].key);
+  expect(answers).toHaveLength(0);
+  await editor.fill("Keep this draft");
+  delivered = true;
+  await expect(page.locator(".queued-message")).toHaveCount(0);
+  await expect(page.getByText("Include tests", { exact: true })).toHaveCount(1);
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect.poll(() => answers).toMatchObject([{ action: "answer", choice: "ok" }]);
+  finished = true;
+  await expect(page.locator("button.turn-line")).toHaveCount(0);
+  await expect(editor).toHaveValue("Keep this draft");
+});
