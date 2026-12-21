@@ -102,6 +102,7 @@ class State:
         self.connections_file = config / "connections.json"
         self.journal_file = state / "commands.json"
         self.threads_file = state / "threads.json"
+        self.listings_file = state / "thread-listings.json"
         self.settings_file = state / "thread-settings.json"
         self.targets = {
             UUID(key): Target.model_validate(value)
@@ -109,6 +110,7 @@ class State:
         }
         self.commands = self.read(self.journal_file)
         self.threads = self.read(self.threads_file)
+        self.listings = self.read(self.listings_file)
         self.thread_settings = self.read(self.settings_file)
 
     @staticmethod
@@ -183,6 +185,22 @@ class State:
             self.save(self.threads_file, threads)
             self.threads = threads
         return observed
+
+    def remember_listing(self, target: str, archived: bool, refs):
+        """Keep the latest first page separate from long-lived thread references."""
+        key = f"{target}:{'ended' if archived else 'open'}"
+        page = list(refs)[:50]
+        if self.listings.get(key) != page:
+            listings = {**self.listings, key: page}
+            self.save(self.listings_file, listings)
+            self.listings = listings
+
+    def offline_threads(self, target: str, archived: bool):
+        key = f"{target}:{'ended' if archived else 'open'}"
+        for ref in self.listings.get(key, ()):
+            item = self.threads.get(ref)
+            if item and item["target"] == target and item.get("archived") == archived:
+                yield ref, item
 
     def settings(self, target: UUID, thread: str):
         return self.thread_settings.get(str(uuid5(target, thread)), {})

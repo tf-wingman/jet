@@ -6,6 +6,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from jet import native
 from jet.connectors import CONNECTORS
 from jet.connectors.base import Connector, summary
 from jet.runtime import Runtime
@@ -105,6 +106,46 @@ def test_only_installed_tools_are_advertised_and_allowed(tmp_path):
     assert CONNECTORS["codex"].actions == ("interrupt", "steer")
     assert not CONNECTORS["opencode"].actions
     assert CONNECTORS["opencode"].password_required
+
+
+@pytest.mark.asyncio
+async def test_offline_directory_does_not_revive_deleted_threads(tmp_path, monkeypatch):
+    monkeypatch.setitem(CONNECTORS, FixtureTool.id, FixtureTool())
+    state = State(tmp_path / "config", tmp_path / "state")
+    runtime = Runtime(state)
+    state.add(await runtime.probe(SshSettings(label="Test", alias="host", provider="fixture")))
+    threads = ["old"]
+
+    async def directory(self, remote, cursor, archived):
+        if threads is None or cursor:
+            raise OSError("unavailable")
+        return [summary(key, key, "/work", 0) for key in threads], "later" if threads else None
+
+    monkeypatch.setattr(FixtureTool, "directory", directory)
+
+    def reader(runtime):
+        return next(
+            route.endpoint for route in native.router(runtime).routes if route.name == "instances"
+        )
+
+    read = reader(runtime)
+    old = (await read())["items"][0]
+    threads = ["new"]
+    page = await read()
+    assert [item["label"] for item in page["items"]] == ["new"]
+    assert old["id"] in state.threads
+    later = await read(cursor=page["next_cursor"])
+    assert later["hosts"][0]["offline"] and not later["items"]
+    threads = None
+    read = reader(Runtime(State(tmp_path / "config", tmp_path / "state")))
+    offline = await read()
+    assert [item["label"] for item in offline["items"]] == ["new"]
+    assert offline["items"][0]["reachability"] == "offline"
+    assert not (await read(lifecycle="ended"))["items"]
+    threads = []
+    assert not (await read())["items"]
+    threads = None
+    assert not (await read())["items"]
 
 
 @pytest.mark.asyncio

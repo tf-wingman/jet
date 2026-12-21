@@ -188,13 +188,17 @@ def router(runtime):
                 TimeoutError,
             ):
                 offline.add(key)
+                if cursors[key] is not None:
+                    return []
                 return [
                     native_instance(ref, target, item, "offline")
-                    for ref, item in state.threads.items()
-                    if item["target"] == key and item.get("archived") == archived
-                ][:50]
+                    for ref, item in state.offline_threads(key, archived)
+                ]
             if result["next_cursor"]:
                 next_cursors[key] = result["next_cursor"]
+            observed = state.remember_threads(result["items"])
+            if cursors[key] is None:
+                state.remember_listing(key, archived, observed)
             return [
                 {
                     **native_instance(ref, target, item),
@@ -202,7 +206,7 @@ def router(runtime):
                         (runtime.active_turn(target, item["id"]) or {}).get("decisions")
                     ),
                 }
-                for ref, item in state.remember_threads(result["items"]).items()
+                for ref, item in observed.items()
             ]
 
         results = await asyncio.gather(
