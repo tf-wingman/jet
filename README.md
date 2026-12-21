@@ -67,6 +67,13 @@ when the test server closes.
    that machine. In the terminal, leave the editor with Esc, press `l` to
    open the list, and press Enter on a host or thread.
 
+Jet checks for thread changes every 10 seconds while the client is active.
+New threads appear in the list without taking focus. If a complete refresh
+confirms that the selected thread disappeared, Jet opens the first thread
+on that connection, giving priority to threads in the same workspace.
+If the connection has no threads left, Jet returns to the host list. A failed
+refresh leaves your selection in place. Drafts stay with their original thread.
+
 Each connection has a stable ID. Even if two tools return the same thread ID,
 Jet keeps their histories, drafts and attachments separate. Archiving a Codex
 thread updates Codex. Hiding an OpenCode thread only changes its visibility in Jet.
