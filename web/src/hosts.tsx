@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { ErrorNotice } from "@jet/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import {
   pageQuery,
@@ -42,9 +42,11 @@ function groupHosts(targets: Target[]) {
   return [...groups.values()];
 }
 
-function useDirectory(target: Target, archived: boolean, loadAll = false) {
+export function useDirectory(target: Target, archived: boolean) {
   const query = useInfiniteQuery({
     queryKey: ["ssh", "directory", target.id, archived],
+    refetchInterval: 10_000,
+    refetchOnWindowFocus: true,
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) =>
       sshApi.get<ThreadPage>(
@@ -58,15 +60,18 @@ function useDirectory(target: Target, archived: boolean, loadAll = false) {
   });
   const { fetchNextPage, hasNextPage, isFetching, isError } = query;
   useEffect(() => {
-    if (loadAll && hasNextPage && !isFetching && !isError)
+    if (hasNextPage && !isFetching && !isError)
       void fetchNextPage({ cancelRefetch: false });
-  }, [loadAll, hasNextPage, isFetching, isError, fetchNextPage, query.data]);
-  const threads = new Map(
-    query.data?.pages.flatMap((page) =>
-      page.items.map((thread) => [thread.id, thread] as const),
-    ),
-  );
-  return { ...query, threads: [...threads.values()] };
+  }, [hasNextPage, isFetching, isError, fetchNextPage, query.data]);
+  const threads = useMemo(() => {
+    const unique = new Map(
+      query.data?.pages.flatMap((page) =>
+        page.items.map((thread) => [thread.id, thread] as const),
+      ),
+    );
+    return [...unique.values()];
+  }, [query.data]);
+  return { ...query, threads };
 }
 
 function HostIcon({ target }: { target: Target }) {
@@ -180,7 +185,7 @@ function Directory({
   create: Hosts["create"];
 }) {
   const [collapsed, collapse] = useState(false);
-  const query = useDirectory(target, archived, true);
+  const query = useDirectory(target, archived);
   const matches = query.threads.filter((thread) =>
     [
       target.label,
@@ -283,7 +288,7 @@ function HostThreads({
   target: Target;
   create: Hosts["create"];
 }) {
-  const query = useDirectory(target, false, true);
+  const query = useDirectory(target, false);
   return (
     <div className="host-threads">
       <header>

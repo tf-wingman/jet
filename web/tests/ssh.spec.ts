@@ -248,6 +248,71 @@ test("adding a local host opens its directory and loads every thread page", asyn
   await expect(page.getByLabel("Destination")).toHaveValue("one");
 });
 
+test("refreshes external threads and waits for a complete directory before replacing a deletion", async ({ page }) => {
+  await page.clock.install();
+  const old = summary("one");
+  const next = { ...old, id: "new", title: "Replacement" };
+  const other = { ...old, id: "other", title: "Other project", workspace: "/other" };
+  let stage = "initial";
+  await page.route("**/api/v1/**", (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/targets"))
+      return route.fulfill({ json: { items: [targets[0]] } });
+    if (url.pathname.endsWith("/threads")) {
+      if (stage === "initial")
+        return route.fulfill({ json: { items: [old], next_cursor: null } });
+      if (!url.searchParams.has("cursor"))
+        return route.fulfill({ json: { items: [other], next_cursor: "later" } });
+      if (stage === "offline")
+        return route.fulfill({ status: 503, json: { detail: "Unavailable" } });
+      const items = stage === "deleted" ? [next] : [next, old];
+      return route.fulfill({ json: { items, next_cursor: null } });
+    }
+    if (url.pathname.endsWith("/activity")) {
+      if (stage === "offline" || url.pathname.includes(nativeId) && stage === "deleted")
+        return route.fulfill({ status: 400, json: { detail: "Coding state unavailable" } });
+      return route.fulfill({ json: { state: "idle", reply: "", decisions: [] } });
+    }
+    const thread = url.pathname.endsWith("/new") ? next : old;
+    return route.fulfill({ json: { thread, items: [], next_cursor: null } });
+  });
+  await page.goto("./threads/one/ses_same");
+  const message = page.getByRole("textbox", { name: "Message" });
+  await message.fill("Stay in the original thread");
+  stage = "added";
+  await page.clock.fastForward(11_000);
+  await expect(page.getByRole("link", { name: "Replacement" })).toBeVisible();
+  await expect(message).toHaveValue("Stay in the original thread");
+  stage = "offline";
+  await page.clock.fastForward(2_000);
+  await expect(page.getByRole("button", { name: "Retry" }).first()).toBeVisible();
+  await expect(page).toHaveURL(/\/threads\/one\/ses_same$/);
+  stage = "deleted";
+  await page.clock.fastForward(11_000);
+  await expect(page).toHaveURL(/\/threads\/one\/new$/);
+  await expect(page.getByRole("link", { name: "Shared title" })).toHaveCount(0);
+  await expect(message).toHaveValue("");
+  await page.goto("./");
+  await expect(page).toHaveURL(/\/threads\/one\/new$/);
+});
+
+test("forgets a deleted saved thread when its own connection is empty", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("jet-inbox-thread", JSON.stringify({ kind: "ssh", target: "one", thread: "gone" }));
+  });
+  await page.route("**/api/v1/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/targets")) return route.fulfill({ json: { items: targets } });
+    if (path.endsWith("/threads"))
+      return route.fulfill({ json: { items: path.includes("/two/") ? [summary("two")] : [], next_cursor: null } });
+    return route.fulfill({ status: 400, json: { detail: "Thread missing" } });
+  });
+  await page.goto("./");
+  await expect(page).toHaveURL(/\/connections$/);
+  await expect(page.getByRole("heading", { name: "Hosts" })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("jet-inbox-thread"))).toBeNull();
+});
+
 test("opens workspace files beside the thread and renders documents safely on narrow screens", async ({ page }) => {
   const md = "# Flight plan\n\nReview the **launch window** and [open the report](report.html).";
   const code = Array.from({length: 12}, (_, i) => "const step_" + i + " = " + i + ";").join("\n");

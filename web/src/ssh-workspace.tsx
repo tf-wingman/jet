@@ -8,14 +8,14 @@ import {
 } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Reply } from "./reply";
-import { HostOverview, HostRail } from "./hosts";
+import { HostOverview, HostRail, useDirectory } from "./hosts";
 import { FilePreview } from "./file-preview";
 import { ArrowUp, PanelLeft, PanelRightOpen, SlidersHorizontal } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { commandKey, useAttachmentUpload, useStoredSubmission } from "./coding-api";
 import { AttachmentList, AttachmentPicker } from "./attachment-fields";
 import { ConnectionSettings } from "./connection-settings";
-import { previousThread, rememberThread } from "./inbox-selection";
+import { forgetThread, previousThread, rememberThread } from "./inbox-selection";
 import { WorkEvidencePanel } from "./work-evidence";
 import { readingPosition, restorePosition, savedReadingPosition } from "./reading-position";
 import type { Attachment } from "./models";
@@ -136,6 +136,39 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
 type Draft = { text: string; attachments?: Attachment[] };
 type Submission = Draft & { key: string };
 
+function useThreadRecovery(
+  target: Target,
+  id: string,
+  thread: RemoteThread | undefined,
+  unavailable: boolean,
+) {
+  const navigate = useNavigate();
+  const directory = useDirectory(target, !!thread?.archived);
+  const { refetch, threads } = directory;
+  // A repeated cursor also stops pagination, but leaves an incomplete directory.
+  const complete = directory.isFetchedAfterMount && directory.isSuccess &&
+    !directory.isFetching && !directory.data.pages.at(-1)?.next_cursor;
+  const wasListed = useRef(false);
+  const lastCheck = useRef(0);
+  useEffect(() => {
+    if (unavailable && Date.now() - lastCheck.current >= 10_000) {
+      lastCheck.current = Date.now();
+      void refetch({ cancelRefetch: false });
+    }
+  }, [unavailable, refetch]);
+  useEffect(() => {
+    if (threads.some((item) => item.id === id)) {
+      wasListed.current = true;
+      return;
+    }
+    // Direct links and newly created threads may be readable before they're indexed.
+    if (!complete || (!wasListed.current && !unavailable)) return;
+    const next = threads.find((item) => item.workspace === thread?.workspace) ?? threads[0];
+    forgetThread(target.id, id);
+    void navigate(next ? threadUrl(target.id, next.id) : "/connections", { replace: true });
+  }, [complete, threads, id, navigate, target.id, thread?.workspace, unavailable]);
+}
+
 function Conversation({ target, id, preferences }: { target: Target; id: string; preferences: () => void }) {
   const path = threadPath(target.id, id);
   const [file, setFile] = useState<string>();
@@ -231,6 +264,7 @@ function Conversation({ target, id, preferences }: { target: Target; id: string;
   useEffect(() => {
     if (thread && !thread.archived) rememberThread(target.id, id);
   }, [thread, target.id, id]);
+  useThreadRecovery(target, id, thread, history.isError || status.isError);
   useEffect(() => {
     // Coalesce revisions while a slow SSH history fetch is in flight.
     if (!status.data || history.isFetching) return;
