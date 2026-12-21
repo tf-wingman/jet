@@ -14,7 +14,7 @@ use jet_client::{
     api::{Meta, ServiceClient, ThreadSelection},
     coding::{
         Instance,
-        directory::Directory as Fleet,
+        directory::{Directory as Fleet, REFRESH_INTERVAL, SelectionChange, reconcile},
         transcript::{Entry, Transcript},
     },
     profile,
@@ -382,6 +382,14 @@ impl Desktop {
 
     fn wire(self: &Rc<Self>) {
         self.wire_inbox();
+        let app = Rc::downgrade(self);
+        gtk::glib::timeout_add_local(REFRESH_INTERVAL, move || {
+            let Some(app) = app.upgrade() else {
+                return gtk::glib::ControlFlow::Break;
+            };
+            app.poll_fleet();
+            gtk::glib::ControlFlow::Continue
+        });
         self.on_click(&self.connect_button, Self::connect);
         self.on_click(&self.new_instance, Self::create_instance);
         self.on_click(&self.refresh, Self::refresh_fleet);
@@ -795,22 +803,31 @@ impl Desktop {
     }
 
     fn refresh_fleet(self: &Rc<Self>) {
+        self.load_fleet(false);
+    }
+
+    fn poll_fleet(self: &Rc<Self>) {
+        if self.fleet_request.pending.borrow().is_none() {
+            self.load_fleet(true);
+        }
+    }
+
+    fn load_fleet(self: &Rc<Self>, background: bool) {
         let Some(client) = self.client.borrow().clone() else {
             return;
         };
         let ended = self.inbox.ended.get();
-        self.fleet_buttons(true);
-        set_status(&self.fleet_status, "Loading threads…", false);
+        if !background {
+            self.fleet_buttons(true);
+            set_status(&self.fleet_status, "Loading threads…", false);
+        }
         self.start(
             |app| &app.fleet_request,
             async move { Fleet::load(&client, ended).await },
             move |app, result| {
                 match result {
-                    Ok(page) => {
-                        app.fleet.replace(page);
-                        app.render_inbox();
-                        app.restore_selection();
-                    }
+                    Ok(page) => app.apply_fleet(page, background),
+                    Err(_) if background && !app.startup.get() => {}
                     Err(error) => set_status(
                         &app.fleet_status,
                         &format!("Loading threads failed · {error:#}"),
@@ -820,6 +837,34 @@ impl Desktop {
                 app.fleet_buttons(false);
             },
         );
+    }
+
+    fn apply_fleet(self: &Rc<Self>, page: Fleet, background: bool) {
+        let selected = self.selected.borrow().clone();
+        let changed = *self.fleet.borrow() != page;
+        let previous = self.fleet.replace(page);
+        // A newly created or explicitly opened thread may not be indexed yet.
+        if let Some(selected) = selected
+            && (self.coding_unavailable() || previous.items.iter().any(|i| i.id == selected.id))
+        {
+            match self.listed_selection(&selected) {
+                Some(next) if next.id != selected.id => {
+                    self.open_instance(next);
+                    return;
+                }
+                None => {
+                    self.save_draft();
+                    self.reset_selection();
+                    self.render_inbox();
+                    return;
+                }
+                _ => {}
+            }
+        }
+        if changed || !background || self.startup.get() {
+            self.render_inbox();
+        }
+        self.restore_selection();
     }
 
     fn fleet_buttons(&self, loading: bool) {
@@ -1298,6 +1343,71 @@ mod tests {
             page_path("instances", Some("ended"), Some("a+b/=")),
             "instances?limit=50&lifecycle=ended&cursor=a%2Bb%2F%3D"
         );
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a GTK display"]
+    fn refresh_follows_a_deleted_thread_without_reopening_a_healthy_one() {
+        use jet_client::{api::Reference, coding::directory::Host};
+
+        adw::init().unwrap();
+        let application = adw::Application::builder()
+            .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        application
+            .register(None::<&gtk::gio::Cancellable>)
+            .unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let app = Desktop::new(
+            &application,
+            runtime.handle().clone(),
+            Connection {
+                path: PathBuf::from("test.toml"),
+                thread: None,
+            },
+        );
+        let page = |ids: &[&str]| Fleet {
+            hosts: vec![Host {
+                id: "host".into(),
+                label: "Host".into(),
+                address: "localhost".into(),
+                transport: "local".into(),
+                tool: "Codex".into(),
+                offline: false,
+            }],
+            items: ids
+                .iter()
+                .map(|id| Instance {
+                    id: id.to_string(),
+                    label: id.to_string(),
+                    target: Reference {
+                        id: "host".into(),
+                        label: None,
+                    },
+                    workspace: "/project".into(),
+                    tool_name: "Codex".into(),
+                    model: String::new(),
+                    effort: String::new(),
+                    waiting_for_decision: false,
+                    status: "idle".into(),
+                    reachability: "reachable".into(),
+                })
+                .collect(),
+        };
+        let first = page(&["old"]);
+        app.open_instance(first.items[0].clone());
+        app.apply_fleet(first, false);
+        let generation = app.transcript_request.generation.get();
+        app.apply_fleet(page(&["new", "old"]), true);
+        assert_eq!(app.thread_id().as_deref(), Some("old"));
+        assert_eq!(app.transcript_request.generation.get(), generation);
+        app.apply_fleet(page(&["new"]), true);
+        assert_eq!(app.thread_id().as_deref(), Some("new"));
+        assert!(app.instance_title.text().ends_with("new"));
+        app.apply_fleet(page(&[]), false);
+        assert!(app.thread_id().is_none());
+        assert_eq!(app.instance_title.text(), "Jet");
+        app.window.close();
     }
 
     #[gtk::test]

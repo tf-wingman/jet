@@ -294,6 +294,10 @@ impl Desktop {
         }
     }
 
+    pub(super) fn coding_unavailable(&self) -> bool {
+        self.coding.read_error.borrow().is_some()
+    }
+
     fn refresh_coding(self: &Rc<Self>) {
         let (Some(target), Some(client)) = (self.target(), self.client.borrow().clone()) else {
             return;
@@ -309,9 +313,10 @@ impl Desktop {
                 match result {
                     Ok(state) => app.update_coding(state),
                     Err(error) => {
-                        app.coding
-                            .read_error
-                            .replace(Some(format!("Coding state unavailable · {error:#}")));
+                        let message = format!("Coding state unavailable · {error:#}");
+                        if app.coding.read_error.replace(Some(message)).is_none() {
+                            app.poll_fleet();
+                        }
                     }
                 }
                 app.render_composer();

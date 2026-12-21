@@ -253,7 +253,13 @@ impl Desktop {
         let selected = self.selected.borrow();
         {
             let mut drafts = inbox.draft_instances.borrow_mut();
-            drafts.retain(|id, _| draft_ids.contains(id));
+            drafts.retain(|id, instance| {
+                draft_ids.contains(id)
+                    && matches!(
+                        reconcile(instance, inbox.ended.get(), &fleet.hosts, &fleet.items),
+                        SelectionChange::Keep
+                    )
+            });
             for instance in fleet
                 .items
                 .iter()
@@ -480,6 +486,22 @@ impl Desktop {
         }
     }
 
+    pub(super) fn listed_selection(&self, instance: &Instance) -> Option<Instance> {
+        let fleet = self.fleet.borrow();
+        match reconcile(instance, self.inbox.ended.get(), &fleet.hosts, &fleet.items) {
+            SelectionChange::Keep => Some(instance.clone()),
+            SelectionChange::Open(next) => Some(next.clone()),
+            SelectionChange::Clear => {
+                if let Some(path) = self.thread_path()
+                    && std::fs::read_to_string(&path).is_ok_and(|id| id.trim() == instance.id)
+                {
+                    let _ = std::fs::remove_file(path);
+                }
+                None
+            }
+        }
+    }
+
     pub(super) fn restore_selection(self: &Rc<Self>) {
         if !self.startup.replace(false)
             || self.inbox.ended.get()
@@ -488,6 +510,7 @@ impl Desktop {
             return;
         }
         let explicit = self.connection.thread.clone();
+        let requested = explicit.is_some();
         let saved = self
             .thread_path()
             .and_then(|path| std::fs::read_to_string(path).ok())
@@ -524,10 +547,15 @@ impl Desktop {
                 }
                 Ok(fallback)
             },
-            |app, result| {
+            move |app, result| {
                 if app.selected.borrow().is_none() {
                     match result {
-                        Ok(Some(instance)) => app.open_instance(instance),
+                        Ok(Some(instance)) if requested => app.open_instance(instance),
+                        Ok(Some(instance)) => {
+                            if let Some(instance) = app.listed_selection(&instance) {
+                                app.open_instance(instance);
+                            }
+                        }
                         Ok(None) => {}
                         Err(error) => set_status(
                             &app.fleet_status,
