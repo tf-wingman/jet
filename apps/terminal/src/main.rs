@@ -13,10 +13,14 @@ use crossterm::event::{
     Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
 };
 use direct::{Creation, Draft, SettingsEditor};
-use futures_util::StreamExt;
+use futures_util::{StreamExt, future::BoxFuture};
 use jet_client::{
     api::{ApiFailure, Meta, ServiceClient, ThreadSelection},
-    coding::{Attachment, CodingState, TurnReceipt, upload},
+    coding::{
+        Attachment, CodingState, TurnReceipt,
+        directory::{Directory, REFRESH_INTERVAL, SelectionChange},
+        upload,
+    },
     profile::{self, Preferences},
 };
 use jet_terminal::{
@@ -152,6 +156,8 @@ struct App {
     help: bool,
     history: bool,
     fleet: Option<model::Fleet>,
+    fleet_refresh: Option<BoxFuture<'static, Result<Directory>>>,
+    refresh_at: Instant,
     selection: ListState,
     reading: bool,
     rail: Option<bool>,
@@ -222,6 +228,8 @@ impl App {
             help: false,
             history: false,
             fleet: None,
+            fleet_refresh: None,
+            refresh_at: Instant::now() + REFRESH_INTERVAL,
             selection: ListState::default(),
             reading: false,
             rail: None,
@@ -248,6 +256,7 @@ impl App {
 
     fn connect(&mut self) {
         self.stop_read();
+        self.fleet_refresh = None;
         self.remember_reader();
         self.client = None;
         self.meta = None;
@@ -281,12 +290,37 @@ impl App {
             return;
         };
         self.stop_read();
+        self.fleet_refresh = None;
+        self.refresh_at = Instant::now() + REFRESH_INTERVAL;
         let ended = self.history;
         self.error = None;
         self.job = Some(tokio::spawn(async move {
-            let directory = jet_client::coding::directory::Directory::load(&client, ended).await?;
+            let directory = Directory::load(&client, ended).await?;
             Ok(Reply::Fleet(directory.into(), focus))
         }));
+    }
+
+    fn reconcile_thread(&mut self, selected: Instance, restoring: bool) {
+        let Some(page) = &self.fleet else { return };
+        match page.selection_change(&selected, self.history) {
+            SelectionChange::Keep if restoring => self.open_thread(selected),
+            SelectionChange::Keep => {}
+            SelectionChange::Open(next) => self.open_thread(next.clone()),
+            SelectionChange::Clear => {
+                LastThread::new(&self.prefs, &self.endpoint_identity).forget(&selected.id);
+                self.selection.select(
+                    page.rows
+                        .iter()
+                        .position(|row| row.target() == selected.target.id),
+                );
+                self.stop_read();
+                self.clear_thread();
+                self.rail = None;
+                self.transcript = None;
+                self.transcript_cursor = None;
+                self.error = None;
+            }
+        }
     }
 
     fn load_transcript(&mut self, direction: Direction) {
@@ -361,8 +395,20 @@ impl App {
                 self.fleet();
             }
             Ok(Reply::Fleet(page, focus)) => {
+                let selected = self.inspected.clone().filter(|item| {
+                    self.live.unavailable.is_some()
+                        || self
+                            .fleet
+                            .as_ref()
+                            .is_some_and(|old| old.find(&item.id).is_some())
+                });
+                let highlighted = self
+                    .selection
+                    .selected()
+                    .and_then(|index| self.fleet.as_ref()?.rows.get(index));
                 let index = focus
                     .and_then(|id| page.rows.iter().position(|row| row.target() == id))
+                    .or_else(|| highlighted.and_then(|row| page.locate(row)))
                     .or_else(|| self.current().and_then(|i| page.find(&i.id)))
                     .or_else(|| (!page.rows.is_empty()).then_some(0));
                 self.selection.select(index);
@@ -370,6 +416,8 @@ impl App {
                 if self.starting {
                     self.starting = false;
                     self.initial_thread();
+                } else if let Some(selected) = selected {
+                    self.reconcile_thread(selected, false);
                 }
             }
             Ok(Reply::Initial(selection)) => {
@@ -379,8 +427,9 @@ impl App {
                     explicit,
                 } = *selection;
                 match result {
-                    Ok(instance) if explicit || instance.status != "ended" => {
-                        self.open_thread(instance)
+                    Ok(instance) if explicit => self.open_thread(instance),
+                    Ok(instance) if instance.status != "ended" => {
+                        self.reconcile_thread(instance, true)
                     }
                     other => {
                         if !explicit && let Some(instance) = fallback {
@@ -581,7 +630,9 @@ impl App {
             }
             Update::Disconnected(error) => {
                 self.live.connected = false;
-                self.live.unavailable = Some(error);
+                if self.live.unavailable.replace(error).is_none() {
+                    self.refresh_at = Instant::now();
+                }
                 if let Some(state) = &mut self.coding {
                     state.actions.clear();
                 }
@@ -841,6 +892,7 @@ impl App {
             return;
         }
         self.stop_read();
+        self.fleet_refresh = None;
         self.remember_reader();
         self.clear_thread();
         self.reading = true;
@@ -1309,6 +1361,20 @@ async fn run(args: Options) -> Result<()> {
             .draw(|frame| view::draw(frame, &mut app, palette))?;
         let redraw = app.animation_delay();
         tokio::select! {
+            _ = tokio::time::sleep_until(app.refresh_at),
+                if app.client.is_some() && app.fleet_refresh.is_none() && app.job.is_none() => {
+                    let client = app.client.clone().expect("connected");
+                    let ended = app.history;
+                    app.fleet_refresh = Some(Box::pin(async move { Directory::load(&client, ended).await }));
+                }
+            result = async { app.fleet_refresh.as_mut().expect("pending directory").await },
+                if app.fleet_refresh.is_some() && app.job.is_none() && app.form.is_none() && app.write.is_none() => {
+                    app.fleet_refresh = None;
+                    app.refresh_at = Instant::now() + REFRESH_INTERVAL;
+                    if let Ok(directory) = result {
+                        app.reply(Ok(Reply::Fleet(directory.into(), None)));
+                    }
+                }
             _ = async {tokio::time::sleep(redraw.unwrap()).await}, if redraw.is_some() => {}
             update = async {
                 let updates = app.live.updates.as_mut().expect("event stream receiver");

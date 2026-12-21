@@ -39,6 +39,12 @@ impl LastThread {
         fs::read_to_string(&self.0).ok()?.trim().parse().ok()
     }
 
+    pub fn forget(&self, id: &str) {
+        if self.load().is_some_and(|saved| saved.to_string() == id) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+
     pub fn save(&self, id: Uuid) -> Result<()> {
         let directory = self.0.parent().expect("selection directory");
         fs::create_dir_all(directory)?;

@@ -9,7 +9,7 @@ pub fn label(reference: &Reference) -> &str {
 
 pub type Conversation = Transcript;
 
-use jet_client::coding::directory::{Directory, Host};
+use jet_client::coding::directory::{Directory, Host, SelectionChange, reconcile};
 
 pub struct Fleet {
     pub rows: Vec<Row>,
@@ -52,6 +52,26 @@ impl From<Directory> for Fleet {
 }
 
 impl Fleet {
+    pub fn selection_change(&self, selected: &Instance, ended: bool) -> SelectionChange<'_> {
+        let hosts = self.rows.iter().filter_map(|row| match row {
+            Row::Host(host, _) => Some(host),
+            Row::Thread(_) => None,
+        });
+        reconcile(
+            selected,
+            ended,
+            hosts,
+            self.rows.iter().filter_map(Row::instance),
+        )
+    }
+
+    pub fn locate(&self, row: &Row) -> Option<usize> {
+        match row {
+            Row::Thread(thread) => self.find(&thread.id),
+            Row::Host(host, _) => self.rows.iter().position(|row| row.target() == host.id),
+        }
+    }
+
     pub fn find(&self, id: &str) -> Option<usize> {
         self.rows
             .iter()
@@ -75,8 +95,7 @@ pub fn page_path(resource: &str, lifecycle: Option<&str>, cursor: Option<&str>) 
 mod tests {
     use super::*;
 
-    #[test]
-    fn empty_hosts_are_selectable_and_do_not_shift_thread_identity() {
+    fn directory(ids: &[&str]) -> Fleet {
         let host = |name: &str| Host {
             id: name.into(),
             label: name.into(),
@@ -100,14 +119,62 @@ mod tests {
             effort: String::new(),
             waiting_for_decision: false,
         };
-        let fleet = Fleet::from(Directory {
+        Fleet::from(Directory {
             hosts: vec![host("one"), host("two")],
-            items: vec![item],
-        });
+            items: ids
+                .iter()
+                .map(|id| Instance {
+                    id: id.to_string(),
+                    ..item.clone()
+                })
+                .collect(),
+        })
+    }
+
+    #[test]
+    fn empty_hosts_are_selectable_and_do_not_shift_thread_identity() {
+        let fleet = directory(&["session"]);
         assert!(matches!(fleet.rows[0], Row::Host(_, 0)));
         assert!(matches!(fleet.rows[1], Row::Host(_, 1)));
         assert_eq!(fleet.find("session"), Some(2));
         assert_eq!(fleet.rows[2].target(), "two");
+    }
+
+    #[test]
+    fn refresh_preserves_navigation_and_keeps_drafts_with_their_original_thread() {
+        use crate::{App, LastThread, Options, Reply};
+        use clap::Parser;
+        use uuid::Uuid;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("jet.toml");
+        let mut app = App::new(Options::parse_from([
+            "jet",
+            "--config",
+            path.to_str().unwrap(),
+        ]))
+        .unwrap();
+        let old = Uuid::new_v4().to_string();
+        let new = Uuid::new_v4().to_string();
+        let saved = LastThread::new(&app.prefs, &app.endpoint_identity);
+        let refresh =
+            |app: &mut App, ids: &[&str]| app.reply(Ok(Reply::Fleet(directory(ids), None)));
+        refresh(&mut app, &[&old]);
+        app.draft_mut().unwrap().text =
+            jet_terminal::textarea::TextArea::new("private draft".into());
+        app.toggle_threads();
+        app.selection.select(Some(1));
+        refresh(&mut app, &[&new, &old]);
+        assert_eq!(app.selection.selected(), Some(1));
+        assert_eq!(app.current().unwrap().id, old);
+        assert_eq!(app.draft().unwrap().text.text(), "private draft");
+        refresh(&mut app, &[&new]);
+        assert_eq!(app.current().unwrap().id, new);
+        assert_eq!(saved.load().unwrap().to_string(), new);
+        assert!(app.draft().is_none_or(|d| d.text.text().is_empty()));
+        refresh(&mut app, &[]);
+        assert!(!app.reading);
+        assert!(app.inspected.is_none());
+        assert!(saved.load().is_none());
     }
 
     #[test]
