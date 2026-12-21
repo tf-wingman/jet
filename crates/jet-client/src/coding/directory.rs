@@ -4,8 +4,11 @@ use crate::api::ServiceClient;
 use anyhow::{Result, ensure};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
-#[derive(Deserialize)]
+pub const REFRESH_INTERVAL: Duration = Duration::from_secs(10);
+
+#[derive(Deserialize, PartialEq, Eq)]
 pub struct Host {
     pub id: String,
     pub label: String,
@@ -27,10 +30,50 @@ impl Host {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, PartialEq, Eq)]
 pub struct Directory {
     pub hosts: Vec<Host>,
     pub items: Vec<Instance>,
+}
+
+pub enum SelectionChange<'a> {
+    Keep,
+    Open(&'a Instance),
+    Clear,
+}
+
+/// Reconcile a previously listed or unavailable thread against a complete directory.
+/// A failed page marks its whole host offline. Its cached rows cannot prove deletion.
+pub fn reconcile<'a>(
+    selected: &Instance,
+    ended: bool,
+    hosts: impl IntoIterator<Item = &'a Host>,
+    items: impl IntoIterator<Item = &'a Instance>,
+) -> SelectionChange<'a> {
+    if (selected.status == "ended") != ended
+        || !hosts
+            .into_iter()
+            .any(|host| host.id == selected.target.id && !host.offline)
+    {
+        return SelectionChange::Keep;
+    }
+    let mut first = None;
+    let mut same_workspace = None;
+    for item in items
+        .into_iter()
+        .filter(|item| item.target.id == selected.target.id)
+    {
+        if item.id == selected.id {
+            return SelectionChange::Keep;
+        }
+        first.get_or_insert(item);
+        if item.workspace == selected.workspace {
+            same_workspace.get_or_insert(item);
+        }
+    }
+    same_workspace
+        .or(first)
+        .map_or(SelectionChange::Clear, SelectionChange::Open)
 }
 
 #[derive(Deserialize)]
@@ -113,20 +156,63 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn item(id: &str, host: &str) -> Instance {
+        serde_json::from_value(json!({
+            "id": id, "target":{"id":host,"label":host}, "workspace":"/work", "label":"Test",
+            "model":"", "tool_name":"Tool", "status":"idle", "reachability":"reachable"
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn missing_selection_prefers_its_workspace_and_never_crosses_connections() {
+        let mut directory = Directory::default();
+        let old = item("old", "a");
+        let mut other = item("other", "a");
+        other.workspace = "/other".into();
+        directory.append(
+            vec![],
+            vec![item("one", "b"), other, item("new", "a")],
+            &mut HashSet::new(),
+        );
+        let change = |items| reconcile(&old, false, &directory.hosts, items);
+        assert!(matches!(change(&directory.items[..]), SelectionChange::Open(i) if i.id == "new"));
+        assert!(
+            matches!(change(&directory.items[..2]), SelectionChange::Open(i) if i.id == "other")
+        );
+        assert!(matches!(
+            change(&directory.items[..1]),
+            SelectionChange::Clear
+        ));
+    }
+
+    #[test]
+    fn another_lifecycle_or_an_offline_page_cannot_remove_the_selection() {
+        let mut directory = Directory::default();
+        let old = item("old", "a");
+        directory.append(vec![], vec![item("new", "a")], &mut HashSet::new());
+        assert!(matches!(
+            reconcile(&old, true, &directory.hosts, &directory.items),
+            SelectionChange::Keep
+        ));
+        directory.hosts[0].offline = true;
+        assert!(matches!(
+            reconcile(&old, false, &directory.hosts, &directory.items),
+            SelectionChange::Keep
+        ));
+    }
+
     #[test]
     fn later_pages_stay_with_their_host_and_do_not_duplicate_threads() {
-        let item = |id, host| {
-            serde_json::from_value(json!({
-                "id": id, "target":{"id":host,"label":host}, "workspace":"/work", "label":"Test",
-                "model":"", "tool_name":"Tool", "status":"idle", "reachability":"reachable"
-            }))
-            .unwrap()
-        };
         let mut directory = Directory::default();
         let mut seen = HashSet::new();
         directory.append(vec![], vec![item("1", "a"), item("2", "b")], &mut seen);
         directory.append(vec![], vec![item("1", "a"), item("3", "a")], &mut seen);
         directory.group();
+        assert!(matches!(
+            reconcile(&item("3", "a"), false, &directory.hosts, &directory.items),
+            SelectionChange::Keep
+        ));
         assert_eq!(
             directory.items.iter().map(|i| &*i.id).collect::<Vec<_>>(),
             ["1", "3", "2"]

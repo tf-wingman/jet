@@ -46,7 +46,7 @@ impl ThreadSelection {
     }
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct Reference {
     pub id: String,
     pub label: Option<String>,

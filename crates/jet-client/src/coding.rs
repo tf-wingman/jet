@@ -197,7 +197,7 @@ impl PendingInput {
     }
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq, Eq)]
 pub struct Instance {
     pub id: String,
     pub label: String,
