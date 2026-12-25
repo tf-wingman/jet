@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Link, createBrowserRouter, RouterProvider } from "react-router-dom";
 import "@jet/ui/style.css";
 import "./coding.css";
-import { SshWorkspace } from "./ssh-workspace";
+import { Workspace } from "./workspace";
 
 const client = new QueryClient({
   defaultOptions: {
@@ -13,9 +13,9 @@ const client = new QueryClient({
 
 const router = createBrowserRouter(
   [
-    { path: "/", element: <SshWorkspace restoreSelection /> },
-    { path: "/threads/:targetId/:nativeId", element: <SshWorkspace /> },
-    { path: "/connections", element: <SshWorkspace /> },
+    { path: "/", element: <Workspace restoreSelection /> },
+    { path: "/threads/:targetId/:nativeId", element: <Workspace /> },
+    { path: "/connections", element: <Workspace /> },
     { path: "*", element: <Link to="/">Open Jet</Link> },
   ],
   { basename: import.meta.env.BASE_URL },
