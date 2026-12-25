@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 
 #[derive(Deserialize)]
 pub struct Transcript {
+    pub context: Option<super::commands::ContextUsage>,
     pub items: Vec<Entry>,
     pub previous_cursor: Option<String>,
     pub next_cursor: Option<String>,

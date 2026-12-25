@@ -1,5 +1,6 @@
 //! Native desktop and terminal share these Coding API operations.
 
+pub mod commands;
 pub mod directory;
 pub mod highlight;
 pub mod preview;
@@ -20,6 +21,7 @@ use uuid::Uuid;
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct CodingState {
+    pub context: Option<commands::ContextUsage>,
     pub started_at_ms: Option<u64>,
     pub observed_revision: Option<String>,
     pub input_revision: Option<String>,

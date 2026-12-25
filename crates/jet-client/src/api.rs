@@ -123,21 +123,26 @@ pub struct ServiceClient {
 impl ServiceClient {
     #[cfg(unix)]
     pub fn local() -> Result<Self> {
-        Self::local_with_base("http://localhost/native/v1/")
+        Self::local_with_timeout(30)
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn local_with_timeout(seconds: u64) -> Result<Self> {
+        Self::local_with_base("http://localhost/native/v1/", seconds)
     }
 
     #[cfg(unix)]
     pub fn local_api() -> Result<Self> {
-        Self::local_with_base("http://localhost/api/v1/")
+        Self::local_with_base("http://localhost/api/v1/", 30)
     }
 
     #[cfg(unix)]
-    fn local_with_base(base: &str) -> Result<Self> {
+    fn local_with_base(base: &str, seconds: u64) -> Result<Self> {
         let socket = local_socket()?;
         let http = Client::builder()
             .unix_socket(socket)
             .connect_timeout(Duration::from_secs(5))
-            .read_timeout(Duration::from_secs(30))
+            .read_timeout(Duration::from_secs(seconds))
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
         Ok(Self {
