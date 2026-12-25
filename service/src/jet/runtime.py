@@ -70,6 +70,7 @@ class Runtime:
                 target.ssh_alias,
                 target.provider,
                 None if target.session_id else target.id,
+                (target.account, target.hostname),
             )
             if target.session_id and session_id != target.session_id:
                 raise Conflict("This connection now reaches a different session.")
@@ -83,14 +84,19 @@ class Runtime:
     async def register(self, settings: SshSettings):
         target = await self.probe(settings)
         for existing in self.state.targets.values():
-            if (existing.provider, existing.transport, existing.alias) == (
-                target.provider,
-                target.transport,
-                target.alias,
-            ) and existing.registration != "detached":
-                if (existing.account, existing.hostname) != (target.account, target.hostname):
-                    raise Conflict("This address is already associated with a different session.")
-                await self.verify(existing)
+            if existing.provider != target.provider or existing.registration == "detached":
+                continue
+            same_address = (existing.transport, existing.alias) == (target.transport, target.alias)
+            same_account = (existing.account, existing.hostname) == (
+                target.account,
+                target.hostname,
+            )
+            if same_address and not same_account:
+                raise Conflict("This address is already associated with a different session.")
+            if same_address or (same_account and not existing.session_id):
+                sid = await self.verify(existing)
+                if not existing.session_id and self.state.targets.get(existing.id) == existing:
+                    self.state.save_target(existing.model_copy(update={"session_id": sid}))
         session_id = await self.verify(target)
         return self.state.add(
             target.model_copy(update={"session_id": session_id, "id": session_id})

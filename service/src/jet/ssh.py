@@ -110,13 +110,24 @@ async def tool_command(alias: str | None, argv: tuple[str, ...]) -> str:
     )
 
 
-async def session_identity(alias: str | None, provider: str, seed: UUID | None):
+async def session_identity(
+    alias: str | None, provider: str, seed: UUID | None, expected: tuple[str, str] | None = None
+):
     """The account on the host owns the ID. An SSH alias is only an address."""
     name = shlex.quote(provider)
     # Link a complete file into place without overwriting a concurrent enrollment.
     register = ""
     if seed:
-        register = f"""
+        # A legacy SSH alias can now point at a different account. Verify in the
+        # same shell that installs the ID so we never enroll that destination.
+        if expected:
+            account, host = map(shlex.quote, expected)
+            register = f"""
+            if [ "$account" != {account} ] || [ "$hostname" != {host} ]; then
+                echo 'This connection now resolves to a different account or host.' >&2
+                exit 1
+            fi"""
+        register += f"""
         if [ ! -f "$file" ]; then
             umask 077
             mkdir -p "$dir" || exit 1
@@ -128,8 +139,10 @@ async def session_identity(alias: str | None, provider: str, seed: UUID | None):
         alias,
         f"""dir="$HOME/.local/state/jet/session-ids"
         file="$dir"/{name}
+        account=$(id -un) && hostname=$(uname -n) || exit 1
         {register}
-        id -un && uname -n && if [ -f "$file" ]; then cat "$file"; fi""",
+        printf '%s\\n' "$account" "$hostname"
+        if [ -f "$file" ]; then cat "$file"; fi""",
     )
     try:
         account, hostname, value = result.strip().splitlines()

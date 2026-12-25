@@ -5,7 +5,7 @@ import pytest
 
 from jet import ssh
 from jet.runtime import Runtime
-from jet.state import Conflict, State, Target
+from jet.state import Conflict, SshSettings, State, Target
 
 
 @pytest.mark.asyncio
@@ -23,6 +23,47 @@ async def test_concurrent_enrollment_persists_one_id_per_tool(tmp_path, monkeypa
     with pytest.raises(ssh.SshError):
         await ssh.session_identity(None, "codex", uuid4())
     assert path.read_text() == "broken"
+
+
+@pytest.mark.asyncio
+async def test_a_changed_legacy_address_cannot_register_on_a_different_host(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    with pytest.raises(ssh.SshError, match="different account or host"):
+        await ssh.session_identity(None, "codex", uuid4(), ("other-account", "former-host"))
+    assert not (tmp_path / ".local/state/jet/session-ids").exists()
+
+
+@pytest.mark.asyncio
+async def test_second_route_upgrades_an_unopened_legacy_session(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    account, host = (await ssh.command(None, "id -un && uname -n")).splitlines()
+    state = State(tmp_path / "config", tmp_path / "state")
+    old = state.add(
+        Target(
+            id=uuid4(),
+            label="Saved",
+            transport="local",
+            provider="codex",
+            account=account,
+            hostname=host,
+            version="1",
+        )
+    )
+    runtime = Runtime(state)
+    alias = SshSettings(label="Remote", alias="dev", provider="codex")
+
+    async def probe(settings):
+        return Target(
+            id=uuid4(), **settings.model_dump(), account=account, hostname=host, version="1"
+        )
+
+    command = ssh.command
+    monkeypatch.setattr(ssh, "command", lambda _, script: command(None, script))
+    monkeypatch.setattr(runtime, "probe", probe)
+    saved = await runtime.register(alias)
+    assert saved.id == old.id == saved.session_id
+    assert saved.public()["routes"] == ["local", "ssh"]
+    assert list(state.targets) == [old.id]
 
 
 @pytest.mark.asyncio
