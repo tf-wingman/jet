@@ -10,7 +10,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Reply } from "./reply";
 import { SessionOverview, SessionRail, useDirectory } from "./sessions";
 import { FilePreview } from "./file-preview";
-import { ArrowUp, PanelLeft, PanelRightOpen, SlidersHorizontal, SquareSlash } from "lucide-react";
+import { ArrowUp, GitBranch, PanelLeft, PanelRightOpen, SlidersHorizontal, SquareSlash } from "lucide-react";
+import { GitReview } from "./git-review";
 import { ContextMeter, useThreadCommands } from "./thread-commands";
 import { useNavigate, useParams } from "react-router-dom";
 import { commandKey, useAttachmentUpload, useStoredSubmission } from "./coding-api";
@@ -187,8 +188,11 @@ function Conversation({ target, id, preferences }: { target: Target; id: string;
   const navigate = useNavigate();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [file, setFile] = useState<string>();
+  const [review, setReview] = useState(false);
+  const closeReview = useCallback(() => setReview(false), []);
   const [collapsed, setCollapsed] = useState(false);
   const openFile = useCallback((name: string) => {
+    setReview(false);
     setFile(name);
     setCollapsed(false);
   }, []);
@@ -334,16 +338,24 @@ function Conversation({ target, id, preferences }: { target: Target; id: string;
           <h2>{thread?.title ?? "Conversation"}</h2>
         </div>
         {thread && (
+          <button type="button" aria-label="Review changes" title="Review changes" aria-pressed={review}
+            onClick={() => {
+              setCollapsed(true);
+              setReview(!review);
+            }}><GitBranch size={16}/> <span>Changes</span></button>
+        )}
+        {thread && (
           <button
             type="button"
             disabled={running}
             aria-label="Thread settings"
+            title="Thread settings"
             onClick={() => setSettingsOpen(true)}
           >
-            <SlidersHorizontal size={16}/> <span>Thread settings</span>
+            <SlidersHorizontal size={16}/>
           </button>
         )}
-        {collapsed && file && (
+        {!review && collapsed && file && (
           <button type="button" aria-label="Reopen file preview" title={file}
             onClick={() => setCollapsed(false)}><PanelRightOpen size={17} /></button>
         )}
@@ -493,7 +505,7 @@ function Conversation({ target, id, preferences }: { target: Target; id: string;
         </form>
       )}
       </div>
-      {file && (
+      {review ? <GitReview thread={path} close={closeReview} openFile={openFile} /> : file && (
         <FilePreview key={file} thread={path} path={file} openFile={openFile} collapse={collapse} collapsed={collapsed} />
       )}
     </div>

@@ -23,6 +23,29 @@ async function workspace(page: Page, running: boolean) {
   await page.route("**/api/v1/**", (route) => {
     const url = new URL(route.request().url());
     const json = (json: unknown) => route.fulfill({ json });
+    if (url.pathname.endsWith("/git"))
+      return json({
+        branch: "feature/test",
+        files: [
+          { path: "ui.ts", status: "MM" },
+          { path: "old.ts", status: " D" },
+        ],
+        staged:
+          "diff --git a/ui.ts b/ui.ts\n--- a/ui.ts\n+++ b/ui.ts\n@@ -1 +1 @@\n-before\n+after\n",
+        unstaged:
+          "diff --git a/ui.ts b/ui.ts\n@@ -1 +1 @@\n--- before\n+++ after\n",
+        truncated: false,
+      });
+    if (url.pathname.endsWith("/preview"))
+      return json({
+        path: url.searchParams.get("path"),
+        kind: "code",
+        language: "TypeScript",
+        tokens: [
+          ["keyword", "const "],
+          [null, "value = 3;"],
+        ],
+      });
     if (url.pathname.endsWith("/targets")) return json({ items: [target] });
     if (url.pathname.endsWith("/threads"))
       return json({
@@ -123,4 +146,35 @@ test("compacts only an idle thread and keeps ordinary text and paths in the send
   await editor.fill("/src/main.rs has an error");
   await editor.press("Control+Enter");
   await expect.poll(() => sends).toEqual(["/src/main.rs has an error"]);
+});
+
+test("Git review distinguishes staged edits and opens a changed file without losing the draft", async ({
+  page,
+}) => {
+  const { editor } = await workspace(page, false);
+  await editor.fill("Check changes");
+  await page.getByRole("button", { name: "Review changes" }).click();
+  const review = page.getByRole("complementary", { name: "Git changes" });
+  await expect(review).toContainText("feature/test");
+  await expect(review.getByRole("heading")).toHaveText(["Staged", "Unstaged"]);
+  await expect(review.locator('[data-diff="remove"]')).toHaveText([
+    "-before",
+    "--- before",
+  ]);
+  await expect(review.locator('[data-diff="add"]')).toHaveText([
+    "+after",
+    "+++ after",
+  ]);
+  await expect(review.getByRole("button", { name: /old.ts/ })).toBeDisabled();
+  await review.getByRole("button", { name: /ui.ts/ }).click();
+  await expect(
+    page.getByRole("complementary", { name: "File preview" }),
+  ).toContainText("value = 3");
+  await page.keyboard.press("Escape");
+  await expect(editor).toHaveValue("Check changes");
+  await page.setViewportSize({ width: 390, height: 790 });
+  await page.getByRole("button", { name: "Review changes" }).click();
+  await expect(review).toBeVisible();
+  await page.getByRole("button", { name: "Close changes" }).click();
+  await expect(editor).toBeVisible();
 });
