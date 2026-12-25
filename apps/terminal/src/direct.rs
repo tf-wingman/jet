@@ -299,7 +299,7 @@ impl Creation {
             [
                 ("Thread name".into(), String::new()),
                 ("Project directory".into(), String::new()),
-                ("Destination · ← / →".into(), String::new()),
+                ("Session · ← / →".into(), String::new()),
                 ("Model · ← / → or type to find".into(), String::new()),
                 ("Reasoning · ← / →".into(), String::new()),
             ],

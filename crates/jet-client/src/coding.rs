@@ -367,9 +367,20 @@ pub struct ConnectionCatalog {
 impl ConnectionCatalog {
     pub async fn load(client: &ServiceClient) -> Result<Self> {
         let mut targets = sessions::list(client).await?;
-        for target in &mut targets {
-            // A tool may support creation with defaults even when model discovery is unavailable.
-            target.models = models(client, &target.id).await.unwrap_or_default();
+        // New threads can use the tool's defaults. Don't wait on every offline session in turn.
+        let mut lookups = tokio::task::JoinSet::new();
+        for (index, target) in targets.iter().enumerate() {
+            if target.transport == "paired" && target.active_route.is_none() {
+                continue;
+            }
+            let client = client.clone();
+            let id = target.id.clone();
+            lookups.spawn(async move { (index, models(&client, &id).await) });
+        }
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+        while let Ok(Some(result)) = tokio::time::timeout_at(deadline, lookups.join_next()).await {
+            let (index, choices) = result?;
+            targets[index].models = choices.unwrap_or_default();
         }
         Ok(Self { targets })
     }
