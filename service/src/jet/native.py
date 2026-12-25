@@ -282,6 +282,11 @@ def router(runtime):
         target, thread = resolve(instance_id)
         return await runtime.preview(target, thread["id"], path)
 
+    @api.get("/instances/{instance_id}/git")
+    async def git(instance_id: str):
+        target, thread = resolve(instance_id)
+        return await runtime.git(target, thread["id"])
+
     @api.post("/instances/{instance_id}/commands")
     async def command(instance_id: str, body: ThreadCommand):
         target, thread = resolve(instance_id)

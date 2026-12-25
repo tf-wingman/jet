@@ -130,7 +130,6 @@ class Link:
                 "work",
                 "receipt",
                 "git",
-                "context",
             }:
                 return await self._exchange(await self.select(), action, params)
             raise

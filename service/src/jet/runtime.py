@@ -11,7 +11,7 @@ from weakref import WeakValueDictionary
 
 import httpx
 
-from . import preview, ssh, work
+from . import git_reader, preview, ssh, work
 from .attachments import MAX_ATTACHMENT_BYTES, Files
 from .connectors.base import ConnectorError, Disconnected, ObservedTurn, SshConnector, queue_input
 from .state import Conflict, SshSettings, State, Target
@@ -132,6 +132,16 @@ class Runtime:
         async with self.remote(target) as remote:
             thread = await target.connector.read(remote, native_id)
         return await preview.preview(target.ssh_alias, thread["workspace"], path)
+
+    async def git(self, target: Target, native_id: str):
+        if target.peer:
+            return await self.link(target).request("git", thread=native_id)
+        async with self.remote(target) as remote:
+            thread = await target.connector.read(remote, native_id)
+        result = await ssh.reader(target.ssh_alias, git_reader, thread["workspace"])
+        if "error" in result:
+            raise ValueError(result["error"])
+        return result
 
     async def history(self, target: Target, native_id: str, cursor=None):
         if target.peer:
