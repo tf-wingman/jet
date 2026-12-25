@@ -1,4 +1,4 @@
-//! Complete host directory shared by native clients.
+//! Complete session directory shared by native clients.
 use super::Instance;
 use crate::api::ServiceClient;
 use anyhow::{Result, ensure};
@@ -18,16 +18,21 @@ pub struct Host {
     pub offline: bool,
 }
 
+pub(super) fn route_label(transport: &str) -> &'static str {
+    match transport {
+        "local" => "Local",
+        "ssh" => "SSH",
+        url if url.starts_with("https://") || url.starts_with("http://") => "Jet Server",
+        _ => "Offline",
+    }
+}
+
 impl Host {
     pub fn route(&self) -> &'static str {
         if self.offline {
-            return "Offline";
-        }
-        match self.transport.as_str() {
-            "local" => "Local",
-            "ssh" => "SSH",
-            url if url.starts_with("https://") || url.starts_with("http://") => "Jet Server",
-            _ => "Offline",
+            "Offline"
+        } else {
+            route_label(&self.transport)
         }
     }
 

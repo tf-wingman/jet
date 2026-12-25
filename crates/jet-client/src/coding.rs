@@ -4,6 +4,7 @@ pub mod commands;
 pub mod directory;
 pub mod highlight;
 pub mod preview;
+pub mod sessions;
 pub mod status;
 pub mod transcript;
 pub mod work;
@@ -325,20 +326,37 @@ pub struct ConnectionOption {
     pub id: String,
     label: String,
     #[serde(default)]
-    transport: String,
+    pub transport: String,
+    #[serde(default)]
+    account: String,
+    #[serde(default)]
+    hostname: String,
+    pub session_id: Option<String>,
+    pub ssh_host: Option<String>,
+    #[serde(default)]
+    pub servers: Vec<String>,
+    pub active_route: Option<String>,
     connector: Connector,
     #[serde(skip)]
     pub models: Vec<ModelChoice>,
 }
 
 impl ConnectionOption {
+    pub fn address(&self) -> String {
+        if self.account.is_empty() || self.hostname.is_empty() {
+            return self.label.clone();
+        }
+        format!("{}@{}", self.account, self.hostname)
+    }
+
     pub fn name(&self) -> String {
-        let mode = if self.transport == "local" {
-            "Local"
-        } else {
-            "SSH"
-        };
-        format!("{} · {} · {mode}", self.label, self.connector.name)
+        let route = self.active_route.as_deref().unwrap_or(&self.transport);
+        format!(
+            "{}:{} · {}",
+            self.address(),
+            self.connector.name,
+            directory::route_label(route)
+        )
     }
 }
 
@@ -348,11 +366,7 @@ pub struct ConnectionCatalog {
 
 impl ConnectionCatalog {
     pub async fn load(client: &ServiceClient) -> Result<Self> {
-        let mut targets = client
-            .workspace_api()?
-            .get::<Items<ConnectionOption>>("targets")
-            .await?
-            .items;
+        let mut targets = sessions::list(client).await?;
         for target in &mut targets {
             // A tool may support creation with defaults even when model discovery is unavailable.
             target.models = models(client, &target.id).await.unwrap_or_default();
