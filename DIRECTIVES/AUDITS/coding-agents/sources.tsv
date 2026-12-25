@@ -1,0 +1,104 @@
+checkout_under_alts	upstream	commit	commit_date	role
+antigravity/adk-python	https://github.com/google/adk-python	229e79b64a74cfabbec5672c37380e4289f97979	2026-12-23	ADK integration with managed agents
+antigravity/agents-cli	https://github.com/google/agents-cli	e03bee121cbfe5761964b3ddbdc1ac252f45b756	2026-12-23	ADK scaffolding for coding assistants
+antigravity/antigravity-cli	https://github.com/google-antigravity/antigravity-cli	d7c413c43d8e5c2f995c7e4181aa473fb46fc652	2026-12-24	Public CLI release notes, samples and demo
+antigravity/antigravity-sdk-python	https://github.com/google-antigravity/antigravity-sdk-python	97c5c53d0741c601ea8c2401497cad3b5ee8dc98	2026-11-18	Python SDK client, policies and event handling
+antigravity/ax	https://github.com/google/ax	f372704ee53298a5f3bc32b3176f226c85f2ea0f	2026-12-22	Google Agent Executor integration
+antigravity/elephant-goldfish-model	https://github.com/google/elephant-goldfish-model	b60338cdfbccfd2783ada25473513f3b2a20ac5f	2026-12-22	Design review plugin
+antigravity/gemini-api-cli	https://github.com/google-gemini/gemini-api-cli	f1c3b2bef1bf74226010de47ded9566ab2f833ba	2026-12-23	Managed environment and tool worker CLI
+antigravity/gemini-cli	https://github.com/google-gemini/gemini-cli	65067659da4db7a7f354379b7aa118b3cf2b749a	2026-12-23	Separate Gemini CLI predecessor
+antigravity/gemini-managed-agents-templates	https://github.com/google-gemini/gemini-managed-agents-templates	3cbcc8d051563d6ea5e3ba4da6c6138eb76be290	2026-10-19	Managed agent templates for repository work
+antigravity/gemini-skills	https://github.com/google-gemini/gemini-skills	f4f25e3c8b55af599231b0a00f97dfd56d031cb2	2026-12-18	Gemini API skills
+antigravity/gh-aw	https://github.com/github/gh-aw	2cf67782e4a2e279549856f6e7d3df7dba813d42	2026-12-24	GitHub Agentic Workflows integration
+antigravity/images	https://github.com/agentexecutor/images	c75493ba3a34a1d6e3258b473daedb4529720d80	2026-12-07	Hosted worker and CLI container examples
+antigravity/python-genai	https://github.com/googleapis/python-genai	a758a472b2173203ebfb2983f292a1f1dbac8d11	2026-12-23	Managed agent API client and Python SDK dependency
+antigravity/robotics-antigravity-plugin	https://github.com/google-deepmind/robotics-antigravity-plugin	d4a1de712f7be21e3838fe1a67ae9b92c97361bb	2026-12-18	Domain plugin example
+antigravity/scion	https://github.com/GoogleCloudPlatform/scion	a6aeb9d4d8794c0d379d56aef16d4351e5523eb0	2026-12-25	Google Cloud orchestration and hook mapping
+antigravity/skills	https://github.com/google/skills	89b3b354b947a4a19d5f729591f52c4542526eb4	2026-12-24	Google plugin and skills catalog
+antigravity/stitch-skills	https://github.com/google-labs-code/stitch-skills	5f0a59a4b58fd4e1eac60b95447bfb8005412902	2026-12-21	Design-to-code skills
+claude-code/agent-sdk-workshop	https://github.com/anthropics/agent-sdk-workshop	a273fbe2b3776d84cf29f025927d71dcc0982c9f	2026-03-04	SDK workshop
+claude-code/claude-agent-acp	https://github.com/agentclientprotocol/claude-agent-acp	05afa93df5a006b5033231cef59b18e7f893ab86	2026-12-24	Third-party ACP bridge
+claude-code/claude-agent-sdk-demos	https://github.com/anthropics/claude-agent-sdk-demos	826b268506a5f3707623c9e6140b200befcbebae	2026-03-13	Interactive SDK examples
+claude-code/claude-agent-sdk-python	https://github.com/anthropics/claude-agent-sdk-python	6194733ee06e0a032d1c34afaafe0363d23aeb1e	2026-12-24	Python SDK, CLI subprocess and lifecycle events
+claude-code/claude-agent-sdk-typescript	https://github.com/anthropics/claude-agent-sdk-typescript	d4a2192f785bdfd1b2e7a0f561ce1ed2b4986b1f	2026-12-24	TypeScript SDK release materials and examples
+claude-code/claude-code	https://github.com/anthropics/claude-code	49394378c5431239292cd9091db22e319cd18b45	2026-12-25	Shipped mods, plugin examples and CLI releases
+claude-code/claude-code-action	https://github.com/anthropics/claude-code-action	a1c1ca95b1c7d4bc259239f197fef687e3c00ebf	2026-12-24	CI integration including the base action
+claude-code/claude-code-monitoring-guide	https://github.com/anthropics/claude-code-monitoring-guide	02777441f2a3fa38a187b57872ca9dc5e0411b48	2025-07-28	Telemetry and dashboards
+claude-code/claude-code-playground	https://github.com/anthropics/claude-code-playground	569c5283d9a0a7ee7938df85bb32e4f48cbb8c86	2026-10-01	Developer relations examples
+claude-code/claude-code-security-review	https://github.com/anthropics/claude-code-security-review	a0362462011c6751cb518d56f8343738fa10e960	2026-12-22	Pull request review action
+claude-code/claude-plugins-official	https://github.com/anthropics/claude-plugins-official	c9308d8f85c0dd11919e9c9620743e5246980241	2026-12-18	Plugin catalog and specialist workflows
+claude-code/devcontainer-features	https://github.com/anthropics/devcontainer-features	a77f770451929ba4b0651d05ef3f0f527557ef1d	2026-12-17	Development container setup
+claude-code/sandbox-runtime	https://github.com/anthropics/sandbox-runtime	47408b1994099a3c42dbb849e95d225dbfabaf2b	2026-12-22	OS sandbox and networking controls
+claude-code/skills	https://github.com/anthropics/skills	719bc4d770751e89b8937629f83a2f87bcdef070	2026-12-22	Skill format and examples
+codex/codex	https://github.com/openai/codex	f8cc658d4616a071489aa0d2d67a04b57cb20412	2026-12-25	Rust agent, terminal, daemon, app-server, protocols and SDKs
+codex/codex-action	https://github.com/openai/codex-action	72a8252ca7bc8723ad872daa57b92783c378dc11	2026-12-18	CI automation
+codex/codex-plugin-cc	https://github.com/openai/codex-plugin-cc	db52e28f4d9ded852ab3942cea316258ae4ef346	2026-07-07	Cross-agent delegation plugin
+codex/codex-security	https://github.com/openai/codex-security	cf5734a0b36de24e254dd3dd2a63a85940945b64	2026-12-24	Security review tooling
+codex/codex-universal	https://github.com/openai/codex-universal	47f4f0eb5337083e2f610db0d15558932cb4901d	2026-05-02	Cloud reference image
+codex/community-plugins	https://github.com/openai/community-plugins	a90599f63c069bc34bc3898c8c6ac907962a6961	2026-12-18	Community plugin catalog
+codex/euphony	https://github.com/openai/euphony	6932db7728137b6fadc1cf7a77931358548e2b42	2026-04-21	Saved session viewer
+codex/openai-agents-js	https://github.com/openai/openai-agents-js	d069ae28080181125a7a3f8d45a0b50a7410e9be	2026-12-25	Agents SDK experimental Codex integration
+codex/openai-agents-python	https://github.com/openai/openai-agents-python	fa042d96fbb2aac9211b34fe4e1d1c3f4d92ad2f	2026-12-25	Agents SDK experimental Codex integration
+codex/openai-codemod	https://github.com/openai/openai-codemod	0d54a905af055caf5a34bf0d5d3c46d5ff752b31	2026-12-22	Automated code migrations
+codex/plugins	https://github.com/openai/plugins	e9ae26d8afef9899c8e7cf6b3d50b1755d337cf3	2026-12-23	First-party plugin catalog
+codex/role-specific-plugins	https://github.com/openai/role-specific-plugins	7a24b7988a36b563c1fddec4264e87e42b8cf697	2026-09-30	Placeholder catalog
+codex/skills	https://github.com/openai/skills	49f948faa9258a0c61caceaf225e179651397431	2026-06-23	Deprecated skill catalog
+codex/symphony	https://github.com/openai/symphony	be10a1b79df723d6d7612b5651c8522704dafb2e	2026-09-15	Issue-driven orchestrator preview
+codex/tunnel-client	https://github.com/openai/tunnel-client	b3d4fd1adf038b7fa239a2cd8d026aa77b47ab33	2026-12-24	Private MCP connectivity
+grok-build/aws-lambda-workers	https://github.com/anysphere/aws-lambda-workers	6c36161b3ea5d65a2fd9abed54343bcd2b16e0e3	2026-08-28	Lambda worker example
+grok-build/cloudflare-workers	https://github.com/anysphere/cloudflare-workers	393c4c95467ae9932d16da3ee1b9a8cf141209a1	2026-09-03	Cloudflare worker example
+grok-build/community-plugins	https://github.com/cursor/community-plugins	3fc94aabe4ff641fa1a76768f7f283cc65455bdb	2026-12-17	Community plugin directory
+grok-build/cookbook	https://github.com/cursor/cookbook	0483bbf9cc7e31393042acfd0604efcae30f3709	2026-12-18	SDK and deployment recipes
+grok-build/cursor	https://github.com/cursor/cursor	654b1b4775ca67aef473bd31a14c8c04a1abde2d	2026-05-12	Cursor landing repository without desktop implementation
+grok-build/grok-build	https://github.com/xai-org/grok-build	2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8	2026-09-29	Historical Rust CLI and agent engine from September
+grok-build/grok-build-plugin-cc	https://github.com/xai-org/grok-build-plugin-cc	8070d2fc349a9e196f0db94c1f67b19a00b53907	2026-11-07	Claude Code delegation plugin
+grok-build/k8s-workers	https://github.com/anysphere/k8s-workers	7e12775f0feb923a699a9e834a9c7f209b1f44a1	2026-10-14	Kubernetes worker integration
+grok-build/plugin-marketplace	https://github.com/xai-org/plugin-marketplace	6e009011ba4864e4413414fab273c4154ee9d113	2026-12-24	Grok plugin index
+grok-build/plugins	https://github.com/cursor/plugins	3f7f415a493a0d5d42c8a178469f0146e8e7f6a1	2026-12-24	Cursor plugins including orchestration
+grok-build/sdk-bridge	https://github.com/cursor/sdk-bridge	7b46feb1159b7e973a331fed34d7a7c4c39ff8d5	2026-12-22	Current bridge protocol and adapter examples
+grok-build/terraform-provider-cursor	https://github.com/cursor/terraform-provider-cursor	678dec4d7b17e3755b0a63d362666cf966a9a926	2026-11-25	Automation provisioning
+grok-build/xai-cookbook	https://github.com/xai-org/xai-cookbook	251399fe661f59231f5044794c3b6cc4ecaffd89	2026-12-11	Model API and bug-fix examples
+grok-build/xai-proto	https://github.com/xai-org/xai-proto	7c1372fe5dcf2454da086ed8926ff2bab3586775	2026-10-30	Model API schemas
+grok-build/xai-sdk-python	https://github.com/xai-org/xai-sdk-python	884ba42c74408c37eddcc8092e0299dbd8dd38ac	2026-10-30	Adjacent model SDK for Python
+grok-build/xai-sdk-ts	https://github.com/xai-org/xai-sdk-ts	7f31aa427293cfb5c2d4092c17298d4bcaf10301	2026-12-18	Adjacent model SDK for TypeScript
+opencode/anomaly-rune-ui	https://github.com/anomalyco/anomaly-rune-ui	c173ff532bf40f114d5deabdd90ddb261b7c2934	2026-12-23	Rune UI showcase
+opencode/browse	https://github.com/anomalyco/browse	9f15fa1c2d3aead12dab98775bf623e75662ea82	2026-12-25	Browser MCP service
+opencode/bun-ffi-structs	https://github.com/anomalyco/bun-ffi-structs	b0bcb13536f58f3d6b0b56e06754c8b65081110e	2026-11-11	Native interface library
+opencode/hex	https://github.com/anomalyco/hex	9490dfa12bdeac1ff40386b550449622f5780c3f	2026-12-25	Desktop dictation companion
+opencode/models.dev	https://github.com/anomalyco/models.dev	ae2ff9170898bd66022363ffad8eb9ffb286c2ff	2026-12-25	Model and provider catalog
+opencode/opencode	https://github.com/anomalyco/opencode	990ce89a6a615c017e76714a9612e4e5ae9bcf53	2026-12-25	Core runtime, API, service, CLI, TUI, desktop, web and SDK
+opencode/opencode-ai-sdk-provider	https://github.com/anomalyco/opencode-ai-sdk-provider	1903e9a87cc711a0843269a37e5700c6aa819bc5	2026-12-09	AI SDK provider
+opencode/opencode-console-cli	https://github.com/anomalyco/opencode-console-cli	45aeb40e36c56d4351b5aa4fb06fa3d0f420ab8f	2026-12-14	Console integration CLI
+opencode/opencode-drive	https://github.com/anomalyco/opencode-drive	723f67d23fa4d26269e2fcdc72423ce85e7344e2	2026-12-18	Scripted application tests
+opencode/opencode-mobile	https://github.com/anomalyco/opencode-mobile	d69d73fecc6e42e604935010a5dd6aa18b0e854f	2026-12-23	iOS and Android clients plus push notification relay
+opencode/opencode-plugin-lane	https://github.com/anomalyco/opencode-plugin-lane	161c20b88d25aba19a4677a9c736800d75d199dc	2026-10-14	Workspace plugin
+opencode/openmono	https://github.com/anomalyco/openmono	6a91729ee0fcdd22894bac658db77145cf128401	2026-12-11	Mobile typography
+opencode/opentui	https://github.com/anomalyco/opentui	56d37916b2f37f72271c2b557e18b9221ef5dabd	2026-12-18	Terminal rendering framework
+opencode/opentui-index	https://github.com/anomalyco/opentui-index	c9115fb6c9ed83543ca8eebd1083de813d28218c	2026-12-25	OpenTUI package directory
+opencode/opentunnel	https://github.com/anomalyco/opentunnel	2a550bf14c1f60ba41fe0ff484d8e3bceb42c5e5	2026-12-17	Optional remote access
+opencode/psychoscript	https://github.com/anomalyco/psychoscript	336a8a58be83523a3045b5095ba48cc81cdfa249	2026-12-25	Code Mode interpreter
+opencode/rift	https://github.com/anomalyco/rift	7077f47ae1f3800bed2c689142d0b32ea568c5fa	2026-11-11	Copy-on-write workspace tooling
+opencode/rune	https://github.com/anomalyco/rune	fe9b5cfd5409a32d66958d3ecad4645197ae2c75	2026-12-23	Desktop and web UI framework
+opencode/strobe	https://github.com/anomalyco/strobe	ded12958992176de6e4027ad1495f6b665384fc5	2026-12-12	Paired performance measurements
+opencode/tear	https://github.com/anomalyco/tear	0dc1febf4f6ad92266df46964506b77810563641	2026-12-25	Deterministic simulation
+opencode/terminal-control	https://github.com/anomalyco/terminal-control	6c255aa4816d48fad78b45c9700235f3b7b71bc5	2026-11-11	Terminal inspection
+pi/elanor	https://github.com/earendil-works/elanor	adf5180352fffe69416140b3c052e74d0701d2b2	2026-12-25	Roam UI components and code presentation
+pi/gondolin	https://github.com/earendil-works/gondolin	aa075db96ebf566e120e5611fc2905532c5ee8e1	2026-12-21	Tool isolation in a virtual machine
+pi/oh-my-pi	https://github.com/can1357/oh-my-pi	3766207235cff9469925705895436938820722e6	2026-12-25	Independent agent fork
+pi/openclaw	https://github.com/openclaw/openclaw	dbf47111f5d90114a1f50633e2e0216dc5cf6ff9	2026-12-25	Independent consumer of Pi conversations and terminal components
+pi/pi	https://github.com/earendil-works/pi	f925ebc1f8d8ed718a105937e4647ceff3642ac2	2026-12-25	CLI, SDK, model layer, TUI, Durable and Roam
+pi/pi-acp	https://github.com/svkozak/pi-acp	47dacdf96ea6dde58007ce21dcbacf03bab2abd4	2026-12-16	Independent ACP adapter
+pi/pi-chat	https://github.com/earendil-works/pi-chat	9adbd29b40ee27ff1decf0fc87cbe180b40924f5	2026-06-05	Chat workers
+pi/pi-claude-code	https://github.com/earendil-works/pi-claude-code	53f46bb5f05ac97c01f077b5bc7b6bb765ce415f	2026-12-22	Model delegation via Claude Code
+pi/pi-durable-cloudflare	https://github.com/earendil-works/pi-durable-cloudflare	b68bf924c6668c92a2da3413b4261ed8b8276f32	2026-11-10	Durable deployment sample
+pi/pi-mcp-adapter	https://github.com/nicobailon/pi-mcp-adapter	f7a63f37d9168bd9b79c7c633f22591e02badd1c	2026-11-21	Independent MCP extension
+pi/pi-review	https://github.com/earendil-works/pi-review	f1de050504936046c0f85b21fec0e0a93ef394eb	2026-07-19	Focused review
+pi/pi-review-loop	https://github.com/earendil-works/pi-review-loop	3822e126b8b9ec05d7796b7897512c773ba9a166	2026-07-27	Review checkpoints and incremental feedback
+pi/pi-skills	https://github.com/badlogic/pi-skills	90bb51cae36515a648515b633a81c0c6efc8c74d	2026-06-06	Creator-maintained examples
+pi/pi-subagents	https://github.com/nicobailon/pi-subagents	5d9cde8aec8f0ab44a4716f9b0ee2d4c9af2ffb0	2026-12-20	Independent CLI subagent extension
+pi/pi-voice	https://github.com/earendil-works/pi-voice	970ef029495615e31f3217d70bd8e69b69bb72e6	2026-11-11	Voice input
+t3code/audio.cpp	https://github.com/pingdotgg/audio.cpp	086c14cc2ab85c0055cbe1e9122a3b011ee70df7	2026-12-19	Pinned speech fork
+t3code/enriched-markdown	https://github.com/pingdotgg/enriched-markdown	cc403e259d7b68e8135d408f177ddb2be1510387	2026-12-06	Pinned mobile Markdown renderer
+t3code/pierre	https://github.com/pingdotgg/pierre	95a24f167d41b1bd308c7b243e08e1b531a45d5b	2026-12-19	Pinned web Markdown renderer
+t3code/react-native-screens	https://github.com/pingdotgg/react-native-screens	817fdacc948c5a92458200648b43cf8bd41a1ec7	2026-11-24	Pinned mobile navigation fork
+t3code/t3code	https://github.com/pingdotgg/t3code	8ac4eb31593be4164d257f8b3fdbbb3d053e3693	2026-12-25	Client applications, provider drivers, orchestration and Connect worker
