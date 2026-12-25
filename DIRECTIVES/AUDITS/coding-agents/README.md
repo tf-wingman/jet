@@ -4,8 +4,9 @@
 
 **Jet's opportunity is continuity.** Start in a native CLI, find the same
 thread on another device and see exactly what you can control. T3 Code is
-the closest product comparison. OpenCode and Codex show where that promise
-gets difficult.
+the closest reference for recovering a conversation after a disconnect. Orca
+shows how to supervise parallel work and change connections while a task
+continues. Codex and OpenCode determine what Jet can actually control.
 
 ## 1. Architecture and product comparison
 
@@ -18,12 +19,19 @@ gets difficult.
 | [Grok Build](grok-build.md) | Projects coordinate workers. The SDK Bridge separates sending from observing a run. | A dropped stream can leave work running. Live and replay offsets differ. |
 | [Codex](codex.md) | App-server exposes threads, turns, items and approvals. Users can steer a specific turn. | Another process can report an interruption while the owning CLI still works. |
 | [T3 Code](t3code.md) | One host service coordinates providers. Clients recover via command receipts and replay. | Its single relay ID would collapse Jet's independently configured relays. |
+| [Orca](orca.md) | A desktop or headless runtime coordinates workers in Git worktrees. Mobile switches between direct and relayed connections. | Finding a transcript does not grant control. SSH installs a managed host runtime. |
 
 ## 2. What Jet can apply
 
-**Keep the session stable.** Split Jet's [saved target](../../../service/src/jet/state.py)
-into a durable session and individually identified routes. Keep history and
-drafts keyed by `(session_id, native_thread_id)` across route changes.
+**Keep the Session stable.** One Session identifies a coding tool running
+under one account on one host, such as `stk@endurance:Codex`. Split Jet's
+[saved target](../../../service/src/jet/state.py) into that identity and its
+routes. Keep history and drafts keyed by `(session_id, native_thread_id)`.
+
+**Change routes without losing work.** Borrow Orca's practice of verifying
+the replacement connection before releasing a working one. Ignore late
+events from the old connection. Each Jet client should prefer localhost,
+then direct SSH without Jet Server, then its independently configured relays.
 
 **Show who can act.** Jet's [Codex observer](../../../service/src/jet/connectors/codex/adapter.py)
 already distinguishes observed and steerable turns. Surface that distinction
@@ -34,9 +42,11 @@ Let users inspect blockers and diffs without leaving their current thread.
 across routes. Check the native inbox, transcript and pending decisions
 against the original request ID. Keep unconfirmed sends visible.
 
-**Make parallel work reviewable.** Show each worker's scope, changed files
-and verification result. Flag shared workspaces before concurrent edits.
-Offer a diff since the last review.
+**Make parallel work reviewable.** Keep a task's identity across worker
+retries. Show the result separately from completion. A worker can finish
+its investigation and find failing tests. Put pending decisions beside
+the conversation, with the responsible worker, relevant diff and test result.
+Flag shared workspaces before concurrent edits. Offer a diff since the last review.
 
 ### A practical test for Jet
 
@@ -49,9 +59,9 @@ reports the limits of its control. These are proposed tests.
 
 ## Evidence and limits
 
-Seven researchers examined 103 public checkouts, including SDKs and supporting
-projects. Each assessment traces a turn using available source and identifies
-documentation-only claims. Claude Code and Antigravity expose partial source.
-Grok Build's public Rust snapshot predates its Cursor integration. Chrome 01
-review covered public demos and documentation. We did not run authenticated
-agents or benchmark models. Jet's scope stays with Codex and OpenCode.
+Eight assessments cover 127 public checkouts and public demos in Chrome 01.
+Claude Code and Antigravity expose partial source. Grok Build's public Rust
+snapshot predates its Cursor integration. For Orca, 69 selected upstream
+tests and four additional routing and replay checks passed locally. We did
+not run authenticated agents or benchmark models. Jet's scope stays with
+Codex and OpenCode.
