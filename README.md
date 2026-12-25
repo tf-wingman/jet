@@ -1,9 +1,13 @@
 # Jet
 
-Jet is a web, desktop and terminal workspace for AI coding tools. It currently
-connects to **Codex** and **OpenCode** locally or over SSH. Save a connection for each
-host, account and tool you want to use. All three clients share the same
-connections, threads and model settings through a per-user Jet service.
+Jet brings **Codex** and **OpenCode** threads into one web, desktop and
+terminal workspace. A **session** is one tool running under one account on
+one machine. `dev@atlas:Codex` and `dev@atlas:OpenCode` have separate thread
+lists. Each includes conversations started in Jet and in the tool itself.
+
+All three clients use the same per-user Jet service. Connect directly on
+the same computer or over SSH. Pair a session to let Jet automatically
+switch between localhost, SSH and one or more Jet Servers.
 
 ## Run locally
 
@@ -17,10 +21,11 @@ scripts/install-local --start
 ~/.local/bin/jet-service login-url
 ```
 
-Open the one-time address printed by the second command. The web app runs at
-http://127.0.0.1:58426. Run `jet` in a terminal or open **Jet** from the
-application menu. Use `scripts/install-local --without-desktop --start` on a
-machine without GTK. Native clients connect over a private Unix socket and
+Open the one-time address printed by the second command. Jet tries
+http://127.0.0.1:58426 on first start. If that port is busy, Jet picks and
+remembers a free port for this account. Run `jet` in a terminal or open
+**Jet** from the application menu. Use `scripts/install-local --without-desktop --start`
+on a machine without GTK. Native clients connect over a private Unix socket and
 start the installed `jet.service` user unit if it is stopped.
 
 ### Run a build directly
@@ -56,31 +61,31 @@ when the test server closes.
    - **OpenCode** uses the OpenCode 2.x server. Run `opencode service start`.
      Supply its loopback port and the path to a password file on the Jet
      machine. The file must be owned by your user and private to that user.
-3. Choose **Add host** in the web or desktop app, select **Local** or **SSH**
+3. Choose **Add session** in the web or desktop app, select **Local** or **SSH**
    and choose the coding tool. In the terminal press Ctrl-P and choose
-   **Add local tool** or **Add SSH host**. Verify and save the connection.
+   **Add local session** or **Add SSH session**. Verify and save the connection.
    If a web connection test fails, **Start runtime on this host** can start
    the selected tool.
-4. Open **Hosts** to browse the threads grouped by host. Jet loads all pages
-   of open threads automatically. Archived or ended threads have their own
-   view. Select a host's **+** to start a thread in a project directory on
+4. Open **Sessions** to browse threads by account, machine and tool. Jet loads
+   all pages of open threads automatically. Archived or ended threads have their own
+   view. Select a session's **+** to start a thread in a project directory on
    that machine. In the terminal, leave the editor with Esc, press `l` to
-   open the list, and press Enter on a host or thread.
+   open the list, and press Enter on a session or thread.
 
 Jet checks for thread changes every 10 seconds while the client is active.
 New threads appear in the list without taking focus. If a complete refresh
 confirms that the selected thread disappeared, Jet opens the first thread
-on that connection, giving priority to threads in the same workspace.
-If the connection has no threads left, Jet returns to the host list. A failed
+in that session, giving priority to threads in the same workspace.
+If the session has no threads left, Jet returns to the session list. A failed
 refresh leaves your selection in place. Drafts stay with their original thread.
 
-Each connection has a stable ID. Even if two tools return the same thread ID,
+Each session has a stable ID. Even if two tools return the same thread ID,
 Jet keeps their histories, drafts and attachments separate. Archiving a Codex
 thread updates Codex. Hiding an OpenCode thread only changes its visibility in Jet.
 
-Use **Preferences** in the web app to rename, reconnect, disable or detach a
-connection. Run `jet-service connections` to list saved IDs. Both native clients
-accept `--target ID --thread NATIVE_ID` to open a specific tool session.
+Use **Session settings** in the web app to rename, reconnect, disable or
+detach a session. Run `jet-service connections` to list saved IDs. Both
+native clients accept `--target ID --thread NATIVE_ID` to open a specific thread.
 
 ```sh
 jet-service connections
@@ -88,18 +93,34 @@ jet --target "$TARGET_ID" --thread "$THREAD_ID"
 jet-service configure-connection --connection "$TARGET_ID" --registration disabled
 ```
 
-Use `enabled` to verify the original account and reconnect. Adding a detached
-connection again restores its ID when the host, account, tool and port match.
+Use `enabled` to reconnect. Detaching a shared local session revokes access
+for its paired devices. Adding the same verified session again preserves
+the original thread references.
 
 ## Reach one session over several connections
 
-Each session belongs to a coding tool running under one account on a host.
-Jet stores its unique ID on that host under
-`~/.local/state/jet/session-ids/`. Jet keeps existing connection IDs for old
-links and drafts. A new route to the same session shares its threads.
+Jet stores the session ID under `~/.local/state/jet/session-ids/` on the
+tool's machine. Existing links and drafts keep their local IDs. Changing
+routes leaves the selected thread, its history and its owner in place.
 
-On the session host, add the tool as **Local**, then list its ID and create
-a single-use pairing code. The code expires after ten minutes. Include
+1. On the tool's machine, sign in as its owner and add a **Local** session.
+   Keep that account's `jet-service` running. Each account on the same host
+   can share its own sessions.
+2. Open **Sessions → Session settings** on the web or **Sessions → Access**
+   on desktop. Add any Jet Server addresses in order of preference, save
+   routes and select **Create pairing code**.
+3. Transfer the code privately. On the other device choose **Add session → Pair**
+   or **Ctrl-P → Pair a session** in the terminal. Enter a device
+   name and optionally an SSH alias for the host. Use a new code per device.
+4. The session shows the route in use. Review paired devices or select
+   **Revoke** from the owner's access settings to remove a device.
+
+The code expires after ten minutes. A paired device can read files, send
+prompts and answer approvals for that session. Only pair trusted devices.
+
+### Pair from a terminal
+
+On the session host, list the saved IDs and create a single-use code. Include
 `--server` once per relay. Omit it to keep the current relay list.
 
 ```sh
@@ -107,21 +128,20 @@ jet-service connections
 jet-service invite --connection "$TARGET_ID" --server https://relay.example.org
 ```
 
-On the other computer, use the following command and paste the code at the
-prompt. The SSH alias is optional. Use the private connection between trusted
-devices to transfer the code. A paired device can send prompts, inspect files
-and answer approvals in this session.
+On the other computer, paste the code at the prompt. The SSH alias is optional.
 
 ```sh
 jet-service pair --label Laptop --ssh my-host
 ```
 
 Jet tries the owning account's service on localhost, then forwards to it
-over SSH, then tries the configured relays in order. The service on the
-host must stay running. Other accounts on the same computer can run their
-own service on a different `--port`. A paired client automatically checks
+over SSH, then tries the configured relays in order. Each client checks
 for a shorter path every eight seconds. If a prompt acknowledgement is
-lost, Jet checks the original receipt before reporting the outcome.
+lost, Jet checks the original receipt before reporting the outcome. If no
+route is available, the client keeps the session and its drafts.
+
+Direct SSH works without Jet on the remote host. For automatic switching,
+pair the same session as above. Localhost and SSH work without a relay.
 
 Use `jet-service routes --connection "$TARGET_ID" --ssh my-host --server https://relay.example.org`
 on the paired client to replace its SSH and relay settings. On the owner,
@@ -165,6 +185,27 @@ variables to use `JET_*`.
 Run `scripts/install-local --start` and sign in with `jet-service login-url`.
 At the same browser address Jet copies existing display preferences and SSH
 drafts on first load, preserving any Jet values already saved.
+
+## Work in a thread
+
+Type `/` in the composer to see commands. Complete a command with Tab and
+press Enter to run it. Remove any attachments before running a command.
+
+| Command | Result |
+| --- | --- |
+| `/btw Why did this test fail?` | Ask a side question using the thread's context. The answer stays outside the main history, including during a turn. |
+| `/fork` | Open a new native thread with the current conversation and model choices. The original remains available. |
+| `/compact` | Ask the tool to summarize an idle thread to free context. |
+
+The composer shows context usage reported by the tool. A token count
+appears when the tool reports usage without a window size. Jet hides the
+meter when the tool supplies neither.
+
+Use **Review changes** on the web, **Changes** on desktop or `g` outside
+the terminal editor to review the Git branch, changed files and staged and
+unstaged diffs. Review is read-only and limited to the thread's workspace.
+It requires Git on the host and Python 3 for direct SSH. Jet marks truncated
+results and lists untracked files separately from the diffs.
 
 ## Reading replies
 

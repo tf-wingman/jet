@@ -36,16 +36,21 @@ See [multiple Jet Servers](agent-sessions.md#multiple-jet-servers) and the
 
 Leave mobile clients and Jet-managed agent coordination outside this phase.
 
-## Starting point
+## Implementation status
 
 | Component | Status |
 | --- | --- |
 | Desktop, terminal CLI/TUI and web app | Available |
 | Per-user Jet service and Codex/OpenCode adapters | Available |
-| Localhost and direct SSH | Available as separately saved connections |
-| Stable session identity and automatic switching across connectors | To design |
-| Jet Server for remote control and streaming | To build |
+| Stable session identity and native thread discovery | Available for Codex and OpenCode |
+| Localhost and direct SSH | Available independently of Jet Server |
+| Automatic routing | Paired sessions prefer localhost, then SSH, then configured relays in order |
+| Jet Server | Self-hostable relay available. No public relay is configured by default. |
+| Everyday coding | `/btw`, `/fork`, `/compact`, context usage and read-only Git review are available in all three clients |
 | Mobile clients for iOS and Android | Deferred |
+
+See the [setup guide](../../README.md#reach-one-session-over-several-connections)
+for pairing, sharing access and self-hosting.
 
 ## AI proposal · Pending human review
 
