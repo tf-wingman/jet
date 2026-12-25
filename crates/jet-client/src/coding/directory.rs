@@ -19,14 +19,24 @@ pub struct Host {
 }
 
 impl Host {
+    pub fn route(&self) -> &'static str {
+        if self.offline {
+            return "Offline";
+        }
+        match self.transport.as_str() {
+            "local" => "Local",
+            "ssh" => "SSH",
+            url if url.starts_with("https://") || url.starts_with("http://") => "Jet Server",
+            _ => "Offline",
+        }
+    }
+
+    pub fn name(&self) -> String {
+        format!("{}:{}", self.address, self.tool)
+    }
+
     pub fn description(&self) -> String {
-        let mode = if self.transport == "local" {
-            "Local"
-        } else {
-            "SSH"
-        };
-        let state = if self.offline { "Offline" } else { "Connected" };
-        format!("{mode} · {} · {state}", self.tool)
+        format!("{} · {}", self.tool, self.route())
     }
 }
 
@@ -155,6 +165,21 @@ impl Directory {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn session_identity_does_not_change_with_its_route() {
+        let mut session: Host = serde_json::from_value(json!({
+            "id":"one", "address":"dev@host", "tool":"Codex", "label":"Local",
+            "transport":"ssh", "offline":false
+        }))
+        .unwrap();
+        assert_eq!(session.description(), "Codex · SSH");
+        session.transport = "https://relay.example.org".into();
+        assert_eq!(session.description(), "Codex · Jet Server");
+        session.offline = true;
+        assert_eq!(session.route(), "Offline");
+        assert_eq!(session.name(), "dev@host:Codex");
+    }
 
     fn item(id: &str, host: &str) -> Instance {
         serde_json::from_value(json!({
