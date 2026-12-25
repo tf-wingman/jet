@@ -2,6 +2,8 @@
 
 25 December 2026 · AI research for human review · [Source inventory](sources.tsv)
 
+[Compare 41 proposed Jet capabilities across Codex, Claude Code, OpenCode and Antigravity](feature-matrix.md)
+
 **Jet's opportunity is continuity.** Start in a native CLI, find the same
 thread on another device and see exactly what you can control. T3 Code is
 the closest reference for recovering a conversation after a disconnect. Orca
