@@ -13,7 +13,7 @@ configured connectors. The host is an attribute of the session.
 
 ### Six independent sessions
 
-| Session | `user@host:agent` | Configured connectors |
+| Session | `user@host:agent` | Configured connector types |
 | --- | --- | --- |
 | A | `stk@endurance:OpenCode` | Localhost, SSH, Jet Server |
 | B | `adjutant@endurance:OpenCode` | Localhost, SSH, Jet Server |
@@ -34,15 +34,26 @@ a thread under C in Jet must make it available in Codex for `stk@endurance`.
 
 ### Connectors belong to the session
 
-All three connectors can be configured together for each session. Each Jet
-client automatically selects the shortest available path to that session.
-Switching paths preserves the session ID and its threads.
+Each session can use all three connector types together. Each configured
+Jet Server provides a separate relay path. Switching paths preserves the
+session ID and its threads.
 
 | Connector | Path |
 | --- | --- |
 | Localhost | Jet client → local coding tool |
 | Direct SSH | Jet client → session host over SSH → coding tool, with no Jet Server |
 | Jet Server | Jet client → Jet Server → session host over a streaming connection → coding tool |
+
+### Multiple Jet Servers
+
+Users can choose a free public Jet Server operated by the project owner,
+self-host one or more Jet Servers, or combine both options for the same
+session. A self-hosted setup works independently of the public service.
+Localhost and direct SSH work without any relay.
+
+For example, configuring localhost, SSH, two self-hosted Jet Servers and
+the public Jet Server gives Session E five paths. Jet still shows one
+Session E with one set of threads.
 
 ### Automatic routing on Endurance and Atlantis
 
@@ -54,10 +65,12 @@ reach the same session through different connectors at the same time.
 1. Use **localhost** for every authorized session on the client's machine,
    including sessions owned by both `stk` and `adjutant`.
 2. Otherwise use **direct SSH** whenever it can reach the session.
-3. When neither direct path is available, use the **Jet Server relay**.
-   Automatically return to a direct path when it becomes available again.
+3. When neither direct path is available, automatically choose a configured
+   **Jet Server** that can relay traffic between this client and this session.
+   If that path fails, try another available relay. Automatically return to
+   a direct path when it becomes available again.
 
-Assume the relay remains reachable throughout and SSH works in both
+Assume at least one relay remains reachable throughout and SSH works in both
 directions at home. In this example, taking Atlantis away breaks SSH in
 both directions.
 
@@ -117,6 +130,12 @@ before selecting a connector. For local access across accounts, a host service
 could route each request to the correct user's agent while preserving account
 boundaries.
 
+Consider only relays explicitly enabled for the session and authorized by
+the client. Verify that each relay can reach the intended session. A healthy
+server alone does not establish that the session is reachable through it.
+Honor the user's relay preferences, then compare end-to-end latency among
+equally preferred relays. Show the active server name in the connector list.
+
 On startup, wake, network change or route failure, check available connectors.
 Keep one active route per client and session. If it fails, fall back immediately
 to a healthy route. While relayed, keep checking for a shorter route and switch
@@ -133,13 +152,14 @@ turns.
 
 | Scenario | Expected result |
 | --- | --- |
-| Register A through F with all three connectors each. | Jet lists six sessions. Each has its own thread list and three configured connectors. |
+| Register A through F with all three connector types and add two extra relays to E. | Jet lists six sessions. E has five paths and one thread list. |
 | Create a thread in the Codex CLI as `stk` on `endurance`, then another under C in Jet. | Both threads appear in the CLI and under C in Jet. Neither appears under A, B, D, E or F. |
 | Start Jet on Endurance as `stk` with local access to both users' sessions. | A through D connect via localhost automatically, including B and D owned by `adjutant`. |
 | Take Atlantis away during a turn in E and open Jet there. | Endurance switches E and F to the relay. Atlantis connects to E and F locally. Both clients see the same turn in E. |
 | Restore SSH while both clients are running. | Each client switches its remote sessions back to SSH automatically. Local sessions stay local, the selected thread and draft survive, and no events appear twice. |
 | A route fails just after the user sends a prompt. | Jet reconciles the send with the provider before offering a retry. The prompt runs at most once automatically. |
-| Jet Server is down. | Localhost and SSH remain usable. If all routes fail, Jet shows the session offline and keeps the selection and draft. |
+| Endurance loses its active relay to E during a turn while SSH is unavailable. | It switches to another authorized relay for E without duplicating the turn. Atlantis stays on localhost. |
+| Only self-hosted relays are configured and all fail. | Jet never contacts the public service. Localhost and SSH remain usable. If all routes fail, Jet shows the session offline and keeps the selection and draft. |
 | Codex and OpenCode return identical thread IDs on the same account and host. | Jet keeps their histories and drafts separate. |
 
 ### Decisions for human review
@@ -150,5 +170,6 @@ turns.
   on one host? How should users distinguish them?
 - How should a user grant and revoke local access to sessions owned by
   another account on the same host?
-- What data may Jet Server see or retain, and how does revoking a device
-  affect active streams?
+- How should users rank relays or reserve a relay for fallback only?
+- What data may each relay operator see or retain, and how does revoking
+  a device affect active streams across independently operated servers?

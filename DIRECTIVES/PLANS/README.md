@@ -9,8 +9,10 @@ threads and multiple configured connectors. Threads created in Jet and in
 the native coding tool appear together under that session.
 
 Each client automatically connects to every configured session, preferring
-localhost, then direct SSH, then the Jet Server relay. Clients independently
-switch paths as reachability changes. See the
+localhost, then direct SSH, then an available Jet Server relay. A session
+can use the project's free public relay, one or more self-hosted relays,
+or a combination. Clients independently switch paths as reachability changes.
+See [multiple Jet Servers](agent-sessions.md#multiple-jet-servers) and the
 [Endurance and Atlantis example](agent-sessions.md#automatic-routing-on-endurance-and-atlantis).
 
 - Keep **Codex and OpenCode** as the only supported coding tools.
@@ -46,7 +48,7 @@ until the project reopens provider expansion.
 | --- | --- |
 | 1. Session continuity | Reach the same session locally or over SSH, switch routes without duplicate threads and see work started in a provider CLI. |
 | 2. Managing work | See all sessions, assign tasks, handle approvals, inspect changes and resume work after closing a client. |
-| 3. Remote control | Pair a phone, follow a live turn through an optional self-hosted Jet Server and switch back to a direct route automatically. |
+| 3. Remote control | Pair a phone and follow a live turn as Jet switches between configured relays and returns to a direct route automatically. |
 | 4. Parallel tasks | Run independent tasks in isolated worktrees, track dependencies and detect conflicting changes before integration. |
 | 5. Coordinated teams | Delegate subtasks, share selected context, verify the combined change and send it to a human for merge approval. |
 | 6. Scheduled work | Trigger bounded jobs from issues or schedules, including recurring maintenance, with a visible history and a stop control. |
@@ -59,7 +61,7 @@ and coordinated tasks. P2 covers experiments that need evidence of value.
 | Area | P0 | P1 | P2 |
 | --- | --- | --- | --- |
 | Session service | Session registry, capabilities, health, route selection, durable event history and reconnect recovery | Cross-device state sync and recovery after host restarts | |
-| Remote access | Jet Server stream protocol, pairing, authorization and device revocation | Relay and outbound tunnels for hosts behind NAT, mobile clients and push notifications | |
+| Remote access | Jet Server stream protocol, per-session relay configuration, pairing, authorization and device revocation | Automatic relay selection and failover, outbound tunnels for hosts behind NAT, mobile clients and push notifications | |
 | Client infrastructure | Shared API and client library, provider contract tests and route-switching tests | Shared design components, release updates, diagnostics and operator documentation | |
 | Operations | Session dashboard with threads and connectors per session, inbox for approvals, blockers, failures and completions, background task queue with assignment and priority | Scheduler, issue triggers, role templates, retry controls and usage reports for tokens, cost and duration | |
 | Context | Context usage, quick questions via `/btw`, side conversations via `/side` and independent branches via `/fork` | Selective handoff, project memory, cross-host search, artifacts and checkpoints | Semantic search |
