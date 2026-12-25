@@ -1,4 +1,4 @@
-use crate::{App, Direction, FormMode, Reply, Scope, WriteReply};
+use crate::{App, CommandResult, Direction, FormMode, Reply, Scope, ThreadCommand, WriteReply};
 use anyhow::{Result, ensure};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use jet_client::{
@@ -16,6 +16,7 @@ pub struct Draft {
     pub text: TextArea,
     pub attachments: Vec<Attachment>,
     pub pending: Option<PendingInput>,
+    command: Option<ThreadCommand>,
 }
 
 impl Default for Draft {
@@ -24,6 +25,7 @@ impl Default for Draft {
             text: TextArea::new(String::new()),
             attachments: vec![],
             pending: None,
+            command: None,
         }
     }
 }
@@ -442,6 +444,9 @@ impl App {
     }
 
     pub(super) fn can_edit_draft(&self) -> bool {
+        if self.write.is_some() && self.draft().is_some_and(|draft| draft.command.is_some()) {
+            return false;
+        }
         if self
             .current()
             .is_none_or(|instance| instance.status == "ended")
@@ -458,6 +463,20 @@ impl App {
         }
     }
 
+    pub(super) fn insert_command(&mut self, name: &str) {
+        let Some(draft) = self.draft_mut() else {
+            return;
+        };
+        if draft.pending.is_some() || !name.starts_with(draft.text.text()) {
+            self.error = Some("Finish your current draft before starting a command.".into());
+            return;
+        }
+        draft.text = TextArea::new(format!("{name} "));
+        self.error = None;
+        self.rail = None;
+        self.compose();
+    }
+
     pub(super) fn send(&mut self) {
         if !self.reading || self.write.is_some() {
             return;
@@ -465,6 +484,41 @@ impl App {
         let Some((client, scope)) = self.client.clone().zip(self.scope()) else {
             return;
         };
+        if let Some(draft) = self.draft()
+            && draft.pending.is_none()
+        {
+            let input = draft.text.text();
+            let command = ThreadCommand::parse(input, !draft.attachments.is_empty());
+            match command {
+                Err(error) => {
+                    self.error = Some(error.to_string());
+                    return;
+                }
+                Ok(Some(command)) => {
+                    if command.name == "compact" && self.active_turn() {
+                        self.error = Some("Wait for this turn to finish before compacting.".into());
+                        return;
+                    }
+                    // Reuse a receipt key when a reply was lost.
+                    let command = draft
+                        .command
+                        .as_ref()
+                        .filter(|prior| prior.name == command.name && prior.text == command.text)
+                        .cloned()
+                        .unwrap_or(command);
+                    self.drafts.entry(scope.clone()).or_default().command = Some(command.clone());
+                    self.composing = false;
+                    self.error = None;
+                    self.write = Some(tokio::spawn(async move {
+                        let result = command.run(&scope.1).await;
+                        WriteReply::Command(scope, result)
+                    }));
+                    return;
+                }
+                Ok(None) if input == "/" => return,
+                Ok(None) => {}
+            }
+        }
         let can_send = self.can_send();
         if !can_send && self.draft().is_none_or(|draft| draft.pending.is_none()) {
             return;
@@ -528,6 +582,36 @@ impl App {
                 self.error = Some(error.to_string());
             }
             WriteReply::Live(scope, result) => self.live_reply(scope, result),
+            WriteReply::Command(scope, result) => {
+                let current = self.reading && self.scope().as_ref() == Some(&scope);
+                if let Some(draft) = self.drafts.get_mut(&scope) {
+                    if result.is_ok() {
+                        draft.text = TextArea::new(String::new());
+                    }
+                    if result.is_ok() || result.as_ref().is_err_and(rejection) {
+                        draft.command = None;
+                    }
+                }
+                if !current {
+                    return;
+                }
+                match result {
+                    Ok(CommandResult::Side { answer }) => self.show_answer(answer),
+                    Ok(CommandResult::Fork { instance }) => {
+                        self.open_thread(instance);
+                        self.refresh_at = Instant::now();
+                    }
+                    Ok(CommandResult::Notice { message }) => {
+                        self.control_status = Some(message);
+                        self.load_transcript(Direction::First);
+                        self.compose();
+                    }
+                    Err(error) => {
+                        self.error = Some(error.to_string());
+                        self.compose();
+                    }
+                }
+            }
             WriteReply::Sent(scope, Ok(receipt)) => {
                 self.drafts.remove(&scope);
                 if self.reading && self.scope().as_ref() == Some(&scope) {

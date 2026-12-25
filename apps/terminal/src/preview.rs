@@ -32,6 +32,32 @@ impl Drop for Preview {
 }
 
 impl App {
+    pub fn show_answer(&mut self, answer: String) {
+        self.composing = false;
+        self.rail = None;
+        self.preview = Preview::default();
+        self.preview.visible = true;
+        self.preview.finish(Ok(File::side_answer(answer)));
+    }
+
+    pub fn review_changes(&mut self) {
+        let Some((client, id)) = self
+            .client
+            .clone()
+            .zip(self.current().map(|i| i.id.clone()))
+        else {
+            return;
+        };
+        self.composing = false;
+        self.rail = None;
+        self.preview = Preview::default();
+        self.preview.visible = true;
+        self.preview.path = "Git changes".into();
+        self.preview.load = Some(tokio::spawn(
+            async move { File::changes(&client, &id).await },
+        ));
+    }
+
     pub fn open_preview(&mut self, path: String) {
         let Some((client, id)) = self
             .client

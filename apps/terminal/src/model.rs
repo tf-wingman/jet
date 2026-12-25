@@ -52,6 +52,13 @@ impl From<Directory> for Fleet {
 }
 
 impl Fleet {
+    pub fn session(&self, target: &str) -> Option<&Host> {
+        self.rows.iter().find_map(|row| match row {
+            Row::Host(host, _) if host.id == target => Some(host),
+            _ => None,
+        })
+    }
+
     pub fn selection_change(&self, selected: &Instance, ended: bool) -> SelectionChange<'_> {
         let hosts = self.rows.iter().filter_map(|row| match row {
             Row::Host(host, _) => Some(host),
@@ -175,6 +182,61 @@ mod tests {
         assert!(!app.reading);
         assert!(app.inspected.is_none());
         assert!(saved.load().is_none());
+    }
+
+    #[test]
+    fn commands_respect_drafts_and_keep_side_answers_out_of_the_thread() {
+        use crate::{
+            App, CommandResult, KeyCode, KeyEvent, KeyModifiers, Options, Reply, WriteReply,
+        };
+        use clap::Parser;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("jet.toml");
+        let mut app = App::new(Options::parse_from([
+            "jet",
+            "--config",
+            path.to_str().unwrap(),
+        ]))
+        .unwrap();
+        app.reply(Ok(Reply::Fleet(directory(&["original"]), None)));
+        app.coding_enabled = true;
+        app.compose();
+        app.draft_mut().unwrap().text.insert("/b");
+        app.key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+        app.draft_mut().unwrap().text.insert("Why?");
+        app.insert_command("/fork");
+        assert_eq!(app.draft().unwrap().text.text(), "/btw Why?");
+        assert!(app.error.take().is_some());
+        let origin = app.scope().unwrap();
+        app.write_reply(WriteReply::Command(
+            origin.clone(),
+            Ok(CommandResult::Side {
+                answer: "**Because**".into(),
+            }),
+        ));
+        assert!(app.preview.visible);
+        assert_eq!(app.preview.file.as_ref().unwrap().source(), "**Because**");
+        assert_eq!(app.draft().unwrap().text.text(), "");
+        assert!(app.transcript.is_none());
+        assert_eq!(app.scope().unwrap(), origin);
+        app.coding_enabled = false;
+        let fork = Instance {
+            id: "fork".into(),
+            ..app.current().unwrap().clone()
+        };
+        app.write_reply(WriteReply::Command(
+            origin.clone(),
+            Ok(CommandResult::Fork { instance: fork }),
+        ));
+        assert_eq!(app.current().unwrap().id, "fork");
+        assert!(app.preview.file.is_none());
+        app.write_reply(WriteReply::Command(
+            origin,
+            Ok(CommandResult::Side {
+                answer: "late".into(),
+            }),
+        ));
+        assert!(!app.preview.visible);
     }
 
     #[test]

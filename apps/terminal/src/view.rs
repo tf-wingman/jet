@@ -1,6 +1,7 @@
 mod preview;
 mod status;
 use crate::{Action, App, markdown::Accent, model, timeline::Tone};
+use jet_client::coding::commands::COMMANDS;
 use jet_client::coding::highlight::{Ink, Palette as ReplyPalette};
 use jet_terminal::{
     form::{Form, FormAction},
@@ -238,6 +239,8 @@ pub fn draw(frame: &mut Frame, app: &mut App, colors: SessionPalette) {
                 Line::from("i          Edit message"),
                 Line::from("a / x      Attach file / Remove last attachment"),
                 Line::from("Ctrl-S     Send or recover submission"),
+                Line::from("/          /btw question · /fork · /compact · Tab completes"),
+                Line::from("g          Review Git changes"),
                 Line::from("Tab / Enter  Open a file or expand work"),
                 Line::from("f · v · Esc  Toggle file · source · close"),
                 Line::from("l          Toggle thread list"),
@@ -482,9 +485,9 @@ fn overlay(
 
 fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
     let title = if app.history {
-        " Hosts · Ended threads "
+        " Sessions · Ended "
     } else {
-        " Hosts · Open threads "
+        " Sessions "
     };
     let block = Block::bordered()
         .title(title)
@@ -558,7 +561,7 @@ fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
     let items = page.rows.iter().map(|row| {
         let (name, meta, color, secondary) = match row {
             model::Row::Host(host, count) => (
-                format!("{}  ·  {}", host.label, count),
+                format!("{}  ·  {}", host.address, count),
                 host.description(),
                 palette.accent,
                 if host.offline {
@@ -941,8 +944,29 @@ fn composer(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette
     let palette = colors.ink;
     let pending = app.draft().is_some_and(|draft| draft.pending.is_some());
     let focused = app.composing;
-    let can_send = app.can_send();
-    let queued = app.coding.as_ref().and_then(|state| state.queued_notice());
+    let slash = app.draft().and_then(|draft| {
+        let text = draft.text.text().split_whitespace().next()?;
+        COMMANDS.iter().find(|(command, _)| text == *command)
+    });
+    let can_send = app.can_send() || slash.is_some();
+    let queued = app
+        .coding
+        .as_ref()
+        .and_then(|state| state.queued_notice())
+        .or_else(|| slash.map(|(_, help)| format!("{help}  ·  Enter")))
+        .or_else(|| {
+            app.draft()
+                .filter(|draft| {
+                    let input = draft.text.text();
+                    input.starts_with('/')
+                        && COMMANDS.iter().any(|(name, _)| name.starts_with(input))
+                })
+                .map(|_| "/btw question   /fork   /compact   ·   Tab completes".into())
+        })
+        .or_else(|| {
+            (!can_send && app.active_turn())
+                .then(|| "Working in another client · /btw to ask a side question".into())
+        });
     let editor = Palette {
         background: colors.composer,
         ..palette
@@ -979,15 +1003,34 @@ fn composer(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette
         );
     }
     let metadata = app.current().map(|instance| {
-        let role = cell(model::label(&instance.target), usize::from(content.width));
+        let session = app
+            .fleet
+            .as_ref()
+            .and_then(|fleet| fleet.session(&instance.target.id));
+        let role = cell(
+            session.map_or_else(
+                || model::label(&instance.target),
+                |session| &session.address,
+            ),
+            usize::from(content.width),
+        );
         let effort = if instance.effort.is_empty() {
             String::new()
         } else {
             format!(" · {}", instance.effort)
         };
-        let model = format!(" · {} {}{effort}", instance.model, instance.tool_name);
+        let route = session.map_or(String::new(), |s| format!(" · {}", s.route()));
+        let model = format!(
+            " · {}{route} {}{effort}",
+            instance.tool_name, instance.model
+        );
         (role, model)
     });
+    let usage = app
+        .coding
+        .as_ref()
+        .and_then(|state| state.context)
+        .or_else(|| app.transcript.as_ref().and_then(|history| history.context));
     let files = if let Some(draft) = app.draft_mut() {
         draft.text.draw(frame, rows[1], editor, focused);
         draft
@@ -1009,10 +1052,21 @@ fn composer(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette
         && app
             .draft()
             .is_some_and(|draft| !draft.text.text().is_empty() || !draft.attachments.is_empty());
-    let attach = send && !pending;
-    let send_label = if pending { "Recover" } else { "Send" };
+    let attach = send && !pending && slash.is_none();
+    let send_label = if pending {
+        "Recover"
+    } else if slash.is_some() {
+        "Run"
+    } else {
+        "Send"
+    };
     let toolbar = Layout::horizontal([
         Constraint::Min(0),
+        Constraint::Length(if usage.is_some() && content.width > 42 {
+            16
+        } else {
+            0
+        }),
         Constraint::Length(if attach { 9 } else { 0 }),
         Constraint::Length(if pending {
             8
@@ -1049,27 +1103,35 @@ fn composer(frame: &mut Frame, area: Rect, app: &mut App, colors: SessionPalette
             });
         }
     }
+    if let Some(usage) = usage {
+        frame.render_widget(
+            Paragraph::new(usage.label())
+                .right_aligned()
+                .style(editor.base().fg(palette.muted)),
+            toolbar[1],
+        );
+    }
     if attach {
         frame.render_widget(
             Paragraph::new("Attach")
                 .right_aligned()
                 .style(editor.base().fg(palette.muted)),
-            toolbar[1],
-        );
-        app.targets.push(HitTarget {
-            area: toolbar[1],
-            action: Action::Attach,
-        });
-    }
-    if toolbar[2].width > 0 {
-        frame.render_widget(
-            Paragraph::new(send_label)
-                .right_aligned()
-                .style(editor.base().fg(palette.accent)),
             toolbar[2],
         );
         app.targets.push(HitTarget {
             area: toolbar[2],
+            action: Action::Attach,
+        });
+    }
+    if toolbar[3].width > 0 {
+        frame.render_widget(
+            Paragraph::new(send_label)
+                .right_aligned()
+                .style(editor.base().fg(palette.accent)),
+            toolbar[3],
+        );
+        app.targets.push(HitTarget {
+            area: toolbar[3],
             action: Action::Send,
         });
     }

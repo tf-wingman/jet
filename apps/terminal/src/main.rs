@@ -18,6 +18,7 @@ use jet_client::{
     api::{ApiFailure, Meta, ServiceClient, ThreadSelection},
     coding::{
         Attachment, CodingState, TurnReceipt,
+        commands::{COMMANDS, CommandResult, ThreadCommand},
         directory::{Directory, REFRESH_INTERVAL, SelectionChange},
         upload,
     },
@@ -68,6 +69,8 @@ enum Action {
     Rail,
     Disclose(Disclosure),
     ToggleFile,
+    Changes,
+    Slash(&'static str),
     FileMode,
     Settings,
     Decisions(String),
@@ -107,6 +110,7 @@ struct ReaderPosition {
 type Scope = (String, String);
 
 enum WriteReply {
+    Command(Scope, Result<CommandResult>),
     Sent(Scope, Result<TurnReceipt>),
     Attached(Scope, Result<Attachment>),
     Created(Result<Instance>),
@@ -963,12 +967,16 @@ impl App {
 
     fn commands(&self) -> Vec<(&'static str, Action)> {
         let mut commands = vec![
-            ("Threads", Action::Rail),
+            ("Sessions and threads", Action::Rail),
             ("New thread", Action::Create),
             ("Preferences", Action::Preferences),
             ("Theme", Action::Theme),
         ];
         if self.reading {
+            commands.push(("Review Git changes", Action::Changes));
+            if self.can_edit_draft() && self.draft().is_none_or(|draft| draft.pending.is_none()) {
+                commands.extend(COMMANDS.map(|(cmd, hint)| (hint, Action::Slash(cmd))));
+            }
             if self.can_send() && self.draft().is_none_or(|draft| draft.pending.is_none()) {
                 commands.push(("Attach file", Action::Attach));
             }
@@ -1065,6 +1073,8 @@ impl App {
             Action::Rail => self.toggle_threads(),
             Action::Disclose(key) => self.toggle_disclosure(key),
             Action::ToggleFile => self.preview.toggle(),
+            Action::Changes => self.review_changes(),
+            Action::Slash(cmd) => self.insert_command(cmd),
             Action::FileMode => self.preview.mode(),
             Action::Settings => self.model_settings_form(),
             Action::Decisions(id) => self.decisions_dialog(Some(&id)),
@@ -1242,6 +1252,27 @@ impl App {
             return true;
         }
         if self.composing {
+            if let Some(draft) = self.draft()
+                && draft.pending.is_none()
+                && draft.text.text().starts_with('/')
+            {
+                let input = draft.text.text();
+                if key.code == KeyCode::Tab
+                    && let Some((name, _)) = COMMANDS.iter().find(|(cmd, _)| cmd.starts_with(input))
+                {
+                    self.insert_command(name);
+                    return true;
+                }
+                if key.code == KeyCode::Enter
+                    && key.modifiers.is_empty()
+                    && COMMANDS
+                        .iter()
+                        .any(|(cmd, _)| Some(*cmd) == input.split_whitespace().next())
+                {
+                    self.send();
+                    return true;
+                }
+            }
             match key.code {
                 KeyCode::Esc | KeyCode::Tab => self.composing = false,
                 _ => {
@@ -1259,6 +1290,7 @@ impl App {
         }
         let height = self.detail_rows.max(1);
         match key.code {
+            KeyCode::Char('g') if self.reading => self.review_changes(),
             KeyCode::Char('f') if self.reading => self.preview.toggle(),
             KeyCode::Char('q') => return false,
             KeyCode::Char('m') => self.action(Action::Menu, 0, 0),
