@@ -23,6 +23,7 @@ pub struct Form {
     pub fields: Vec<(String, TextInput)>,
     pub focus: usize,
     pub submit: String,
+    pub secret: Option<usize>,
 }
 
 impl Form {
@@ -39,6 +40,7 @@ impl Form {
                 .collect(),
             focus: 0,
             submit: submit.into(),
+            secret: None,
         }
     }
 
@@ -139,15 +141,18 @@ impl Form {
             );
             let area = Rect::new(inner.x, y + 1, inner.width, 1);
             let width = inner.width.saturating_sub(1) as usize;
-            let start = visible_start(input, width);
+            let (start, text) = if self.secret == Some(index) {
+                (0, "•".repeat(input.text().chars().take(width).count()))
+            } else {
+                let start = visible_start(input, width);
+                (start, cell(&input.text()[start..], inner.width.into()))
+            };
             frame.render_widget(
-                Paragraph::new(cell(&input.text()[start..], inner.width.into())).style(
-                    if self.focus == index {
-                        palette.selected()
-                    } else {
-                        palette.base().bg(palette.border)
-                    },
-                ),
+                Paragraph::new(text).style(if self.focus == index {
+                    palette.selected()
+                } else {
+                    palette.base().bg(palette.border)
+                }),
                 area,
             );
             hits.push(HitTarget {
@@ -219,6 +224,31 @@ fn visible_start(input: &TextInput, width: usize) -> usize {
 mod tests {
     use super::*;
     use crossterm::event::KeyModifiers;
+    #[test]
+    fn pairing_codes_do_not_reach_the_terminal() {
+        let mut form = Form::new("Pair", [("Code".into(), "".into())], "Pair");
+        form.secret = Some(0);
+        form.paste("jet1.secret");
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(50, 10)).unwrap();
+        let palette = Palette::new("material-dark", crate::theme::ColorDepth::Rgb).unwrap();
+        terminal
+            .draw(|frame| {
+                form.draw(frame, frame.area(), palette);
+            })
+            .unwrap();
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        assert!(text.contains("••••"));
+        assert!(!text.contains("secret"));
+        assert_eq!(form.values(), ["jet1.secret"]);
+    }
+
     #[test]
     fn pointer_editing_accounts_for_horizontal_scroll_and_wide_characters() {
         let mut form = Form::new("File", [("Path".into(), "界e\u{301}Z".into())], "Save");

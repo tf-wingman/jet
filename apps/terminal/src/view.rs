@@ -245,7 +245,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, colors: SessionPalette) {
                 Line::from("f · v · Esc  Toggle file · source · close"),
                 Line::from("l          Toggle thread list"),
                 Line::from("p          Thread details"),
-                Line::from("Ctrl-P     Commands, including local and SSH setup"),
+                Line::from("Ctrl-P     Commands · Add local, SSH or paired sessions"),
                 Line::from("o          Change model and reasoning (idle thread)"),
                 Line::from("d / u      Requests / Retry answer"),
                 Line::from("c          Reconnect to Jet"),
@@ -501,39 +501,24 @@ fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
     ])
     .split(inner);
     frame.render_widget(block, area);
-    let buttons = Layout::horizontal([Constraint::Length(16), Constraint::Min(0)]).split(rows[0]);
-    for (label, area, action) in [
-        (
-            " n  New thread",
-            Rect::new(
-                buttons[0].x,
-                buttons[0].y,
-                buttons[0].width,
-                buttons[0].height.min(1),
-            ),
-            Action::Create,
-        ),
-        (
-            " l  Local",
-            Rect::new(
-                buttons[0].x,
-                buttons[0].y + 1,
-                buttons[0].width,
-                buttons[0].height.saturating_sub(1),
-            ),
-            Action::AddLocal,
-        ),
-        (
-            " s  SSH",
-            Rect::new(
-                buttons[1].x,
-                buttons[1].y + 1,
-                buttons[1].width,
-                buttons[1].height.saturating_sub(1),
-            ),
-            Action::AddSsh,
-        ),
+    let slots = Layout::horizontal([
+        Constraint::Length(10),
+        Constraint::Length(8),
+        Constraint::Min(0),
+    ])
+    .split(rows[0]);
+    for (label, slot, offset, action) in [
+        (" n  New thread", rows[0], 0, Action::Create),
+        (" l  Local", slots[0], 1, Action::AddLocal),
+        (" s  SSH", slots[1], 1, Action::AddSsh),
+        (" p  Pair", slots[2], 1, Action::Pair),
     ] {
+        let area = Rect::new(
+            slot.x,
+            slot.y.saturating_add(offset),
+            slot.width,
+            slot.height.saturating_sub(offset).min(1),
+        );
         frame.render_widget(
             Paragraph::new(label).style(palette.base().fg(palette.accent)),
             area,
@@ -551,7 +536,7 @@ fn fleet(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
     };
     if page.rows.is_empty() {
         frame.render_widget(
-            Paragraph::new("Connect a local tool or add an SSH host.")
+            Paragraph::new("Connect a coding tool here, via SSH or with a pairing code.\nYour existing threads will appear here.").wrap(ratatui::widgets::Wrap { trim: true })
                 .style(palette.base().fg(palette.muted)),
             rows[1],
         );

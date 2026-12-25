@@ -60,6 +60,7 @@ enum Action {
     Reconnect,
     AddSsh,
     AddLocal,
+    Pair,
     Help,
     Navigate(usize),
     Create,
@@ -121,6 +122,7 @@ enum WriteReply {
 
 #[derive(Clone, Copy)]
 enum FormMode {
+    Pair,
     Host { tool: usize, local: bool },
     Creation,
     Attachment,
@@ -487,7 +489,7 @@ impl App {
                     }
                 }
             }
-            Ok(Reply::Catalog(None)) => self.host_form(false),
+            Ok(Reply::Catalog(None)) => self.host_form(true),
             Ok(Reply::Catalog(Some(creation))) => {
                 self.form_mode = FormMode::Creation;
                 self.form = Some(creation.form());
@@ -648,6 +650,25 @@ impl App {
         }
     }
 
+    fn pair_form(&mut self) {
+        if self.write.is_some() || self.client.is_none() {
+            return;
+        }
+        self.error = None;
+        self.form_mode = FormMode::Pair;
+        let mut form = Form::new(
+            "Pair a session",
+            [
+                ("Pairing code from the session host".into(), String::new()),
+                ("Name for this device".into(), String::new()),
+                ("SSH alias · optional".into(), String::new()),
+            ],
+            "Pair session",
+        );
+        form.secret = Some(0);
+        self.form = Some(form);
+    }
+
     fn host_form(&mut self, local: bool) {
         if self.write.is_some() {
             return;
@@ -659,12 +680,12 @@ impl App {
         self.form_mode = FormMode::Host { tool: 0, local };
         let mut form = Form::new(
             if local {
-                "Add local tool"
+                "Add local session"
             } else {
-                "Add SSH host"
+                "Add SSH session"
             },
             [
-                ("Connection name · optional".into(), String::new()),
+                ("Session label · optional".into(), String::new()),
                 ("Coding tool · ← / →".into(), tool.name.clone()),
             ],
             "Verify and save",
@@ -793,6 +814,24 @@ impl App {
             (FormAction::Focus(1), FormMode::Host { .. }) => self.cycle_tool(1),
             (FormAction::Focus(index), _) => form.click(index, column, width),
             (FormAction::Cancel, _) => self.form = None,
+            (FormAction::Submit, FormMode::Pair) => {
+                if self.write.is_some() {
+                    return;
+                }
+                let Some(client) = self.client.clone() else {
+                    return;
+                };
+                let values = form.values();
+                self.error = None;
+                self.write = Some(tokio::spawn(async move {
+                    WriteReply::HostAdded(
+                        jet_client::coding::sessions::pair(
+                            &client, &values[0], &values[1], &values[2],
+                        )
+                        .await,
+                    )
+                }));
+            }
             (FormAction::Submit, FormMode::Host { tool: index, local }) => {
                 if self.write.is_some() {
                     return;
@@ -1008,8 +1047,9 @@ impl App {
             ),
             ("Refresh", Action::Refresh),
             ("Reconnect to Jet", Action::Reconnect),
-            ("Add local tool", Action::AddLocal),
-            ("Add SSH host", Action::AddSsh),
+            ("Add local session", Action::AddLocal),
+            ("Add SSH session", Action::AddSsh),
+            ("Pair a session", Action::Pair),
             ("Keyboard shortcuts", Action::Help),
         ]);
         commands
@@ -1037,6 +1077,7 @@ impl App {
             Action::Reconnect => {}
             Action::AddSsh => self.host_form(false),
             Action::AddLocal => self.host_form(true),
+            Action::Pair => self.pair_form(),
             Action::Preferences => {
                 self.appearance = if self.appearance.is_some() {
                     None
@@ -1231,6 +1272,7 @@ impl App {
                 KeyCode::Char('n') => self.create_form(),
                 KeyCode::Char('s') => self.host_form(false),
                 KeyCode::Char('l') => self.host_form(true),
+                KeyCode::Char('p') => self.pair_form(),
                 KeyCode::Char('r') => self.fleet(),
                 KeyCode::Char('h') => self.action(Action::History, 0, 0),
                 _ => {}
@@ -1302,6 +1344,7 @@ impl App {
             KeyCode::Char('n') => self.action(Action::Create, 0, 0),
             KeyCode::Char('s') if !self.reading => self.host_form(false),
             KeyCode::Char('l') if !self.reading => self.host_form(true),
+            KeyCode::Char('p') if !self.reading => self.pair_form(),
             KeyCode::Char('i') if self.reading => self.action(Action::Compose, 0, 0),
             KeyCode::Char('a') if self.reading => self.action(Action::Attach, 0, 0),
             KeyCode::Char('o') if self.reading => self.action(Action::Settings, 0, 0),
@@ -1472,7 +1515,7 @@ async fn run(args: Options) -> Result<()> {
                             let editable = match app.form_mode {
                                 FormMode::Creation => form.focus < 2 && app.creation.as_ref().is_some_and(|c| c.pending.is_none()),
                                 FormMode::Host {..} => form.focus != 1,
-                                FormMode::Attachment => true,
+                                FormMode::Attachment | FormMode::Pair => true,
                             };
                             if editable {
                                 form.paste(&text);
