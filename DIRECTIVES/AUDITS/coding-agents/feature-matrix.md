@@ -24,20 +24,59 @@ The ratings compare capabilities, without assuming every plan or client includes
 them. An entry can be partial even in preview. The notes give the reason.
 This is a source and documentation review. It does not measure reliability.
 
+## Jet implementation status
+
+The Jet column reflects the code at `e9c6dcf`. The other four columns
+retain the original research ratings. The 41 rows include ideas outside
+Jet's immediate scope. [Routing tests](../../../service/tests/test_sharing.py)
+cover failover and recovery in isolated environments. Testing across
+physical machines on separate networks remains open.
+
+| Jet status | Meaning | Count |
+| :---: | --- | ---: |
+| 🟢 | Implemented in Jet | 12 |
+| 🟡 | Partially implemented | 13 |
+| ⚪ | No Jet implementation | 13 |
+| 🔵 | Managed by the underlying coding tool | 3 |
+
+### What partial support covers
+
+- **6, 10** — The [web API](../../../service/src/jet/server.py) and
+  [native API](../../../service/src/jet/native.py) share a runtime and use
+  separate v1 routes. Jet discovers native threads. Activity for independent
+  Codex CLI processes can be approximate and control stays with that CLI.
+- **12, 13, 17** — [Session lists](../../../web/src/sessions.tsx) show
+  running threads and pending decisions. Approvals live inside each thread.
+  Background turns can continue when a client closes. Search covers session
+  and thread details, including titles and workspaces. A unified inbox,
+  task manager and full-text message search remain open.
+- **20, 21, 23** — Jet [previews files and reviews Git changes](../../../README.md#work-in-a-thread)
+  and shows [command output and exit codes](../../../service/src/jet/work.py).
+  File editing, worktree management, dedicated build and test controls and
+  pull request review remain open. Static HTML previews do not count as
+  interactive artifacts in **18**.
+- **25, 27** — Users can start independent turns concurrently and send
+  prompts directly to remote sessions. Jet leaves coordination and
+  agent-to-agent delegation outside this phase.
+- **36, 39, 40** — The repository includes automated tests, route indicators,
+  connection errors and a [self-hosted relay](../../../service/src/jet/relay.py)
+  with a health endpoint. It lacks a CI/CD pipeline, detailed route
+  diagnostics and Docker packaging.
+
 ## P0 · Core architecture
 
-| # | Capability | Codex | Claude Code | OpenCode | Antigravity |
-| ---: | --- | --- | --- | --- | --- |
-| 1 | Monorepo for clients, services and libraries | ◐ CLI, engine, app-server, SDKs | ? | ✓ Clients, server, shared packages | ? |
-| 2 | Persistent Session ID for `user@host:agent` | ◐ Enrolled host | ◐ Trusted device | ◐ Machine identity | ◐ Registered computer |
-| 3 | Coding-tool adapters independent of transport | — | ◐ Codex plugin | ◐ Local Claude Agent provider | — |
-| 4 | Local, SSH and relayed connections | ✓ Desktop and remote control | ✓ Desktop and Remote Control | ✓ SSH forwarding and OpenTunnel | ✓ SSH, Hub and Remote Control |
-| 5 | Automatic route selection, failover and return | — | — | — | — |
-| 6 | Shared versioned client protocol | ✓ App-server v2 | ◐ SDK control protocol | ✓ Protocol package, OpenAPI and SDK | ◐ ACP and SDK interfaces |
-| 7 | Open-source, self-hostable streaming relay | — | — | ✓ OpenTunnel | — |
-| 8 | Device pairing, authorization and revocation | ✓ Trusted hosts and devices | ✓ Trusted Devices | ◐ Pairing, password rotation revokes all sessions | ◐ Account access and host disconnect |
-| 9 | Live events, recovery and duplicate protection | ✓ Stream acknowledgements and replay | ◐ Reconnect and resync | ✓ Prompt receipts and reconciliation | ◐ Reconnect and SDK event tracking |
-| 10 | Discovery and live state of native CLI threads | ◐ Depends on owning server | ◐ Managed sessions | ✓ Within shared service | ◐ Shared server, standalone limits |
+| # | Capability | Codex | Claude Code | OpenCode | Antigravity | Jet status |
+| ---: | --- | --- | --- | --- | --- | :---: |
+| 1 | Monorepo for clients, services and libraries | ◐ CLI, engine, app-server, SDKs | ? | ✓ Clients, server, shared packages | ? | 🟢 |
+| 2 | Persistent Session ID for `user@host:agent` | ◐ Enrolled host | ◐ Trusted device | ◐ Machine identity | ◐ Registered computer | 🟢 |
+| 3 | Coding-tool adapters independent of transport | — | ◐ Codex plugin | ◐ Local Claude Agent provider | — | 🟢 |
+| 4 | Local, SSH and relayed connections | ✓ Desktop and remote control | ✓ Desktop and Remote Control | ✓ SSH forwarding and OpenTunnel | ✓ SSH, Hub and Remote Control | 🟢 |
+| 5 | Automatic route selection, failover and return | — | — | — | — | 🟢 |
+| 6 | Shared versioned client protocol | ✓ App-server v2 | ◐ SDK control protocol | ✓ Protocol package, OpenAPI and SDK | ◐ ACP and SDK interfaces | 🟡 |
+| 7 | Open-source, self-hostable streaming relay | — | — | ✓ OpenTunnel | — | 🟢 |
+| 8 | Device pairing, authorization and revocation | ✓ Trusted hosts and devices | ✓ Trusted Devices | ◐ Pairing, password rotation revokes all sessions | ◐ Account access and host disconnect | 🟢 |
+| 9 | Live events, recovery and duplicate protection | ✓ Stream acknowledgements and replay | ◐ Reconnect and resync | ✓ Prompt receipts and reconciliation | ◐ Reconnect and SDK event tracking | 🟢 |
+| 10 | Discovery and live state of native CLI threads | ◐ Depends on owning server | ◐ Managed sessions | ✓ Within shared service | ◐ Shared server, standalone limits | 🟡 |
 
 A device identity in **2** is only one part of a Jet Session. A model selector
 alone earns no credit for **3**. A manual SSH tunnel counts as access in **4**.
@@ -52,22 +91,22 @@ exactly-once execution across independent servers.
 
 ## P1 · Coding experience
 
-| # | Capability | Codex | Claude Code | OpenCode | Antigravity |
-| ---: | --- | --- | --- | --- | --- |
-| 11 | Session dashboard and connection management | ✓ Agent overview and hosts | ✓ Sessions and environments | ✓ Servers and sessions | ✓ Agent View and environments |
-| 12 | Unified activity and approval inbox | ✓ Pending approvals across threads | β Agent view | ✓ Inbox grouped by status | ✓ Needs-you filter and inline approvals |
-| 13 | Background task management | ✓ | ✓ | ✓ | ✓ |
-| 14 | Context usage and management | ✓ | ✓ | ✓ | ✓ |
-| 15 | Side questions and conversation forks | ✓ `/btw`, `/side`, `/fork` | ✓ `/btw`, `/branch` | ✓ `/btw`, fork | ✓ `/btw`, `/fork` |
-| 16 | Conversation handoff between coding tools | ◐ Import recent chats | ◐ Codex transfer plugin | ◐ Claude Agent history sync | — |
-| 17 | Search across sessions | ✓ Chat search | ✓ Session picker | ✓ Cross-server search | ✓ Full-text Agent View |
-| 18 | Interactive HTML artifacts | ✓ Interactive file preview | ✓ Published interactive pages | β HTML apps and browser preview | ✓ Inline and side-panel widgets |
-| 19 | Integrated terminal | ✓ | ✓ | ✓ | ✓ |
-| 20 | File explorer and editor | ◐ Preview and annotation | ✓ File editor | ◐ Tree and file viewer | ✓ Editor and files |
-| 21 | Git integration, diffs and worktrees | ✓ | ✓ | ✓ | ✓ |
-| 22 | Embedded browser and visual feedback | ✓ | ✓ | ✓ | ✓ |
-| 23 | Build, test and pull request review | ✓ | ✓ | ✓ | ✓ |
-| 24 | Account management and usage tracking | ✓ | ✓ | ✓ | ✓ |
+| # | Capability | Codex | Claude Code | OpenCode | Antigravity | Jet status |
+| ---: | --- | --- | --- | --- | --- | :---: |
+| 11 | Session dashboard and connection management | ✓ Agent overview and hosts | ✓ Sessions and environments | ✓ Servers and sessions | ✓ Agent View and environments | 🟢 |
+| 12 | Unified activity and approval inbox | ✓ Pending approvals across threads | β Agent view | ✓ Inbox grouped by status | ✓ Needs-you filter and inline approvals | 🟡 |
+| 13 | Background task management | ✓ | ✓ | ✓ | ✓ | 🟡 |
+| 14 | Context usage and management | ✓ | ✓ | ✓ | ✓ | 🟢 |
+| 15 | Side questions and conversation forks | ✓ `/btw`, `/side`, `/fork` | ✓ `/btw`, `/branch` | ✓ `/btw`, fork | ✓ `/btw`, `/fork` | 🟢 |
+| 16 | Conversation handoff between coding tools | ◐ Import recent chats | ◐ Codex transfer plugin | ◐ Claude Agent history sync | — | ⚪ |
+| 17 | Search across sessions | ✓ Chat search | ✓ Session picker | ✓ Cross-server search | ✓ Full-text Agent View | 🟡 |
+| 18 | Interactive HTML artifacts | ✓ Interactive file preview | ✓ Published interactive pages | β HTML apps and browser preview | ✓ Inline and side-panel widgets | ⚪ |
+| 19 | Integrated terminal | ✓ | ✓ | ✓ | ✓ | ⚪ |
+| 20 | File explorer and editor | ◐ Preview and annotation | ✓ File editor | ◐ Tree and file viewer | ✓ Editor and files | 🟡 |
+| 21 | Git integration, diffs and worktrees | ✓ | ✓ | ✓ | ✓ | 🟡 |
+| 22 | Embedded browser and visual feedback | ✓ | ✓ | ✓ | ✓ | ⚪ |
+| 23 | Build, test and pull request review | ✓ | ✓ | ✓ | ✓ | 🟡 |
+| 24 | Account management and usage tracking | ✓ | ✓ | ✓ | ✓ | 🔵 |
 
 For **12**, OpenCode's Inbox groups approvals, questions, active work and
 completed sessions across servers. The active server supplies live state.
@@ -88,19 +127,19 @@ and reviewing PRs, including through a supported integration.
 
 ## P2 · Agent orchestration
 
-| # | Capability | Codex | Claude Code | OpenCode | Antigravity |
-| ---: | --- | --- | --- | --- | --- |
-| 25 | Parallel agents | ✓ | ✓ | ✓ | ✓ |
-| 26 | Coordinator and worker agents | ✓ Subagents | ✓ Subagents | ✓ Parent and child sessions | ✓ Subagents |
-| 27 | Cross-host task delegation | ◐ Remote and cloud tasks | ◐ Projects can use cloud or a computer | ◐ Remote files and commands | ◐ Hosted Remote Agents |
-| 28 | Task dependencies and shared task boards | ◐ Message board | β Shared tasks with blockers | — | ◐ Swarm board and milestones |
-| 29 | Agent-to-agent communication | ✓ Messages and boards | β Teammate messages | ◐ Parent and child reports | β Swarm mentions |
-| 30 | Workspace isolation and conflict detection | ◐ Worktrees | ◐ Worktrees | ◐ Worktrees | ◐ Worktrees |
-| 31 | Independent verification and review | ✓ Review agents | ✓ Review agents | ✓ Goal judge and review | ✓ Verifier and review roles |
-| 32 | Intelligent workload distribution | ◐ Specialist selection | ◐ Workers claim ready tasks | ◐ Specialist selection | ◐ Coordinator and stall monitor |
-| 33 | Persistent memory | ✓ Memories | ✓ Auto memory | β Shared home memory | ◐ `/learn` saves rules |
-| 34 | Scheduled tasks and automations | ✓ Automations | ✓ Scheduled tasks | ✓ Automations | ✓ Automations and schedules |
-| 35 | MCP and plugins | ✓ | ✓ | ✓ | ✓ |
+| # | Capability | Codex | Claude Code | OpenCode | Antigravity | Jet status |
+| ---: | --- | --- | --- | --- | --- | :---: |
+| 25 | Parallel agents | ✓ | ✓ | ✓ | ✓ | 🟡 |
+| 26 | Coordinator and worker agents | ✓ Subagents | ✓ Subagents | ✓ Parent and child sessions | ✓ Subagents | ⚪ |
+| 27 | Cross-host task delegation | ◐ Remote and cloud tasks | ◐ Projects can use cloud or a computer | ◐ Remote files and commands | ◐ Hosted Remote Agents | 🟡 |
+| 28 | Task dependencies and shared task boards | ◐ Message board | β Shared tasks with blockers | — | ◐ Swarm board and milestones | ⚪ |
+| 29 | Agent-to-agent communication | ✓ Messages and boards | β Teammate messages | ◐ Parent and child reports | β Swarm mentions | ⚪ |
+| 30 | Workspace isolation and conflict detection | ◐ Worktrees | ◐ Worktrees | ◐ Worktrees | ◐ Worktrees | ⚪ |
+| 31 | Independent verification and review | ✓ Review agents | ✓ Review agents | ✓ Goal judge and review | ✓ Verifier and review roles | ⚪ |
+| 32 | Intelligent workload distribution | ◐ Specialist selection | ◐ Workers claim ready tasks | ◐ Specialist selection | ◐ Coordinator and stall monitor | ⚪ |
+| 33 | Persistent memory | ✓ Memories | ✓ Auto memory | β Shared home memory | ◐ `/learn` saves rules | 🔵 |
+| 34 | Scheduled tasks and automations | ✓ Automations | ✓ Scheduled tasks | ✓ Automations | ✓ Automations and schedules | ⚪ |
+| 35 | MCP and plugins | ✓ | ✓ | ✓ | ✓ | 🔵 |
 
 **27** asks whether an agent can assign a job to a specific independent
 Session on another host. Opening a remote workspace or running one command
@@ -114,14 +153,14 @@ across a user's machines.
 
 ## P3 · Distribution and operations
 
-| # | Capability | Codex | Claude Code | OpenCode | Antigravity |
-| ---: | --- | --- | --- | --- | --- |
-| 36 | Automated tests and CI/CD for the product | ✓ Public CI and releases | ? Core pipeline | ✓ Public CI and releases | ? Core pipeline |
-| 37 | Independent component releases | ✓ CLI and SDKs | ✓ CLI and SDKs | ◐ Main CLI and desktop ship together | ✓ CLI, app and SDK |
-| 38 | Automatic updates | ✓ | ✓ | ✓ | ✓ |
-| 39 | Diagnostics and observability | ✓ | ✓ | ✓ | ✓ |
-| 40 | Docker and self-hosted deployment | ◐ Local server and reference image | ◐ Dev container | ✓ Docker server and self-hosted relay | ◐ Self-run Hub |
-| 41 | Documentation | ✓ | ✓ | ✓ | ✓ |
+| # | Capability | Codex | Claude Code | OpenCode | Antigravity | Jet status |
+| ---: | --- | --- | --- | --- | --- | :---: |
+| 36 | Automated tests and CI/CD for the product | ✓ Public CI and releases | ? Core pipeline | ✓ Public CI and releases | ? Core pipeline | 🟡 |
+| 37 | Independent component releases | ✓ CLI and SDKs | ✓ CLI and SDKs | ◐ Main CLI and desktop ship together | ✓ CLI, app and SDK | ⚪ |
+| 38 | Automatic updates | ✓ | ✓ | ✓ | ✓ | ⚪ |
+| 39 | Diagnostics and observability | ✓ | ✓ | ✓ | ✓ | 🟡 |
+| 40 | Docker and self-hosted deployment | ◐ Local server and reference image | ◐ Dev container | ✓ Docker server and self-hosted relay | ◐ Self-run Hub | 🟡 |
+| 41 | Documentation | ✓ | ✓ | ✓ | ✓ | 🟢 |
 
 **36** concerns the product's own build and test pipeline. Running a coding
 agent inside a user's CI belongs under **23**. **37** looks for independently
