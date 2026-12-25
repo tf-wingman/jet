@@ -1,5 +1,8 @@
 use super::*;
-use jet_client::{coding::sessions, ssh::SshConnection};
+use jet_client::{
+    coding::{ConnectionOption, sessions},
+    ssh::SshConnection,
+};
 
 fn dialog(parent: &adw::ApplicationWindow, title: &str) -> (gtk::Window, gtk::Box) {
     let window = gtk::Window::builder()
@@ -227,5 +230,279 @@ impl Desktop {
             }
         });
         window.present();
+    }
+}
+
+impl Desktop {
+    pub(super) fn session_access(self: &Rc<Self>, id: String) {
+        let Some(client) = self.client.borrow().clone() else {
+            return;
+        };
+        self.start(
+            |app| &app.add_host_request,
+            async move {
+                sessions::list(&client)
+                    .await?
+                    .into_iter()
+                    .find(|s| s.id == id)
+                    .context("This session is no longer available.")
+            },
+            |app, result| match result {
+                Ok(session) => app.access_window(session),
+                Err(error) => set_status(&app.fleet_status, &error.to_string(), true),
+            },
+        );
+    }
+
+    fn access_window(self: &Rc<Self>, session: ConnectionOption) {
+        let (window, body) = dialog(&self.window, "Session access");
+        let title = text(&session.name());
+        title.add_css_class("title-3");
+        body.append(&title);
+        let identifier = text(session.session_id.as_deref().unwrap_or(&session.id));
+        identifier.set_selectable(true);
+        identifier.add_css_class("muted");
+        body.append(&identifier);
+        if session.transport == "ssh" {
+            body.append(&text("Connected directly over SSH. For automatic routing, open this session on its host and create a pairing code. Then choose Add session → Pair here."));
+            window.present();
+            return;
+        }
+        let owner = session.transport == "local";
+        let ssh = if owner {
+            None
+        } else {
+            let entry = field(&body, "SSH alias · optional", "user@host or SSH alias");
+            entry.set_text(session.ssh_host.as_deref().unwrap_or_default());
+            Some(entry)
+        };
+        let servers = field(&body, "Jet Servers · optional", "https://relay.example.org");
+        servers.set_text(&session.servers.join(", "));
+        let hint = text(
+            "Separate addresses with commas. Jet tries this computer first, then SSH, then servers in order.",
+        );
+        hint.add_css_class("muted");
+        body.append(&hint);
+        let devices = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        if owner {
+            body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            body.append(&devices);
+            self.load_devices(&devices, session.id.clone(), None);
+            let weak = devices.downgrade();
+            servers.connect_changed(move |_| {
+                if let Some(panel) = weak.upgrade() {
+                    clear(&panel);
+                    panel.append(&text(
+                        "Save routes to manage devices. Saving cancels any unused code.",
+                    ));
+                }
+            });
+        }
+        let (status, save) = footer(&window, &body, "Save routes");
+        let form = body.downgrade();
+        save.set_sensitive(false);
+        for entry in std::iter::once(&servers).chain(ssh.iter()) {
+            let save = save.downgrade();
+            entry.connect_changed(move |_| {
+                if let Some(save) = save.upgrade() {
+                    save.set_sensitive(true);
+                }
+            });
+        }
+        self.on_click(&save, {
+            let save = save.downgrade();
+            move |app| {
+                let Some(save) = save.upgrade() else {
+                    return;
+                };
+                let Some(client) = app.client.borrow().clone() else {
+                    return;
+                };
+                let alias = ssh
+                    .as_ref()
+                    .map(|entry| entry.text().to_string())
+                    .unwrap_or_default();
+                let urls = servers.text().to_string();
+                let id = session.id.clone();
+                let status = status.clone();
+                let devices = devices.clone();
+                let title = title.clone();
+                let Some(form) = form.upgrade() else {
+                    return;
+                };
+                form.set_sensitive(false);
+                set_status(&status, "Saving…", false);
+                app.start(
+                    |app| &app.add_host_request,
+                    async move { sessions::save_routes(&client, &id, &urls, &alias).await },
+                    move |app, result| {
+                        form.set_sensitive(true);
+                        save.set_sensitive(result.is_err());
+                        match result {
+                            Ok(saved) => {
+                                title.set_text(&saved.name());
+                                set_status(&status, "Routes saved.", false);
+                                if owner {
+                                    app.load_devices(&devices, saved.id, None);
+                                }
+                                app.refresh_fleet();
+                            }
+                            Err(error) => set_status(&status, &error.to_string(), true),
+                        }
+                    },
+                );
+            }
+        });
+        window.present();
+    }
+
+    fn load_devices(
+        self: &Rc<Self>,
+        panel: &gtk::Box,
+        id: String,
+        invitation: Option<sessions::Invitation>,
+    ) {
+        let Some(client) = self.client.borrow().clone() else {
+            return;
+        };
+        let loading = text("Checking access…");
+        loading.set_visible(panel.first_child().is_none());
+        panel.append(&loading);
+        let worker = self.runtime.spawn(async move {
+            let result = sessions::access(&client, &id).await;
+            (id, result)
+        });
+        let app = Rc::downgrade(self);
+        let weak = panel.downgrade();
+        gtk::glib::spawn_future_local(async move {
+            let result = worker.await;
+            let (Some(app), Some(panel)) = (app.upgrade(), weak.upgrade()) else {
+                return;
+            };
+            if loading.parent().is_none() || panel.last_child() != Some(loading.clone().upcast()) {
+                return;
+            }
+            let (id, access) = match result {
+                Ok((id, Ok(access))) => (id, access),
+                Ok((_, Err(error))) => return set_status(&loading, &error.to_string(), true),
+                Err(error) => return set_status(&loading, &error.to_string(), true),
+            };
+            clear(&panel);
+            let header = text("Paired devices");
+            header.add_css_class("heading");
+            panel.append(&header);
+            if !access.online.is_empty() {
+                let online = text(&format!("Connected · {}", access.online.join(", ")));
+                online.add_css_class("coding-added");
+                panel.append(&online);
+            }
+            if access.devices.is_empty() {
+                let note = text("A paired device can read and control this session.");
+                note.add_css_class("muted");
+                panel.append(&note);
+            }
+            for device in access.devices {
+                app.device_row(&panel, &id, &device.name, device.id, "Revoke");
+            }
+            if let Some(pending) = access.pending {
+                let active = invitation.filter(|ticket| ticket.device == pending);
+                let label = active.as_ref().map_or_else(
+                    || "Unused pairing code".to_owned(),
+                    |code| format!("One-use code · {} min", code.expires_in / 60),
+                );
+                app.device_row(&panel, &id, &label, pending, "Cancel code");
+                if let Some(ticket) = &active {
+                    let copy = gtk::Button::with_label("Copy pairing code");
+                    let code = ticket.code.clone();
+                    copy.connect_clicked(move |button| {
+                        button.clipboard().set_text(&code);
+                        button.set_label("Copied");
+                    });
+                    panel.append(&copy);
+                }
+                let weak = Rc::downgrade(&app);
+                let panel = panel.downgrade();
+                gtk::glib::timeout_add_seconds_local_once(5, move || {
+                    if let (Some(app), Some(panel)) = (weak.upgrade(), panel.upgrade())
+                        && header.parent().is_some()
+                        && panel.is_mapped()
+                        && panel.is_sensitive()
+                    {
+                        app.load_devices(&panel, id, active);
+                    }
+                });
+            } else {
+                let invite = gtk::Button::with_label("Create pairing code");
+                panel.append(&invite);
+                let weak = panel.downgrade();
+                app.on_click(&invite, move |app| {
+                    if let Some(panel) = weak.upgrade() {
+                        app.change_access(&panel, id.clone(), None);
+                    }
+                });
+            }
+        });
+    }
+
+    fn device_row(
+        self: &Rc<Self>,
+        panel: &gtk::Box,
+        id: &str,
+        label: &str,
+        device: String,
+        action: &str,
+    ) {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let name = text(label);
+        name.set_hexpand(true);
+        row.append(&name);
+        let revoke = gtk::Button::with_label(action);
+        revoke.add_css_class("flat");
+        row.append(&revoke);
+        panel.append(&row);
+        let panel = panel.downgrade();
+        let id = id.to_owned();
+        self.on_click(&revoke, move |app| {
+            if let Some(panel) = panel.upgrade() {
+                app.change_access(&panel, id.clone(), Some(device.clone()));
+            }
+        });
+    }
+
+    fn change_access(self: &Rc<Self>, panel: &gtk::Box, id: String, device: Option<String>) {
+        let Some(client) = self.client.borrow().clone() else {
+            return;
+        };
+        let session = id.clone();
+        let Some(form) = panel.parent() else {
+            return;
+        };
+        form.set_sensitive(false);
+        let panel = panel.downgrade();
+        self.start(
+            |app| &app.add_host_request,
+            async move {
+                match device {
+                    Some(key) => sessions::revoke(&client, &session, &key)
+                        .await
+                        .map(|_| None),
+                    None => sessions::invite(&client, &session).await.map(Some),
+                }
+            },
+            move |app, result| {
+                let Some(panel) = panel.upgrade() else {
+                    return;
+                };
+                form.set_sensitive(true);
+                match result {
+                    Ok(invite) => app.load_devices(&panel, id, invite),
+                    Err(error) => {
+                        let message = text(&error.to_string());
+                        message.add_css_class("coding-error");
+                        panel.append(&message);
+                    }
+                }
+            },
+        );
     }
 }

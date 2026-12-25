@@ -296,6 +296,10 @@ impl Desktop {
             let name = ellipsized(&host.address);
             name.set_hexpand(true);
             heading.append(&name);
+            let access = icon_button("emblem-system-symbolic", "Session access");
+            let id = host.id.clone();
+            self.on_click(&access, move |app| app.session_access(id.clone()));
+            heading.append(&access);
             let id = host.id.clone();
             let add = icon_button("list-add-symbolic", "New thread here");
             self.on_click(&add, move |app| app.create_on(Some(id.clone())));
@@ -410,6 +414,12 @@ impl Desktop {
                 });
                 details.append(&info);
                 row.append(&details);
+                let access = gtk::Button::with_label("Access");
+                access.set_valign(gtk::Align::Center);
+                access.add_css_class("flat");
+                let id = host.id.clone();
+                self.on_click(&access, move |app| app.session_access(id.clone()));
+                row.append(&access);
                 let create = gtk::Button::with_label("New thread");
                 create.set_valign(gtk::Align::Center);
                 let id = host.id.clone();

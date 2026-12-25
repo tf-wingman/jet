@@ -80,14 +80,14 @@ pub async fn access(client: &ServiceClient, id: &str) -> Result<Access> {
         .await
 }
 
-pub async fn invite(client: &ServiceClient, id: &str, servers: &str) -> Result<Invitation> {
+pub async fn invite(client: &ServiceClient, id: &str) -> Result<Invitation> {
     let id = Uuid::parse_str(id)?;
     client
         .workspace_api()?
         .command(
             Method::POST,
             &format!("targets/{id}/invite"),
-            &json!({"servers": server_list(servers)}),
+            &json!({}),
             &Uuid::new_v4().to_string(),
             None,
         )
