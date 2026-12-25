@@ -32,6 +32,7 @@ pub(super) struct Composer {
     placeholder: gtk::Label,
     surface: gtk::Box,
     role: gtk::Label,
+    context: gtk::Label,
     input_frame: gtk::Overlay,
     input_scroll: gtk::ScrolledWindow,
     send: gtk::Button,
@@ -88,6 +89,11 @@ impl Composer {
         role.set_wrap(false);
         role.set_ellipsize(gtk::pango::EllipsizeMode::End);
         role.add_css_class("composer-role");
+        let context = text("");
+        context.set_wrap(false);
+        context.add_css_class("muted");
+        context.set_margin_end(6);
+        context.set_visible(false);
         let attach = inbox::icon_button("list-add-symbolic", "Attach file");
         let clear_files = inbox::icon_button("edit-clear-symbolic", "Clear attachments");
         let status = text("");
@@ -111,6 +117,7 @@ impl Composer {
         let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
         actions.append(&spacer);
+        actions.append(&context);
         actions.append(&send);
         surface.append(&actions);
         container.append(&surface);
@@ -120,6 +127,7 @@ impl Composer {
             placeholder,
             surface,
             role,
+            context,
             input_frame: editor,
             input_scroll: frame,
             send,
@@ -423,14 +431,36 @@ impl Desktop {
             .send
             .set_visible(has_thread || send_allowed || pending);
         let selected = self.selected.borrow();
+        let usage = state
+            .as_ref()
+            .and_then(|s| s.context)
+            .or_else(|| self.transcript.borrow().as_ref().and_then(|t| t.context));
+        self.coding.context.set_visible(usage.is_some());
+        if let Some(usage) = usage {
+            self.coding.context.set_text(&usage.label());
+            self.coding.context.set_tooltip_text(Some(&usage.details()));
+        }
         if let Some(instance) = selected.as_ref() {
-            self.coding.role.set_text(
-                instance
-                    .target
-                    .label
-                    .as_deref()
-                    .unwrap_or(&instance.target.id),
-            );
+            let fleet = self.fleet.borrow();
+            if let Some(session) = fleet.hosts.iter().find(|s| s.id == instance.target.id) {
+                self.coding
+                    .role
+                    .set_text(&format!("{} · {}", session.address, session.route()));
+                self.coding.role.set_tooltip_text(Some(&format!(
+                    "{} · {}",
+                    session.name(),
+                    session.transport
+                )));
+            } else {
+                self.coding.role.set_text(
+                    instance
+                        .target
+                        .label
+                        .as_deref()
+                        .unwrap_or(&instance.target.id),
+                );
+                self.coding.role.set_tooltip_text(None);
+            }
         }
         let tunable = selected
             .as_ref()
@@ -440,10 +470,12 @@ impl Desktop {
             .model
             .set_sensitive(send_allowed && working.is_none() && !pending && !sending && !uploading);
         if let Some(instance) = tunable {
-            self.coding.model.set_label(&format!(
-                "{} · {} · {}",
-                instance.tool_name, instance.model, instance.effort
-            ));
+            let settings = [&instance.tool_name, &instance.model, &instance.effort]
+                .into_iter()
+                .map(String::as_str)
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>();
+            self.coding.model.set_label(&settings.join(" · "));
             if let Some(label) = self.coding.model.child().and_downcast::<gtk::Label>() {
                 label.set_ellipsize(gtk::pango::EllipsizeMode::End);
                 label.set_max_width_chars(31);

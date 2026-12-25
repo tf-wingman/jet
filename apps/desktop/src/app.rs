@@ -706,6 +706,7 @@ impl Desktop {
         }
         if changed || !background || self.startup.get() {
             self.render_inbox();
+            self.render_composer();
         }
         self.restore_selection();
     }
@@ -972,6 +973,7 @@ impl Desktop {
                             row.widget.parent().is_some()
                         });
                         app.transcript.replace(Some(page));
+                        app.render_composer();
                         app.restore_reading_offset();
                     }
                     Err(error) => set_status(
