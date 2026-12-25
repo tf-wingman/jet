@@ -22,6 +22,24 @@ def unseal(key: str, data: bytes):
     return json.loads(Fernet(key).decrypt(data, ttl=120))
 
 
+READS = {
+    "ping",
+    "info",
+    "directory",
+    "history",
+    "activity",
+    "models",
+    "preview",
+    "work",
+    "receipt",
+    "git",
+}
+
+
+class NotSent(Disconnected):
+    """The underlying connection failed before it could send a request."""
+
+
 class RouteError(ConnectorError):
     def __init__(self, status, message):
         self.status = status
@@ -35,6 +53,7 @@ class Link:
         self.peer = peer
         self.active = None
         self._last_check = 0
+        self._retry_at = 0
         self._selecting = asyncio.Lock()
         self._forwarding = asyncio.Lock()
         self._stack = AsyncExitStack()
@@ -71,10 +90,13 @@ class Link:
             self.peer.key, {"nonce": nonce, "action": action, "params": params}
         )
         path = relay.CHANNEL.format(channel=self.peer.channel)
+        client = None
         try:
             client, base = await self._client(route)
+            # A dead SSH tunnel should not block the stream for the length of a model turn.
+            read_timeout = 4 if action == "ping" else 12 if action in READS else 115
             async with client.stream(
-                "POST", base + path, content=packet, timeout=httpx.Timeout(115, connect=5)
+                "POST", base + path, content=packet, timeout=httpx.Timeout(read_timeout, connect=4)
             ) as response:
                 response.raise_for_status()
                 data = bytearray()
@@ -88,18 +110,25 @@ class Link:
         except (InvalidToken, ssh.SshError, httpx.HTTPError, OSError, ValueError) as error:
             if route == "ssh":
                 async with self._forwarding:
-                    self._ssh = None
-                    await self._stack.aclose()
+                    if self._ssh is client:
+                        self._ssh = None
+                        await self._stack.aclose()
+            if client is None or isinstance(
+                error, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+            ):
+                raise NotSent("The session could not be reached.") from error
             raise Disconnected("The session did not confirm the request.") from error
         if "error" in result:
             raise RouteError(result["status"], result["error"])
         return result["data"]
 
-    async def select(self, *, force=False):
+    async def select(self, *, force=False, failed=None):
         async with self._selecting:
             if self.active and not force and monotonic() - self._last_check < 8:
                 return self.active
-            for route in self.routes:
+            if not force and monotonic() < self._retry_at:
+                raise NotSent("Session offline. Check the host, connection or device access.")
+            for route in sorted(self.routes, key=lambda item: item == failed):
                 try:
                     async with asyncio.timeout(1 if route == "local" else 5):
                         await self._exchange(route, "ping", {})
@@ -107,29 +136,28 @@ class Link:
                     continue
                 self.active = route
                 self._last_check = monotonic()
+                self._retry_at = 0
                 return route
             self.active = None
-            raise Disconnected("Session offline. Check the host, connection or device access.")
+            # Collapse concurrent directory, history and activity polls into one offline check.
+            self._retry_at = monotonic() + 1
+            raise NotSent("Session offline. Check the host, connection or device access.")
 
     async def request(self, action, **params):
         route = self.active or await self.select()
         try:
             return await self._exchange(route, action, params)
-        except Disconnected:
+        except Disconnected as failure:
             if self.active == route:
                 self.active = None
-            # Reads can follow a new path. A lost acknowledgement must not repeat a write.
-            if action in {
-                "ping",
-                "info",
-                "directory",
-                "history",
-                "activity",
-                "models",
-                "preview",
-                "work",
-                "receipt",
-                "git",
-            }:
-                return await self._exchange(await self.select(), action, params)
-            raise
+            # Following a different path is safe for reads and connection failures.
+            # When delivery is ambiguous, leave writes to receipt reconciliation.
+            if action not in READS and not isinstance(failure, NotSent):
+                raise
+            alternative = self.active or await self.select(failed=route)
+            try:
+                return await self._exchange(alternative, action, params)
+            except Disconnected:
+                if self.active == alternative:
+                    self.active = None
+                raise

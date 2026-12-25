@@ -14,6 +14,7 @@ import httpx
 from . import git_reader, preview, ssh, work
 from .attachments import MAX_ATTACHMENT_BYTES, Files
 from .connectors.base import ConnectorError, Disconnected, ObservedTurn, SshConnector, queue_input
+from .link import NotSent
 from .state import Conflict, SshSettings, State, Target
 
 
@@ -357,10 +358,16 @@ class Runtime:
                 )
                 self.state.settle(key, **result)
                 return result
+            except NotSent as error:
+                return self.send_result(self.state.settle(key, "rejected", message=str(error)))
             except Disconnected:
-                return self.send_result(
-                    self.state.settle(key, "uncertain", message="Checking delivery with the host.")
+                pending = self.state.settle(
+                    key, "uncertain", message="Checking delivery with the host."
                 )
+                try:
+                    return self.send_result(await self.reconcile(key, pending))
+                except Disconnected:
+                    return self.send_result(pending)
         try:
             inputs = self.files.bind(target, thread, attachments)
         except ValueError as error:

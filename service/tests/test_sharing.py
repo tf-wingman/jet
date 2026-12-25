@@ -11,6 +11,7 @@ from test_relay import serve
 from jet import relay, ssh
 from jet.access import Peer, Routes
 from jet.connectors import CONNECTORS
+from jet.connectors.base import Disconnected
 from jet.link import Link, seal
 from jet.server import application
 from jet.state import State
@@ -229,11 +230,28 @@ async def test_failover_in_live_turn_keeps_one_owner_and_one_decision(tmp_path, 
             ):
                 assert paired["active_route"] == first
                 link = next(iter(visitor.state.sharing.clients.values()))
-                await link.select(force=True)
+                assert await link.select(force=True) == first
+                # SSH went away after an earlier probe. Fail before the prompt can
+                # be sent, then lose the acknowledgement from the working relay.
+                link.active = "ssh"
+                exchange = link._exchange
+                actions = []
+
+                async def drop_ack(route, action, params):
+                    actions.append((route, action))
+                    received = await exchange(route, action, params)
+                    if action == "send":
+                        raise Disconnected("Lost response")
+                    return received
+
+                monkeypatch.setattr(link, "_exchange", drop_ack)
                 prefix = base + "/threads/local"
                 key = str(uuid4())
                 sent = await client.post(prefix + "/turns", json={"key": key, "text": "build"})
                 assert sent.json()["state"] == "running"
+                assert [route for route, action in actions if action == "send"] == ["ssh", first]
+                assert (first, "receipt") in actions
+                assert calls == ["build"]
                 assert (await client.get(prefix + "/activity")).json()["reply"] == "halfway"
                 await host.put(base + "/routes", json={"servers": [second]})
                 await wait_for(lambda: len(app.state.sharing.online) == 1)
