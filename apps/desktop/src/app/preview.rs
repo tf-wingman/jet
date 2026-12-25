@@ -4,11 +4,18 @@ use webkit6::prelude::WebViewExt;
 
 pub(super) type OpenFile = Rc<dyn Fn(String)>;
 
+#[derive(Clone)]
+enum Source {
+    File(String),
+    Git,
+}
+
 pub(super) struct Preview {
     pub split: adw::OverlaySplitView,
     pub reopen: gtk::Button,
+    pub changes: gtk::Button,
     request: Request,
-    path: RefCell<String>,
+    source: RefCell<Option<Source>>,
     title: gtk::Label,
     folder: gtk::Label,
     body: gtk::Box,
@@ -46,12 +53,16 @@ impl Preview {
             labels.append(label);
         }
         header.append(&labels);
-        let reload = inbox::icon_button("view-refresh-symbolic", "Reload file");
+        let reload = inbox::icon_button("view-refresh-symbolic", "Reload preview");
         header.append(&reload);
-        let hide = inbox::icon_button("window-close-symbolic", "Collapse file preview (Esc)");
+        let hide = inbox::icon_button("window-close-symbolic", "Collapse preview (Esc)");
         header.append(&hide);
-        let reopen = inbox::icon_button("sidebar-show-right-symbolic", "Reopen file preview");
+        let reopen = inbox::icon_button("sidebar-show-right-symbolic", "Reopen preview");
         reopen.set_visible(false);
+        let changes = gtk::Button::with_label("Changes");
+        changes.add_css_class("flat");
+        changes.set_tooltip_text(Some("Review staged and unstaged Git changes"));
+        changes.set_visible(false);
         let layout = split.downgrade();
         hide.connect_clicked(move |_| {
             if let Some(layout) = layout.upgrade() {
@@ -77,8 +88,9 @@ impl Preview {
         Self {
             split,
             reopen,
+            changes,
             request: Request::default(),
-            path: RefCell::default(),
+            source: RefCell::default(),
             title,
             folder,
             body,
@@ -90,13 +102,12 @@ impl Preview {
         self.request.cancel();
         self.split.set_show_sidebar(false);
         self.reopen.set_visible(false);
-        self.path.take();
+        self.source.take();
         clear(&self.body);
     }
 
     fn name(&self, path: &str) {
         let (folder, title) = path.rsplit_once('/').unwrap_or(("Workspace", path));
-        self.path.replace(path.to_owned());
         self.title.set_text(title);
         self.folder.set_text(folder);
         self.title.set_tooltip_text(Some(path));
@@ -105,9 +116,12 @@ impl Preview {
 
 impl Desktop {
     pub(super) fn wire_preview(self: &Rc<Self>) {
+        self.on_click(&self.preview.changes, |app| app.load_preview(Source::Git));
         self.on_click(&self.preview.reload, |app| {
-            let path = app.preview.path.borrow().clone();
-            app.open_file(path);
+            let source = app.preview.source.borrow().clone();
+            if let Some(source) = source {
+                app.load_preview(source);
+            }
         });
         let keys = gtk::EventControllerKey::new();
         let split = self.preview.split.downgrade();
@@ -138,11 +152,20 @@ impl Desktop {
     }
 
     pub(super) fn open_file(self: &Rc<Self>, path: String) {
+        self.load_preview(Source::File(path));
+    }
+
+    fn load_preview(self: &Rc<Self>, source: Source) {
         let (Some(client), Some(id)) = (self.client.borrow().clone(), self.thread_id()) else {
             return;
         };
         let preview = &self.preview;
-        preview.name(&path);
+        preview.name(match &source {
+            Source::File(path) => path,
+            Source::Git => "Git changes",
+        });
+        preview.source.replace(Some(source.clone()));
+        preview.reload.set_visible(true);
         preview.reload.set_sensitive(false);
         clear(&preview.body);
         preview
@@ -151,7 +174,12 @@ impl Desktop {
         preview.split.set_show_sidebar(true);
         self.start(
             |app| &app.preview.request,
-            async move { File::load(&client, &id, &path).await },
+            async move {
+                match source {
+                    Source::File(path) => File::load(&client, &id, &path).await,
+                    Source::Git => File::changes(&client, &id).await,
+                }
+            },
             |app, result| {
                 let preview = &app.preview;
                 clear(&preview.body);
@@ -211,7 +239,7 @@ fn show(panel: &gtk::Box, file: Rc<File>, open: OpenFile) {
     summary.set_hexpand(true);
     summary.add_css_class("muted");
     bar.append(&summary);
-    let copy = inbox::icon_button("edit-copy-symbolic", "Copy file source");
+    let copy = inbox::icon_button("edit-copy-symbolic", "Copy source");
     copy.connect_clicked(move |button| button.clipboard().set_text(&source));
     bar.append(&copy);
     let code = gtk::Label::builder()
@@ -220,6 +248,7 @@ fn show(panel: &gtk::Box, file: Rc<File>, open: OpenFile) {
         .yalign(0.)
         .build();
     code.add_css_class("reply-source");
+    let diff = file.language == "Diff";
     theme::reply_markup(&code, move |colors| {
         reply::tokens(
             file.tokens
@@ -229,20 +258,22 @@ fn show(panel: &gtk::Box, file: Rc<File>, open: OpenFile) {
         )
     });
     let numbered = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    let numbers = gtk::Label::builder()
-        .label(
-            (1..=count)
-                .map(|n| n.to_string())
-                .collect::<Vec<_>>()
-                .join("\n"),
-        )
-        .justify(gtk::Justification::Right)
-        .yalign(0.)
-        .build();
-    numbers.add_css_class("muted");
-    numbers.add_css_class("reply-source");
-    numbers.add_css_class("file-numbers");
-    numbered.append(&numbers);
+    if !diff {
+        let numbers = gtk::Label::builder()
+            .label(
+                (1..=count)
+                    .map(|n| n.to_string())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
+            .justify(gtk::Justification::Right)
+            .yalign(0.)
+            .build();
+        numbers.add_css_class("muted");
+        numbers.add_css_class("reply-source");
+        numbers.add_css_class("file-numbers");
+        numbered.append(&numbers);
+    }
     numbered.append(&code);
     let scroll = gtk::ScrolledWindow::builder().child(&numbered).build();
     scroll.add_css_class("file-source");
@@ -254,6 +285,43 @@ fn show(panel: &gtk::Box, file: Rc<File>, open: OpenFile) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gtk::test]
+    #[ignore = "requires a GTK display"]
+    fn git_diff_has_no_extra_line_number_gutter() {
+        adw::init().unwrap();
+        let preview = Preview::new();
+        let file = File {
+            path: "Git changes".into(),
+            language: "Diff".into(),
+            kind: Kind::Code,
+            tokens: vec![(
+                Some(jet_client::coding::highlight::Ink::Added),
+                "+first\n".into(),
+            )],
+            html: None,
+            reader: None,
+        };
+        show(&preview.body, Rc::new(file), Rc::new(|_| {}));
+        let stack = preview
+            .body
+            .last_child()
+            .and_downcast::<gtk::Stack>()
+            .unwrap();
+        let scroll = stack
+            .visible_child()
+            .and_downcast::<gtk::ScrolledWindow>()
+            .unwrap();
+        let line = scroll
+            .child()
+            .unwrap()
+            .first_child()
+            .unwrap()
+            .first_child()
+            .and_downcast::<gtk::Label>()
+            .unwrap();
+        assert_eq!(line.text(), "+first\n");
+    }
 
     #[gtk::test]
     #[ignore = "requires a display with WebKitGTK"]

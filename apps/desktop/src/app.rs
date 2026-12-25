@@ -238,6 +238,7 @@ impl Desktop {
         let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
         header.append(&spacer);
+        header.append(&preview.changes);
         header.append(&preview.reopen);
         header.append(&gtk::WindowControls::new(gtk::PackType::End));
         let handle = gtk::WindowHandle::new();
@@ -629,6 +630,7 @@ impl Desktop {
     fn reset_selection(self: &Rc<Self>) {
         self.transcript_request.cancel();
         self.preview.reset();
+        self.preview.changes.set_visible(false);
         self.selected.take();
         self.pending_offset.set(None);
         self.open_composer();
@@ -718,6 +720,7 @@ impl Desktop {
         self.save_reading_position();
         self.transcript_request.cancel();
         self.preview.reset();
+        self.preview.changes.set_visible(true);
         self.transcript.take();
         clear(&self.entries);
         self.work_rows.borrow_mut().clear();
