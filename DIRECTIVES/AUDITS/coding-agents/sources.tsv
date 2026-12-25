@@ -82,6 +82,30 @@ opencode/rune	https://github.com/anomalyco/rune	fe9b5cfd5409a32d66958d3ecad46451
 opencode/strobe	https://github.com/anomalyco/strobe	ded12958992176de6e4027ad1495f6b665384fc5	2026-12-12	Paired performance measurements
 opencode/tear	https://github.com/anomalyco/tear	0dc1febf4f6ad92266df46964506b77810563641	2026-12-25	Deterministic simulation
 opencode/terminal-control	https://github.com/anomalyco/terminal-control	6c255aa4816d48fad78b45c9700235f3b7b71bc5	2026-11-11	Terminal inspection
+orca/agent-slack	https://github.com/stablyai/agent-slack	adda22908cecb3fbb53be7b44b8c1e0876d6688b	2026-09-04	Related Stably Slack automation CLI, separate from the hosted connector
+orca/electron	https://github.com/stablyai/electron	4cb8ea49aff43705aa5c9dd34ae0852d4ee96100	2026-12-05	Stably Electron fork for native loading indicators, separate from the app pin
+orca/homebrew-orca	https://github.com/stablyai/homebrew-orca	ed0173a559f362f62edba7f1a43e1239cbd28f3b	2026-12-24	macOS packaging and release channel
+orca/jstack	https://github.com/stablyai/jstack	b06557a494ec12d856bbf48de92091584eaac72a	2026-12-18	UI comparison skills used in Orca development
+orca/orca	https://github.com/stablyai/orca	e862bd0f76a6f17aa768a40378945e4cd11de924	2026-12-25	Desktop, web, CLI, mobile, orcad, provider adapters, orchestration, relay and push
+orca/orca-community-mirror	https://github.com/stablyai/orca-community-mirror	25e633a035a6841faf77bfde473a3fb7a7a2093b	2026-12-25	Tag-only plugin mirror, seven releases fetched with Ensemble 0.5.34 checked out
+orca/orca-community-plugins	https://github.com/stablyai/orca-community-plugins	4b2b3eb0f108a5f98d13e9093fc58d0b1b4d29ea	2026-12-25	Public community catalog, publisher identities and immutable release records
+orca/orca-ensemble	https://github.com/DueGin/orca-ensemble	25e633a035a6841faf77bfde473a3fb7a7a2093b	2026-12-25	Independent coordination plugin with a shared task board and file claims
+orca/orca-fleet-monitor	https://github.com/mswdev/orca-fleet-monitor	eff8516be9966ece9137d490ba31e1e1da66e6da	2026-12-09	Independent machine and workspace resource panel
+orca/orca-midnight-theme	https://github.com/stablyai/orca-midnight-theme	bdea98e5a10546a702e6c815ce1dd956cb097cc3	2026-07-13	Original Midnight theme repository for older catalog clients
+orca/orca-minimal-icons	https://github.com/stablyai/orca-minimal-icons	39db0d039b847714eaa771caf9a352f10e4b55f0	2026-07-13	Original file icon pack for older catalog clients
+orca/orca-multipass-recipes	https://github.com/stablyai/orca-multipass-recipes	8606f0eee47f30e60cde69cb2d70e58413b61e23	2026-07-13	Original disposable workspace recipes for older catalog clients
+orca/orca-navigation-shortcuts	https://github.com/stablyai/orca-navigation-shortcuts	b262283a2a3a9a4f1a8f5dc5e442dc4325f2c431	2026-07-13	Legacy command and keybinding pack
+orca/orca-nord-theme	https://github.com/stablyai/orca-nord-theme	47617624ba17ca7aced9407dfc93cc90e5f5a81e	2026-07-13	Original Nord theme repository for older catalog clients
+orca/orca-plugins	https://github.com/stablyai/orca-plugins	f19c8e60f1f5612efd66dc9dcbfbb7507560d09d	2026-12-24	Current official catalog, plugin implementations and release validation
+orca/orca-portuguese	https://github.com/stablyai/orca-portuguese	6a41ee8952d858ebfafbc4f07ab8f1ec921a523b	2026-09-07	Standalone Brazilian Portuguese language pack
+orca/orca-regia-plugin	https://github.com/cryptosecco/orca-regia-plugin	76679f5655ea3f0432d8b30f3a7e3178c24e9c04	2026-12-24	Independent dashboard for bot relationships and pending requests
+orca/orca-review-board	https://github.com/ahang008/orca-review-board	ca8780e2eb35c34220498d64380114470c1542c5	2026-12-22	Independent queue for responses awaiting human review
+orca/orca-solarized-terminal	https://github.com/stablyai/orca-solarized-terminal	6ccec7d5a8de09031abd4411be6d3b882a1fd977	2026-07-13	Original Solarized terminal theme for older catalog clients
+orca/orca-workflow-skills	https://github.com/stablyai/orca-workflow-skills	0aa7562cc7e266e88205905fdf2758b10fedadd5	2026-07-13	Original planning, review and handoff skills for older catalog clients
+orca/prismantis	https://github.com/NahumLitvin/prismantis	13764cb212a194e3f8e3d3a8b562415f89fd0294	2026-12-25	Independent theme suite spanning chat, editor and terminal
+orca/reviewdock	https://github.com/etheranl/reviewdock	776f99d66bd1755d7613961c93448d5c69fe24fe	2026-12-25	Independent parallel code review plugin
+orca/skills	https://github.com/stablyai/skills	9ff41d6cdf8fcccc186c29f675c52a1ed8d9723f	2026-10-16	Related Stably reference skills for CI workflows
+orca/takt	https://github.com/crmne/takt	f2d32b358454206cc9e14abb0b29d2b3b164a286	2026-12-25	Independent job scheduler with Orca fleet and account panels
 pi/elanor	https://github.com/earendil-works/elanor	adf5180352fffe69416140b3c052e74d0701d2b2	2026-12-25	Roam UI components and code presentation
 pi/gondolin	https://github.com/earendil-works/gondolin	aa075db96ebf566e120e5611fc2905532c5ee8e1	2026-12-21	Tool isolation in a virtual machine
 pi/oh-my-pi	https://github.com/can1357/oh-my-pi	3766207235cff9469925705895436938820722e6	2026-12-25	Independent agent fork
