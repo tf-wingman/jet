@@ -9,6 +9,7 @@ fn dialog(parent: &adw::ApplicationWindow, title: &str) -> (gtk::Window, gtk::Bo
         .title(title)
         .transient_for(parent)
         .modal(true)
+        .resizable(false)
         .default_width(460)
         .build();
     window.add_css_class("coding");
