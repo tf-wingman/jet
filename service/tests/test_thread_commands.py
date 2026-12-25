@@ -104,11 +104,14 @@ async def test_codex_side_question_leaves_running_turn_untouched(tmp_path, monke
     key = uuid4()
     state.change_settings(target.id, "main", {"model": "chosen"})
     remote.call.reset_mock()
-    remote.call.return_value["thread"]["ephemeral"] = False
+    remote.call.return_value["thread"].update(ephemeral=False, name="Keyboard")
+    remote.rename = AsyncMock()
     for _ in range(2):
         result = await runtime.command(target, "main", key, "fork")
         assert result["thread"]["id"] == "child"
+        assert result["thread"]["title"] == "Fork · Keyboard"
         assert result["thread"]["model"] == "chosen"
+    remote.rename.assert_awaited_once_with("child", "Fork · Keyboard")
     assert remote.call.await_count == 1
     assert not remote.call.await_args.args[1]["ephemeral"]
 

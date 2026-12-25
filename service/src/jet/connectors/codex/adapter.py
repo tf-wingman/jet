@@ -145,7 +145,13 @@ class CodexConnector(SshConnector[Codex]):
         if not branch.get("id") or branch["id"] == thread:
             raise Conflict("Codex did not create a separate thread.")
         if name == "fork":
-            return {"thread": thread_summary(branch)}
+            child = thread_summary(branch)
+            title = "Fork · " + child["title"].splitlines()[0][:180]
+            # The fork already exists even if naming it fails.
+            with suppress(CodexError, CodexDisconnected):
+                await remote.rename(child["id"], title)
+                child["title"] = title
+            return {"thread": child}
         if not branch.get("ephemeral"):
             raise Conflict("Codex could not open a temporary conversation.")
         return {"answer": await remote.ask_side(branch["id"], text, str(key))}
