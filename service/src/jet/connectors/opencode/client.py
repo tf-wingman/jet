@@ -125,11 +125,14 @@ class OpenCode:
     async def inbox(self, session_id: str):
         return (await self.request("GET", f"{self.session_path(session_id)}/inbox"))["data"]
 
-    async def active(self, session_id: str):
+    async def active_sessions(self):
         sessions = (await self.request("GET", "/api/session/active"))["data"]
         if not isinstance(sessions, dict):
             raise OpenCodeError(502, "OpenCode returned an invalid active session directory.")
-        return session_id in sessions
+        return sessions
+
+    async def active(self, session_id: str):
+        return session_id in await self.active_sessions()
 
     async def decisions(self, session_id: str, kind: str):
         if kind not in ("permission", "form"):

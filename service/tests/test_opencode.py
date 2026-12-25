@@ -79,6 +79,45 @@ async def test_open_code_v2_active_response_is_keyed_by_native_session_id():
 
 
 @pytest.mark.asyncio
+async def test_native_opencode_activity_discovery_never_prompts_or_resumes():
+    running = {"ses_run": {"type": "running"}}
+    messages = [{"id": "msg_user", "time": {"created": 3100}, "type": "user"}]
+
+    def serve(request):
+        assert request.method == "GET"
+        path = request.url.path
+        if path == "/api/session":
+            rows = [
+                {"id": key, "location": {"directory": "/work"}} for key in ("ses_idle", "ses_run")
+            ]
+            return httpx.Response(200, json={"data": rows, "cursor": {"next": None}})
+        if path == "/api/session/active":
+            return httpx.Response(200, json={"data": running})
+        if path.endswith("/message"):
+            return httpx.Response(200, json={"data": messages})
+        if path.endswith("/permission"):
+            return httpx.Response(200, json={"data": [{"id": "perm_check"}]})
+        assert path.endswith("/form")
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(
+        base_url="http://localhost", transport=httpx.MockTransport(serve)
+    ) as client:
+        remote = OpenCode(client, "2.6.7")
+        tool = OpenCodeConnector()
+        rows, _ = await tool.directory(remote, None, False)
+        assert [row["activity"] for row in rows] == [None, "active"]
+        assert await tool.observe(remote, "ses_idle") is None
+        observed = await tool.observe(remote, "ses_run")
+        assert observed.steerable_id == "msg_user"
+        assert observed.waiting_for_input and observed.started_at_ms == 3100
+        messages.insert(0, {"id": "msg_assistant", "type": "assistant", "content": []})
+        assert (await tool.observe(remote, "ses_run")).revision != observed.revision
+        running.clear()
+        assert await tool.observe(remote, "ses_run") is None
+
+
+@pytest.mark.asyncio
 async def test_open_code_stream_keeps_deltas_bound_to_the_delivered_prompt():
     from asyncio import Event
 

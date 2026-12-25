@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import math
 from contextlib import suppress
@@ -9,7 +10,14 @@ import httpx
 
 from ...state import Conflict
 from ...work import command, excerpt, files, status
-from ..base import SshConnector, context_usage, input_delivered, selected_choice, summary
+from ..base import (
+    ObservedTurn,
+    SshConnector,
+    context_usage,
+    input_delivered,
+    selected_choice,
+    summary,
+)
 from .client import OpenCode, OpenCodeError, model_reference
 
 
@@ -37,8 +45,33 @@ class OpenCodeConnector(SshConnector[OpenCode]):
         return remote.version
 
     async def directory(self, remote, cursor, archived):
-        page = await remote.list_sessions(cursor)
-        return [thread_summary(row) for row in page["data"]], page["cursor"]["next"]
+        page, active = await asyncio.gather(remote.list_sessions(cursor), remote.active_sessions())
+        rows = [thread_summary(row) for row in page["data"]]
+        for row in rows:
+            if row["id"] in active:
+                row["activity"] = "active"
+        return rows, page["cursor"]["next"]
+
+    async def observe(self, remote, thread):
+        if not await remote.active(thread):
+            return None
+        page, permissions, forms = await asyncio.gather(
+            remote.list_messages(thread, limit=12),
+            remote.decisions(thread, "permission"),
+            remote.decisions(thread, "form"),
+        )
+        messages = page["data"]
+        prompt = current_open_prompt(messages)
+        created = next(
+            (m.get("time", {}).get("created") for m in messages if m["id"] == prompt), None
+        )
+        revision = hashlib.blake2s(json.dumps(messages, sort_keys=True).encode(), digest_size=12)
+        return ObservedTurn(
+            revision=revision.hexdigest(),
+            started_at_ms=created,
+            waiting_for_input=bool(permissions or forms),
+            steerable_id=prompt,
+        )
 
     async def read(self, remote, thread):
         return thread_summary(await remote.read_session(thread))

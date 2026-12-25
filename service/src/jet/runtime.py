@@ -24,6 +24,7 @@ class ThreadWatch:
         self.request = asyncio.Event()
         self.result = asyncio.get_running_loop().create_future()
         self.refresh_at = 0
+        self.last = None
 
     async def read(self):
         if self.result.done() and monotonic() >= self.refresh_at:
@@ -120,6 +121,8 @@ class Runtime:
             item = {**row, "target": str(target.id), "archived": archived, **chosen}
             if turn := self.active_turn(target, row["id"]):
                 item.update(activity="active", waiting_for_decision=bool(turn["decisions"]))
+            elif (watch := self.watches.get((target.id, row["id"]))) and watch.last:
+                item.update(activity="active", waiting_for_decision=watch.last.waiting_for_input)
             items.append(item)
         return {"items": items, "next_cursor": next_cursor}
 
@@ -593,6 +596,7 @@ class Runtime:
                     if not saved or (target.session_id and saved.session_id != target.session_id):
                         raise Conflict("The connection changed. Reopen the thread.")
                     turn = await target.connector.observe(remote, thread)
+                    watch.last = turn
                     watch.refresh_at = monotonic() + (1 if turn else 4)
                     watch.result.set_result(turn)
                     try:
