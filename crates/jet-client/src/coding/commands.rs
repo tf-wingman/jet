@@ -16,6 +16,9 @@ pub struct ContextUsage {
 impl ContextUsage {
     pub fn label(self) -> String {
         match self.limit.filter(|n| *n > 0) {
+            Some(limit) if self.used > 0 && self.used.saturating_mul(100) < limit => {
+                "Context <1%".into()
+            }
             Some(limit) => format!(
                 "Context {:.0}%",
                 self.used.min(limit) as f64 * 100.0 / limit as f64
@@ -123,5 +126,9 @@ mod tests {
         usage.limit = Some(200);
         assert_eq!(usage.label(), "Context 46%");
         assert!(usage.details().contains("109 remaining"));
+        usage.used = 1;
+        assert_eq!(usage.label(), "Context <1%");
+        usage.used = 0;
+        assert_eq!(usage.label(), "Context 0%");
     }
 }

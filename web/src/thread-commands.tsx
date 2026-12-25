@@ -203,9 +203,7 @@ export function useThreadCommands({
 export function ContextMeter({ usage }: { usage?: ContextUsage | null }) {
   if (!usage) return null;
   const { used, limit } = usage;
-  const percent = limit
-    ? Math.min(100, Math.round((used * 100) / limit))
-    : null;
+  const percent = limit ? Math.min(100, (used * 100) / limit) : null;
   const detail = limit
     ? used.toLocaleString() +
       " of " +
@@ -244,7 +242,7 @@ export function ContextMeter({ usage }: { usage?: ContextUsage | null }) {
               strokeLinecap="round"
             />
           </svg>
-          {percent}%
+          {percent > 0 && percent < 1 ? "<1" : Math.round(percent)}%
         </>
       ) : (
         Intl.NumberFormat(undefined, { notation: "compact" }).format(used) +

@@ -75,7 +75,7 @@ async function workspace(page: Page, running: boolean) {
     }
     return json({
       thread: url.pathname.endsWith("/branch") ? fork : thread,
-      context: { used: 2048, limit: 8192 },
+      context: { used: running ? 2048 : 1, limit: 8192 },
       items: [{ id: "entry", role: "assistant", text: "Original thread" }],
       next_cursor: null,
     });
@@ -135,6 +135,9 @@ test("compacts only an idle thread and keeps ordinary text and paths in the send
   page,
 }) => {
   const { editor, sends, commands } = await workspace(page, false);
+  await expect(
+    page.getByRole("img", { name: /context tokens used/ }),
+  ).toHaveText("<1%");
   await editor.fill("/compact now");
   await expect(page.getByText("/compact takes no arguments.")).toBeVisible();
   await editor.fill("/comp");
