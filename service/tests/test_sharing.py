@@ -64,6 +64,13 @@ async def test_pairing_is_single_use_revocable_and_session_scoped(tmp_path, monk
                 )
             ).json()
             prefix = f"targets/{session['id']}"
+            invalid = await host.post("pair", json={"code": "sensitive" * 1000, "name": "Test"})
+            assert invalid.status_code == 422 and "sensitive" not in invalid.text
+            assert invalid.json()["message"]
+            canceled = (await host.post(prefix + "/invite", json={})).json()
+            assert (await host.get(prefix + "/access")).json()["pending"] == canceled["device"]
+            await host.delete(prefix + "/devices/" + canceled["device"])
+            assert not (await host.get(prefix + "/access")).json()["pending"]
             invitation = (await host.post(prefix + "/invite", json={})).raise_for_status().json()
             ticket = Peer.parse(invitation["code"])
             async with pair_client(tmp_path, invitation["code"]) as (client, paired, visitor):
@@ -74,7 +81,9 @@ async def test_pairing_is_single_use_revocable_and_session_scoped(tmp_path, monk
                     "pair", json={"code": invitation["code"], "name": "another"}
                 )
                 assert second.status_code == 503
-                devices = (await host.get(prefix + "/access")).json()["devices"]
+                access = (await host.get(prefix + "/access")).json()
+                assert access["pending"] is None
+                devices = access["devices"]
                 assert devices == [{"id": str(ticket.device), "name": "Laptop"}]
                 assert ticket.key not in (await host.get("targets")).text
                 record = next(iter(visitor.state.sharing.state.active_targets.values()))

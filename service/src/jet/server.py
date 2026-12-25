@@ -17,6 +17,7 @@ from uuid import UUID
 import httpx
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from starlette.staticfiles import StaticFiles
@@ -133,6 +134,12 @@ def application(
     @app.exception_handler(HTTPException)
     async def http_error(_, error):
         return JSONResponse({"message": str(error.detail)}, error.status_code)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_, error):
+        # FastAPI's default response repeats the input, which may be a pairing code.
+        message = error.errors()[0]["msg"].removeprefix("Value error, ")
+        return JSONResponse({"message": message}, 422)
 
     @app.exception_handler(ssh.SshError)
     @app.exception_handler(httpx.TransportError)

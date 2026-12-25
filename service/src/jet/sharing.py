@@ -224,7 +224,7 @@ class Sharing:
         )
         self.invites[target.id] = (monotonic() + 600, peer)
         await self.refresh()
-        return peer.invite()
+        return {"code": peer.invite(), "expires_in": 600, "device": str(peer.device)}
 
     async def join(self, body):
         invite = Peer.parse(body.code.strip())
@@ -281,14 +281,15 @@ class Sharing:
         async def invite(target_id: UUID, body: Invitation):
             target = owner(target_id)
             saved = target.share.servers if target.share else []
-            code = await self.invite(target, saved if body.servers is None else body.servers)
-            return {"code": code, "expires_in": 600}
+            return await self.invite(target, saved if body.servers is None else body.servers)
 
         @api.get("/api/v1/targets/{target_id}/access")
         async def access(target_id: UUID):
             target = owner(target_id)
             devices = target.share.devices if target.share else {}
+            ticket = self.invites.get(target_id)
             return {
+                "pending": str(ticket[1].device) if ticket and ticket[0] > monotonic() else None,
                 "devices": [{"id": str(key), "name": d.name} for key, d in devices.items()],
                 "online": [url for key, url in self.online if key == target.id],
             }
@@ -296,6 +297,9 @@ class Sharing:
         @api.delete("/api/v1/targets/{target_id}/devices/{device}")
         async def revoke(target_id: UUID, device: UUID):
             target = owner(target_id)
+            if (ticket := self.invites.get(target_id)) and ticket[1].device == device:
+                self.invites.pop(target_id)
+                return {"revoked": True}
             if not target.share or device not in target.share.devices:
                 raise HTTPException(404, "Device unavailable.")
             devices = dict(target.share.devices)
