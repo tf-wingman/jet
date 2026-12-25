@@ -13,6 +13,7 @@ from uuid import UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .access import Peer, Share
 from .ssh import validate_alias
 
 
@@ -44,7 +45,7 @@ class SshSettings(BaseModel):
             if self.alias not in ("", "localhost"):
                 raise ValueError("A local connection cannot specify an SSH host.")
             self.alias = "localhost"
-        else:
+        elif self.transport == "ssh":
             validate_alias(self.alias)
         adapter = self.connector
         if adapter.default_port is None:
@@ -81,18 +82,29 @@ class SshSettings(BaseModel):
 class Target(SshSettings):
     # Keep the local handle for old links, drafts and command receipts.
     id: UUID
+    transport: Literal["ssh", "local", "paired"] = "ssh"
     session_id: UUID | None = None
     ssh_host: str | None = None
+    peer: Peer | None = Field(default=None, repr=False)
+    share: Share | None = Field(default=None, repr=False)
     account: str
     hostname: str
     version: str
     registration: Registration = "enabled"
 
-    def public(self):
+    def public(self, active=None):
+        servers = self.peer.servers if self.peer else self.share.servers if self.share else []
+        alias = self.peer.ssh_alias if self.peer else self.ssh_host or self.ssh_alias
+        routes = ["local"] if self.transport != "ssh" else []
+        if alias:
+            routes.append("ssh")
         return {
-            **self.model_dump(mode="json", exclude={"password_file"}),
+            **self.model_dump(mode="json", exclude={"password_file", "peer", "share"}),
             "session_id": str(self.session_id or self.id),
-            "routes": [self.transport] + (["ssh"] if self.ssh_host else []),
+            "routes": routes + servers,
+            "servers": servers,
+            "ssh_host": alias,
+            "active_route": active if self.peer else self.transport,
             "connector": self.connector.describe(),
         }
 
@@ -171,6 +183,32 @@ class State:
                     raise Conflict("The session ID belongs to another host, account or tool.")
                 if existing.registration == "detached":
                     return self.save_target(target.model_copy(update={"id": existing.id}))
+                if target.peer:
+                    if existing.transport == "local":
+                        raise Conflict("This session is already available locally.")
+                    if not target.peer.ssh_alias and existing.ssh_alias:
+                        target.peer.ssh_alias = existing.ssh_alias
+                    return self.save_target(
+                        target.model_copy(
+                            update={
+                                "id": existing.id,
+                                "label": existing.label,
+                            }
+                        )
+                    )
+                if existing.peer:
+                    if target.transport == "local":
+                        return self.save_target(
+                            target.model_copy(
+                                update={
+                                    "id": existing.id,
+                                    "label": existing.label,
+                                    "ssh_host": existing.peer.ssh_alias,
+                                }
+                            )
+                        )
+                    peer = existing.peer.model_copy(update={"ssh_alias": target.alias})
+                    return self.save_target(existing.model_copy(update={"peer": peer}))
                 if target.port != existing.port:
                     raise Conflict("Detach the saved connection before changing its tool port.")
                 if existing.transport != target.transport:
@@ -188,6 +226,8 @@ class State:
                         )
                     )
             if same_account and (target.port == existing.port):
+                if existing.session_id is None and target.session_id:
+                    raise Conflict("Verify the existing connection before adding another route.")
                 if existing.registration == "detached":
                     return self.save_target(
                         target.model_copy(

@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import base64
 import os
 import secrets
 import socket
@@ -24,6 +25,7 @@ from .attachments import Attachment
 from .connectors import descriptions
 from .connectors.base import ConnectorError, Disconnected
 from .runtime import Runtime
+from .sharing import Sharing
 from .state import Conflict, ConnectionUpdate, SshSettings, State, data_directory
 
 DEFAULT_PORT = 58426
@@ -85,7 +87,9 @@ def application(
 
     @asynccontextmanager
     async def lifespan(_):
+        await sharing.refresh()
         yield
+        await sharing.close()
         tasks = list(runtime.jobs)
         for job in tasks:
             job.cancel()
@@ -101,7 +105,7 @@ def application(
     @app.middleware("http")
     async def authorize(request, call_next):
         is_native = native(request)
-        if not is_native:
+        if not is_native and not request.url.path.startswith("/v1/sessions/"):
             if request.url.path.startswith("/native/"):
                 return JSONResponse({"message": "This API requires the local socket."}, 403)
             host = request.headers.get("host")
@@ -196,7 +200,7 @@ def application(
     @app.get("/api/v1/targets")
     async def targets(include_inactive: bool = False):
         records = state.targets if include_inactive else state.active_targets
-        return {"items": [record.public() for record in records.values()]}
+        return {"items": [runtime.public(record) for record in records.values()]}
 
     @app.post("/api/v1/targets/probe")
     async def probe(settings: SshSettings):
@@ -213,7 +217,9 @@ def application(
 
     @app.post("/api/v1/targets", status_code=201)
     async def add_target(settings: SshSettings):
-        return (await runtime.register(settings)).public()
+        record = await runtime.register(settings)
+        await sharing.refresh()
+        return runtime.public(record)
 
     @app.patch("/api/v1/targets/{target_id}")
     async def change_target(target_id: UUID, update: ConnectionUpdate):
@@ -222,7 +228,7 @@ def application(
         if update.registration in ("disabled", "detached"):
             if any(owner == target_id for owner, _ in runtime.turns):
                 raise Conflict("Finish the active turns on this connection before disconnecting.")
-        elif update.registration == "enabled":
+        elif update.registration == "enabled" and not current.peer:
             changes["session_id"] = await runtime.verify(current)
             settings = SshSettings.model_validate(
                 current.model_dump(include=set(SshSettings.model_fields))
@@ -232,7 +238,11 @@ def application(
                 raise Conflict("This connection now resolves to a different account or host.")
             changes["version"] = observed.version
             current = target(target_id, include_inactive=True)
-        return state.save_target(current.model_copy(update=changes)).public()
+        if update.registration == "detached":
+            changes["share"] = None
+        record = state.save_target(current.model_copy(update=changes))
+        await sharing.refresh()
+        return runtime.public(record)
 
     @app.get("/api/v1/targets/{target_id}/threads")
     async def threads(target_id: UUID, cursor: str | None = None, archived: bool = False):
@@ -282,40 +292,16 @@ def application(
     @app.put("/api/v1/targets/{target_id}/threads/{thread_id}/files/{digest}/content")
     async def upload(target_id: UUID, thread_id: str, digest: str, request: Request):
         source = target(target_id)
-        async with runtime.remote(source) as remote:
-            await source.connector.read(remote, thread_id)
-        await runtime.files.put(source, thread_id, digest, request.stream())
+        if not source.peer:
+            async with runtime.remote(source) as remote:
+                await source.connector.read(remote, thread_id)
+        await runtime.upload(source, thread_id, digest, request.stream())
         return {"hash": digest}
 
     @app.get("/api/v1/targets/{target_id}/threads/{thread_id}/activity")
     async def activity(target_id: UUID, thread_id: str):
         source = target(target_id)
-        observed = await runtime.observed_turn(source, thread_id)
-        if observed:
-            return {
-                "state": "running",
-                "observed_revision": observed.revision,
-                "started_at_ms": observed.started_at_ms,
-                "waiting_for_input": observed.waiting_for_input,
-                "reply": "",
-                "actions": ["send"] if observed.steerable_id else [],
-                "decisions": [],
-            }
-        turn = runtime.active_turn(source, thread_id)
-        if turn is None:
-            return {"state": "idle", "reply": "", "decisions": []}
-        return {
-            "state": turn["state"],
-            "turn_id": turn.get("turn_id"),
-            "started_at_ms": turn["started_at_ms"],
-            "reply": turn["reply"],
-            **runtime.live_input(source, turn),
-            "decisions": [
-                {"id": decision["id"], "prompt": decision["prompt"]}
-                for decision in turn["decisions"].values()
-                if not decision.get("submitting")
-            ],
-        }
+        return await runtime.activity(source, thread_id)
 
     @app.post("/api/v1/targets/{target_id}/threads/{thread_id}/controls")
     async def controls(target_id: UUID, thread_id: str, body: ControlTurn):
@@ -342,6 +328,63 @@ def application(
             if name not in ("fingerprint", "attachment_directory")
         }
 
+    async def host_request(source, action, params):
+        """Resolve identity on the host. Paired clients can only use this session's operations."""
+        tid = source.id
+        thread = params.pop("thread", "")
+        if not isinstance(thread, str) or len(thread) > 1024:
+            raise ValueError("Invalid thread reference.")
+        match action:
+            case "directory":
+                return await threads(tid, params.get("cursor"), bool(params.get("archived")))
+            case "history":
+                return await history(tid, thread, params.get("cursor"))
+            case "activity":
+                return await activity(tid, thread)
+            case "models":
+                return await runtime.models(source, params.get("workspace"))
+            case "preview":
+                return await preview(tid, thread, params["path"])
+            case "work":
+                return await work_report(tid, thread, UUID(params["key"]))
+            case "manage":
+                body = ThreadSettings(**params["changes"], revision=params["revision"])
+                return await settings(tid, thread, body)
+            case "create":
+                return await create_thread(tid, CreateThread.model_validate(params))
+            case "send":
+                return await send(tid, thread, SendPrompt.model_validate(params))
+            case "control":
+                body = ControlTurn(action=params.pop("action_name"), **params)
+                return await controls(tid, thread, body)
+            case "receipt":
+                key = UUID(params["key"])
+                command = state.commands.get(str(key), {})
+                if (command.get("target_id"), command.get("thread_id")) != (str(tid), thread):
+                    return {
+                        "state": "uncertain",
+                        "message": "The host has no receipt for this prompt.",
+                    }
+                item = await operation(key)
+                return {
+                    k: v
+                    for k, v in item.items()
+                    if k in ("state", "message", "turn_id", "output_entry_id")
+                }
+            case "upload":
+                async with runtime.remote(source) as remote:
+                    await source.connector.read(remote, thread)
+
+                async def content():
+                    yield base64.b64decode(params["content"], validate=True)
+
+                await runtime.upload(source, thread, params["digest"], content())
+                return {"hash": params["digest"]}
+        raise ValueError("Unknown session operation.")
+
+    sharing = runtime.sharing = Sharing(runtime, port, host_request)
+    app.state.sharing = sharing
+    app.include_router(sharing.router())
     app.include_router(native_routes.router(runtime))
     if assets is not None:
         app.mount("/assets", StaticFiles(directory=assets / "assets"), name="assets")

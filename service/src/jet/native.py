@@ -93,54 +93,37 @@ def router(runtime):
         }
 
     async def reading_state(instance_id, target, thread):
-        if not thread["archived"] and (
-            observed := await runtime.observed_turn(target, thread["id"])
-        ):
-            return {
-                "actions": ["send"] if observed.steerable_id else [],
-                "turn": None,
-                "observed_revision": observed.revision,
-                "started_at_ms": observed.started_at_ms,
-                "waiting_for_input": observed.waiting_for_input,
-                "requests": [],
-                "text": "",
-            }
-        current = runtime.active_turn(target, thread["id"])
-        if current:
-            key = current["key"]
-            latest = receipt(instance_id, key, state.commands[str(key)])
-            live = runtime.live_input(target, current)
-        else:
-            live = {"actions": ["send"]}
-            latest = None
+        live = (
+            await runtime.activity(target, thread["id"])
+            if not thread["archived"]
+            else {"actions": []}
+        )
+        key = live.pop("request_id", None)
+        latest = None
+        if key:
+            latest = receipt(instance_id, key, live)
+        elif live.get("state") == "idle":
             for key, operation in reversed(state.commands.items()):
                 if (
                     operation.get("target_id") == str(target.id)
                     and operation.get("thread_id") == thread["id"]
                 ):
+                    if target.peer and operation["state"] in (
+                        "pending",
+                        "queued",
+                        "running",
+                        "uncertain",
+                    ):
+                        operation = await runtime.reconcile(UUID(key), operation)
                     latest = receipt(instance_id, key, operation)
                     if target.connector.observe and latest["state"] in ("pending", "running"):
-                        # An old journal entry cannot keep a finished thread busy after restart.
                         latest = None
                     break
-        if thread["archived"]:
-            live["actions"] = []
-        decisions = []
-        if current and current.get("turn_id"):
-            decisions = [
-                decision_view(decision, current["key"])
-                for decision in current["decisions"].values()
-                if not decision.get("submitting")
-            ]
-            if decisions:
-                live["actions"].append("answer")
-        return {
-            **live,
-            "turn": latest,
-            "started_at_ms": current["started_at_ms"] if current else None,
-            "requests": decisions,
-            "text": current["reply"] if current else "",
-        }
+        decisions = [decision_view(d, key) for d in live.pop("decisions", [])] if key else []
+        if decisions:
+            live["actions"].append("answer")
+        text = live.pop("reply", "")
+        return {"started_at_ms": None, **live, "turn": latest, "requests": decisions, "text": text}
 
     def decision_view(decision, key, choice=None):
         return {
@@ -203,7 +186,8 @@ def router(runtime):
                 {
                     **native_instance(ref, target, item),
                     "waiting_for_decision": bool(
-                        (runtime.active_turn(target, item["id"]) or {}).get("decisions")
+                        item.get("waiting_for_decision")
+                        or (runtime.active_turn(target, item["id"]) or {}).get("decisions")
                     ),
                 }
                 for ref, item in observed.items()
@@ -222,7 +206,7 @@ def router(runtime):
                 "id": str(target.id),
                 "label": target.label,
                 "address": f"{target.account}@{target.hostname}",
-                "transport": target.transport,
+                "transport": runtime.public(target)["active_route"] or "offline",
                 "tool": target.connector.name,
                 "offline": str(target.id) in offline,
             }
@@ -255,7 +239,7 @@ def router(runtime):
     @api.get("/instances/{instance_id}")
     async def instance(instance_id: str):
         target, thread = resolve(instance_id)
-        settings = state.settings(target.id, thread["id"])
+        settings = thread if target.peer else state.settings(target.id, thread["id"])
         return JSONResponse(
             native_instance(instance_id, target, {**thread, **settings}),
             headers={"ETag": f'"{settings.get("revision", 0)}"'},
@@ -367,7 +351,7 @@ def router(runtime):
     @api.put("/uploads/{instance_id}/files/{digest}/content")
     async def upload(instance_id: str, digest: str, request: Request):
         target, thread = resolve(instance_id)
-        await runtime.files.put(target, thread["id"], digest, request.stream())
+        await runtime.upload(target, thread["id"], digest, request.stream())
         return {"hash": digest}
 
     @api.get("/instances/{instance_id}/turns/{request_id}")
@@ -394,8 +378,8 @@ def router(runtime):
         if action not in ("steer", "interrupt"):
             raise HTTPException(404, "Unknown turn control.")
         target, thread = resolve(instance_id)
-        active = runtime.active_turn(target, thread["id"])
-        if active and active["key"] == request_id and active.get("turn_id"):
+        active = await runtime.activity(target, thread["id"])
+        if active and active.get("request_id") == str(request_id) and active.get("turn_id"):
             outcome = await runtime.control(
                 target, thread["id"], active["turn_id"], idempotency_key, action, text=body.text
             )
@@ -420,10 +404,10 @@ def router(runtime):
         idempotency_key: Annotated[UUID, Header()],
     ):
         target, thread = resolve(instance_id)
-        active = runtime.active_turn(target, thread["id"])
-        if not active or active["key"] != request_id or not active.get("turn_id"):
+        active = await runtime.activity(target, thread["id"])
+        if not active or active.get("request_id") != str(request_id) or not active.get("turn_id"):
             raise HTTPException(409, "The selected request is no longer active.")
-        decision = active["decisions"].get(decision_id)
+        decision = next((d for d in active["decisions"] if d["id"] == decision_id), None)
         if not decision:
             raise HTTPException(409, "The selected request is no longer active.")
         outcome = await runtime.control(

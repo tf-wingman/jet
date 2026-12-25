@@ -29,7 +29,8 @@ async def serve(app, *, listener=None):
                     if job.done():
                         await job
                     await asyncio.sleep(0.01)
-            yield "http://127.0.0.1:" + str(sock.getsockname()[1])
+            address, port = sock.getsockname()
+            yield f"http://{address}:{port}"
         finally:
             server.should_exit = True
             await asyncio.wait_for(job, timeout=5)

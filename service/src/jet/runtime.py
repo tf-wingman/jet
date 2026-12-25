@@ -1,6 +1,7 @@
 """Target routing and native thread execution shared by Jet clients."""
 
 import asyncio
+import base64
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -11,7 +12,7 @@ from weakref import WeakValueDictionary
 import httpx
 
 from . import preview, ssh, work
-from .attachments import Files
+from .attachments import MAX_ATTACHMENT_BYTES, Files
 from .connectors.base import ConnectorError, Disconnected, ObservedTurn, SshConnector, queue_input
 from .state import Conflict, SshSettings, State, Target
 
@@ -42,6 +43,15 @@ class Runtime:
         self.settings_locks = WeakValueDictionary()
         self.send_locks = WeakValueDictionary()
         self.work_reports = OrderedDict()
+        self.sharing = None
+
+    def public(self, target):
+        return target.public(self.sharing.active(target) if self.sharing else None)
+
+    def link(self, target):
+        if not self.sharing or target.registration != "enabled":
+            raise Disconnected("Session offline.")
+        return self.sharing.link(target)
 
     async def probe(self, settings: SshSettings):
         account, hostname = await settings.connector.identity(settings)
@@ -52,6 +62,8 @@ class Runtime:
         )
 
     async def verify(self, target: Target):
+        if target.peer:
+            raise Conflict("Verify a paired session through its host.")
         if isinstance(target.connector, SshConnector):
             account, host, session_id = await ssh.session_identity(
                 target.ssh_alias,
@@ -93,6 +105,11 @@ class Runtime:
             yield remote
 
     async def directory(self, target: Target, cursor=None, *, archived=False):
+        if target.peer:
+            page = await self.link(target).request("directory", cursor=cursor, archived=archived)
+            for row in page["items"]:
+                row["target"] = str(target.id)
+            return page
         async with self.remote(target) as remote:
             rows, next_cursor = await target.connector.directory(remote, cursor, archived)
         items = []
@@ -100,15 +117,25 @@ class Runtime:
             chosen = self.state.settings(target.id, row["id"])
             if not target.connector.native_archive and chosen.get("archived", False) != archived:
                 continue
-            items.append({**row, "target": str(target.id), "archived": archived, **chosen})
+            item = {**row, "target": str(target.id), "archived": archived, **chosen}
+            if turn := self.active_turn(target, row["id"]):
+                item.update(activity="active", waiting_for_decision=bool(turn["decisions"]))
+            items.append(item)
         return {"items": items, "next_cursor": next_cursor}
 
     async def preview(self, target: Target, native_id: str, path: str):
+        if target.peer:
+            return await self.link(target).request("preview", thread=native_id, path=path)
         async with self.remote(target) as remote:
             thread = await target.connector.read(remote, native_id)
         return await preview.preview(target.ssh_alias, thread["workspace"], path)
 
     async def history(self, target: Target, native_id: str, cursor=None):
+        if target.peer:
+            page = await self.link(target).request("history", thread=native_id, cursor=cursor)
+            page["thread"]["target"] = str(target.id)
+            return page
+
         def attach_work(entry, parts):
             evidence = work.report(target.id, native_id, entry["id"], parts)
             if evidence:
@@ -135,6 +162,8 @@ class Runtime:
         }
 
     async def work_report(self, target: Target, thread: str, request: UUID):
+        if target.peer:
+            return await self.link(target).request("work", thread=thread, key=str(request))
         scope = (target.id, thread, str(request))
         cursor = None
         for _ in range(12):
@@ -147,6 +176,11 @@ class Runtime:
         return self.work_reports.get(scope)
 
     async def manage(self, target: Target, thread: str, changes: dict, revision: int):
+        if target.peer:
+            result = await self.link(target).request(
+                "manage", thread=thread, changes=changes, revision=revision
+            )
+            return {**result, "target": str(target.id)}
         lock = self.settings_locks.setdefault((target.id, thread), asyncio.Lock())
         async with lock:
             return await self.apply_settings(target, thread, changes, revision)
@@ -163,12 +197,21 @@ class Runtime:
         return {**native, "target": str(target.id), **preferences}
 
     async def models(self, target: Target, workspace: str | None = None):
+        if target.peer:
+            return await self.link(target).request("models", workspace=workspace)
         async with self.remote(target) as remote:
             return await target.connector.models(remote, target, workspace)
 
     async def create(
         self, target: Target, key: UUID, workspace: str, label: str, model=None, effort=None
     ):
+        if target.peer:
+            result = await self.link(target).request(
+                "create", key=str(key), workspace=workspace, title=label, model=model, effort=effort
+            )
+            if result.get("thread"):
+                result["thread"]["target"] = str(target.id)
+            return result
         payload = [workspace, label, model, effort]
         previous, fresh = self.state.reserve(target.id, key, "create", payload)
         if not fresh and (
@@ -204,6 +247,18 @@ class Runtime:
             }
         return record
 
+    async def upload(self, target, thread, digest, stream):
+        if target.peer:
+            data = bytearray()
+            async for chunk in stream:
+                if len(data) + len(chunk) > MAX_ATTACHMENT_BYTES:
+                    raise ValueError("Attachments must be at most 20 MB.")
+                data.extend(chunk)
+            return await self.link(target).request(
+                "upload", thread=thread, digest=digest, content=base64.b64encode(data).decode()
+            )
+        await self.files.put(target, thread, digest, stream)
+
     async def send(
         self, target: Target, thread: str, key: UUID, text: str, model, effort, attachments=()
     ):
@@ -228,6 +283,23 @@ class Runtime:
         if not fresh:
             result = await self.reconcile(key, previous)
             return self.send_result(result)
+        if target.peer:
+            try:
+                result = await self.link(target).request(
+                    "send",
+                    thread=thread,
+                    key=str(key),
+                    text=text,
+                    model=model,
+                    effort=effort,
+                    attachments=[item.model_dump() for item in attachments],
+                )
+                self.state.settle(key, **result)
+                return result
+            except Disconnected:
+                return self.send_result(
+                    self.state.settle(key, "uncertain", message="Checking delivery with the host.")
+                )
         try:
             inputs = self.files.bind(target, thread, attachments)
         except ValueError as error:
@@ -312,6 +384,9 @@ class Runtime:
             return self.state.settle(
                 key, "uncertain", message="Reconnect the original target to check this turn."
             )
+        if target.peer:
+            result = await self.link(target).request("receipt", thread=thread, key=str(key))
+            return self.state.settle(key, **result)
         if self.active_turn(target, thread):
             return record
         try:
@@ -435,6 +510,37 @@ class Runtime:
         observed = await self.watches[scope].read()
         return None if self.active_turn(target, thread) else observed
 
+    async def activity(self, target, thread):
+        if target.peer:
+            return await self.link(target).request("activity", thread=thread)
+        observed = await self.observed_turn(target, thread)
+        if observed:
+            return {
+                "state": "running",
+                "observed_revision": observed.revision,
+                "started_at_ms": observed.started_at_ms,
+                "waiting_for_input": observed.waiting_for_input,
+                "reply": "",
+                "actions": ["send"] if observed.steerable_id else [],
+                "decisions": [],
+            }
+        turn = self.active_turn(target, thread)
+        if turn is None:
+            return {"state": "idle", "reply": "", "decisions": [], "actions": ["send"]}
+        return {
+            "state": turn["state"],
+            "request_id": str(turn["key"]),
+            "turn_id": turn.get("turn_id"),
+            "started_at_ms": turn["started_at_ms"],
+            "reply": turn["reply"],
+            **self.live_input(target, turn),
+            "decisions": [
+                {"id": decision["id"], "prompt": decision["prompt"], "kind": decision.get("kind")}
+                for decision in turn["decisions"].values()
+                if not decision.get("submitting")
+            ],
+        }
+
     async def watch(self, target, thread, watch):
         scope = (target.id, thread)
         try:
@@ -486,6 +592,17 @@ class Runtime:
         request_id: str | None = None,
         choice: str | None = None,
     ):
+        if target.peer:
+            return await self.link(target).request(
+                "control",
+                thread=thread,
+                turn_id=turn_id,
+                key=str(key),
+                action_name=action,
+                text=text,
+                request_id=request_id,
+                choice=choice,
+            )
         previous, fresh = self.state.reserve(
             target.id, key, action, [thread, turn_id, text, request_id, choice]
         )
