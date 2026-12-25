@@ -50,10 +50,10 @@ def main():
         )
 
     service = ROOT / "service/.venv/bin/jet-service"
-    wrapper = bin_path / "jet-service"
-    contents = f'#!/bin/sh\nexec {shlex.quote(str(service))} "$@"\n'
-    wrapper.write_text(contents)
-    wrapper.chmod(0o755)
+    for command in (service, service.with_name("jet-server")):
+        wrapper = bin_path / command.name
+        wrapper.write_text(f'#!/bin/sh\nexec {shlex.quote(str(command))} "$@"\n')
+        wrapper.chmod(0o755)
     unit_directory = config_path("XDG_CONFIG_HOME", ".config") / "systemd/user"
     unit_directory.mkdir(parents=True, exist_ok=True)
     unit = unit_directory / "jet.service"

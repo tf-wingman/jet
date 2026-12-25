@@ -91,6 +91,22 @@ jet-service configure-connection --connection "$TARGET_ID" --registration disabl
 Use `enabled` to verify the original account and reconnect. Adding a detached
 connection again restores its ID when the host, account, tool and port match.
 
+## Run a Jet Server
+
+Run one relay process on a machine reachable by both the session host and
+the client. Each host opens an outbound WebSocket. The relay keeps the
+connections and pending replies in memory. It needs no coding tool or database.
+
+```sh
+uv run --project service --locked jet-server --host 127.0.0.1 --port 58427
+```
+
+Use `http://127.0.0.1:58427/health` for a local check. For remote clients,
+put an HTTPS reverse proxy in front of that port. Forward WebSocket upgrades
+and POST requests to the same process, allow request bodies up to 40 MiB and
+use a read timeout above 120 seconds. Expose only the relay. The per-user
+`jet-service` on port 58426 stays private.
+
 ## Upgrade from Air Command
 
 Close the native apps and stop the previous user service with
