@@ -91,6 +91,48 @@ jet-service configure-connection --connection "$TARGET_ID" --registration disabl
 Use `enabled` to verify the original account and reconnect. Adding a detached
 connection again restores its ID when the host, account, tool and port match.
 
+## Reach one session over several connections
+
+Each session belongs to a coding tool running under one account on a host.
+Jet stores its unique ID on that host under
+`~/.local/state/jet/session-ids/`. Jet keeps existing connection IDs for old
+links and drafts. A new route to the same session shares its threads.
+
+On the session host, add the tool as **Local**, then list its ID and create
+a single-use pairing code. The code expires after ten minutes. Include
+`--server` once per relay. Omit it to keep the current relay list.
+
+```sh
+jet-service connections
+jet-service invite --connection "$TARGET_ID" --server https://relay.example.org
+```
+
+On the other computer, use the following command and paste the code at the
+prompt. The SSH alias is optional. Use the private connection between trusted
+devices to transfer the code. A paired device can send prompts, inspect files
+and answer approvals in this session.
+
+```sh
+jet-service pair --label Laptop --ssh my-host
+```
+
+Jet tries the owning account's service on localhost, then forwards to it
+over SSH, then tries the configured relays in order. The service on the
+host must stay running. Other accounts on the same computer can run their
+own service on a different `--port`. A paired client automatically checks
+for a shorter path every eight seconds. If a prompt acknowledgement is
+lost, Jet checks the original receipt before reporting the outcome.
+
+Use `jet-service routes --connection "$TARGET_ID" --ssh my-host --server https://relay.example.org`
+on the paired client to replace its SSH and relay settings. On the owner,
+use `routes` with only the server addresses to change which relays it joins.
+Review and revoke paired devices on the owner.
+
+```sh
+jet-service devices --connection "$TARGET_ID"
+jet-service revoke --connection "$TARGET_ID" --device "$DEVICE_ID"
+```
+
 ## Run a Jet Server
 
 Run one relay process on a machine reachable by both the session host and

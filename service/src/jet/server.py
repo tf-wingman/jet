@@ -3,9 +3,11 @@
 import argparse
 import asyncio
 import base64
+import getpass
 import os
 import secrets
 import socket
+import sys
 import time
 from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
@@ -415,7 +417,17 @@ def main():
     parser.add_argument(
         "action",
         nargs="?",
-        choices=("serve", "login-url", "connections", "configure-connection"),
+        choices=(
+            "serve",
+            "login-url",
+            "connections",
+            "configure-connection",
+            "invite",
+            "pair",
+            "devices",
+            "revoke",
+            "routes",
+        ),
         default="serve",
     )
     parser.add_argument("--web", type=Path, help="Directory containing the Jet web build.")
@@ -423,6 +435,11 @@ def main():
     parser.add_argument("--socket", type=Path)
     parser.add_argument("--connection", type=UUID)
     parser.add_argument("--label")
+    parser.add_argument(
+        "--server", action="append", help="Jet Server URL. Repeat for multiple relays."
+    )
+    parser.add_argument("--ssh", help="Optional SSH alias for a paired session.")
+    parser.add_argument("--device", type=UUID, help="Device to revoke.")
     parser.add_argument("--registration", choices=("enabled", "disabled", "detached"))
     args = parser.parse_args()
     config = data_directory("XDG_CONFIG_HOME", ".config")
@@ -440,7 +457,60 @@ def main():
             elif args.action == "connections":
                 result = client.get("/api/v1/targets?include_inactive=true").raise_for_status()
                 for item in result.json()["items"]:
-                    print(item["id"], item["provider"], item["registration"], item["label"])
+                    print(
+                        item["id"],
+                        item["provider"],
+                        item["registration"],
+                        item["label"],
+                        item["active_route"] or "offline",
+                    )
+            elif args.action in ("invite", "pair", "devices", "revoke", "routes"):
+                if not args.connection and args.action != "pair":
+                    parser.error("Choose a session with --connection ID.")
+                url = f"/api/v1/targets/{args.connection}"
+                if args.action == "invite":
+                    body = {"servers": args.server} if args.server else {}
+                    response = client.post(url + "/invite", json=body)
+                elif args.action == "pair":
+                    code = (
+                        getpass.getpass("Pairing code: ")
+                        if sys.stdin.isatty()
+                        else sys.stdin.readline()
+                    )
+                    response = client.post(
+                        "/api/v1/pair",
+                        json={
+                            "code": code.strip(),
+                            "name": args.label or socket.gethostname(),
+                            "ssh_alias": args.ssh,
+                        },
+                    )
+                elif args.action == "devices":
+                    response = client.get(url + "/access")
+                elif args.action == "revoke":
+                    if not args.device:
+                        parser.error("Choose a device with --device ID.")
+                    response = client.delete(f"{url}/devices/{args.device}")
+                else:
+                    response = client.put(
+                        url + "/routes", json={"servers": args.server or [], "ssh_alias": args.ssh}
+                    )
+                if response.is_error:
+                    parser.exit(
+                        1,
+                        response.json().get("message", "Check the session and server settings.")
+                        + "\n",
+                    )
+                result = response.json()
+                if args.action == "invite":
+                    print(result["code"])
+                elif args.action == "devices":
+                    for device in result["devices"]:
+                        print(device["id"], device["name"])
+                elif args.action == "revoke":
+                    print("Access revoked.")
+                else:
+                    print(result["id"], result["label"], *result["routes"])
             elif args.action == "configure-connection":
                 changes = ConnectionUpdate(label=args.label, registration=args.registration)
                 if args.connection is None or not changes.model_dump(exclude_none=True):

@@ -71,7 +71,7 @@ def main():
         run("systemctl", "--user", "enable", "--now", "jet.service")
     print(f"Installed Jet clients in {bin_path}.")
     if shutil.which("jet-service") is None:
-        print(f"Use {wrapper} login-url to open the web app.")
+        print(f"Use {bin_path / 'jet-service'} login-url to open the web app.")
 
 
 if __name__ == "__main__":

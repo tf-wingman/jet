@@ -19,7 +19,7 @@ from .state import Conflict, Target
 
 
 class Invitation(BaseModel):
-    servers: Servers = Field(default_factory=list)
+    servers: Servers | None = None
 
 
 class Join(BaseModel):
@@ -279,7 +279,9 @@ class Sharing:
 
         @api.post("/api/v1/targets/{target_id}/invite")
         async def invite(target_id: UUID, body: Invitation):
-            code = await self.invite(owner(target_id), body.servers)
+            target = owner(target_id)
+            saved = target.share.servers if target.share else []
+            code = await self.invite(target, saved if body.servers is None else body.servers)
             return {"code": code, "expires_in": 600}
 
         @api.get("/api/v1/targets/{target_id}/access")
