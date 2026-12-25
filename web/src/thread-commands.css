@@ -1,0 +1,89 @@
+.command-panel {
+  flex: none;
+  width: min(
+    calc(100% - 2 * var(--coding-gutter)),
+    calc(var(--conversation-width) - 2 * var(--coding-gutter))
+  );
+  margin: 8px auto 0;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 14px;
+  padding: 6px;
+  max-height: min(30dvh, 296px);
+  overflow: auto;
+  box-shadow: 0 6px 24px #1219370c;
+}
+.command-options button {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 18px 84px 1fr;
+  gap: 9px;
+  padding: 11px;
+  border: none;
+  text-align: left;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+}
+.command-options button:hover,
+.command-options button[aria-selected="true"] {
+  color: var(--accent);
+  background: var(--selection);
+}
+.command-options strong,
+.command-result > header strong {
+  font-weight: 620;
+  color: var(--accent);
+}
+.command-result {
+  padding: 10px 16px 13px;
+}
+.command-result header {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 14px;
+}
+.command-result header > span {
+  overflow-wrap: anywhere;
+}
+.command-result header button {
+  margin-left: auto;
+  align-self: center;
+}
+.command-result .coding-markdown {
+  margin-top: 6px;
+}
+.command-result p[role],
+.command-hint {
+  margin: 4px 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.coding-composer-actions .context-meter {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 4px 0 auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: help;
+}
+.context-meter svg {
+  color: var(--accent);
+}
+.context-meter[data-high="true"] svg {
+  color: var(--bad);
+}
+.coding-composer-actions .context-meter + button:last-child {
+  margin-inline-start: 0;
+}
+@media (max-width: 520px) {
+  .command-options button {
+    grid-template-columns: 16px 70px 1fr;
+    font-size: 12px;
+    padding: 8px;
+  }
+}

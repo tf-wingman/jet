@@ -57,7 +57,9 @@ export type Message = {
   text: string;
   work?: WorkSummary;
 };
+export type ContextUsage = { used: number; limit: number | null };
 export type History = {
+  context?: ContextUsage | null;
   thread: RemoteThread;
   items: Message[];
   next_cursor: string | null;
@@ -69,6 +71,7 @@ export type Operation = {
   turn_id?: string;
 };
 export type Activity = {
+  context?: ContextUsage | null;
   started_at_ms?: number;
   observed_revision?: string;
   input_revision?: string;

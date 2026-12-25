@@ -10,7 +10,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Reply } from "./reply";
 import { SessionOverview, SessionRail, useDirectory } from "./sessions";
 import { FilePreview } from "./file-preview";
-import { ArrowUp, PanelLeft, PanelRightOpen, SlidersHorizontal } from "lucide-react";
+import { ArrowUp, PanelLeft, PanelRightOpen, SlidersHorizontal, SquareSlash } from "lucide-react";
+import { ContextMeter, useThreadCommands } from "./thread-commands";
 import { useNavigate, useParams } from "react-router-dom";
 import { commandKey, useAttachmentUpload, useStoredSubmission } from "./coding-api";
 import { AttachmentList, AttachmentPicker } from "./attachment-fields";
@@ -183,6 +184,8 @@ function useThreadRecovery(
 
 function Conversation({ target, id, preferences }: { target: Target; id: string; preferences: () => void }) {
   const path = threadPath(target.id, id);
+  const navigate = useNavigate();
+  const editor = useRef<HTMLTextAreaElement>(null);
   const [file, setFile] = useState<string>();
   const [collapsed, setCollapsed] = useState(false);
   const openFile = useCallback((name: string) => {
@@ -270,9 +273,25 @@ function Conversation({ target, id, preferences }: { target: Target; id: string;
     status.data?.state ?? "",
   );
   const needsInput = !!status.data?.waiting_for_input || !!status.data?.decisions?.length;
+  const commands = useThreadCommands({
+    path, text: pending ? "" : text, running, attached: !!attachments.length, openFile,
+    change: (value) => {
+      saveDraft(value || attachments.length ? { text: value, attachments } : null);
+      editor.current?.focus();
+    },
+    complete: (fork) => {
+      if (fork) {
+        void cache.invalidateQueries({ queryKey: ["ssh", "directory", target.id] });
+        void navigate(threadUrl(target.id, fork.id));
+      } else {
+        void status.refetch();
+        void history.refetch();
+      }
+    }
+  });
+  const viewOnly = running && !status.data?.actions?.includes("send");
   const canSubmit = thread && !thread.archived && !send.isPending && !upload.isPending &&
-    (text.trim() || attachments.length) &&
-    (pending || !running || status.data?.actions?.includes("send"));
+    (commands.isCommand ? commands.canRun : (text.trim() || attachments.length) && (pending || !viewOnly));
   useEffect(() => {
     if (thread && !thread.archived) rememberThread(target.id, id);
   }, [thread, target.id, id]);
@@ -416,12 +435,14 @@ function Conversation({ target, id, preferences }: { target: Target; id: string;
           refresh={() => void status.refetch()}
         />
       )}
+      {thread && commands.panel}
       {thread && (
         <form
           className="coding-composer coding-session-composer"
           onSubmit={(event) => {
             event.preventDefault();
             if (!canSubmit) return;
+            if (commands.isCommand) return commands.submit();
             const submission = pending ?? { text, attachments, key: commandKey() };
             savePending(submission);
             send.mutate(submission);
@@ -434,17 +455,15 @@ function Conversation({ target, id, preferences }: { target: Target; id: string;
             </div>
           )}
           <textarea
+            ref={editor}
             aria-label="Message"
-            placeholder="Send a message…"
+            aria-controls={commands.selected ? "thread-commands" : undefined}
+            aria-activedescendant={commands.selected}
+            placeholder={thread.archived ? "Archived thread" : viewOnly ? "Working in another client · /btw to ask a side question" : "Send a message or type / for commands"}
             value={text}
             readOnly={!!pending || thread.archived}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
-              }
-            }}
-            onChange={(event) => saveDraft({ text: event.target.value, attachments })}
+            onKeyDown={commands.keyDown}
+            onChange={(event) => commands.edit(event.target.value)}
           />
           <AttachmentList
             attachments={attachments}
@@ -453,15 +472,19 @@ function Conversation({ target, id, preferences }: { target: Target; id: string;
           />
           <div className="coding-composer-actions">
             <AttachmentPicker compact upload={upload} disabled={!!pending || thread.archived || attachments.length >= 32} />
-            <span className="coding-role">{thread.workspace}</span>
+            {!text && !pending && !thread.archived && <button type="button" className="quiet command-trigger"
+              aria-label="Thread commands" title="Thread commands (/)" onClick={() => commands.edit("/")}><SquareSlash size={16}/></button>}
+            <span className="coding-role" title={thread.workspace}>{thread.workspace}</span>
+            <ContextMeter usage={status.data?.context ?? history.data?.pages[0]?.context} />
             <button
               className="primary"
               type="submit"
               disabled={!canSubmit}
             >
-              {pending && !send.isPending ? "Check send" : "Send"} <ArrowUp size={15}/>
+              {commands.label ?? (pending && !send.isPending ? "Check send" : "Send")} <ArrowUp size={15}/>
             </button>
           </div>
+          {commands.issue && <p className="command-hint" role="status">{commands.issue}</p>}
           {send.error && <p role="alert">{send.error.message}</p>}
           {upload.error && <p role="alert">{upload.error.message}</p>}
           {(operation.data?.message ?? send.data?.message) && (
