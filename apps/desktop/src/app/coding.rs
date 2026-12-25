@@ -1,9 +1,10 @@
+mod commands;
 mod live;
 
 use super::*;
 use jet_client::{
     api::ApiFailure,
-    coding::{Attachment, CodingState, PendingInput, TurnReceipt, upload},
+    coding::{Attachment, CodingState, PendingInput, TurnReceipt, commands::ThreadCommand, upload},
 };
 use std::{collections::HashMap, time::Duration};
 
@@ -21,6 +22,8 @@ struct Draft {
     text: String,
     attachments: Vec<Attachment>,
     pending: Option<PendingInput>,
+    command: Option<ThreadCommand>,
+    notice: Option<String>,
     sending: bool,
     uploading: bool,
     error: Option<String>,
@@ -33,6 +36,7 @@ pub(super) struct Composer {
     surface: gtk::Box,
     role: gtk::Label,
     context: gtk::Label,
+    commands: gtk::MenuButton,
     input_frame: gtk::Overlay,
     input_scroll: gtk::ScrolledWindow,
     send: gtk::Button,
@@ -60,7 +64,7 @@ impl Composer {
             .right_margin(8)
             .build();
         input.update_property(&[gtk::accessible::Property::Label("Message")]);
-        let placeholder = text("Message this thread…");
+        let placeholder = text("Message this thread or type / for commands");
         placeholder.set_halign(gtk::Align::Start);
         placeholder.set_valign(gtk::Align::Start);
         placeholder.set_margin_start(8);
@@ -95,6 +99,12 @@ impl Composer {
         context.set_margin_end(6);
         context.set_visible(false);
         let attach = inbox::icon_button("list-add-symbolic", "Attach file");
+        let commands = gtk::MenuButton::builder()
+            .label("/")
+            .tooltip_text("Thread commands")
+            .build();
+        commands.update_property(&[gtk::accessible::Property::Label("Thread commands")]);
+        commands.add_css_class("flat");
         let clear_files = inbox::icon_button("edit-clear-symbolic", "Clear attachments");
         let status = text("");
         let attachments = text("");
@@ -110,6 +120,7 @@ impl Composer {
         surface.append(&attachments);
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         actions.append(&attach);
+        actions.append(&commands);
         actions.append(&role);
         actions.append(&model);
         actions.append(&clear_files);
@@ -128,6 +139,7 @@ impl Composer {
             surface,
             role,
             context,
+            commands,
             input_frame: editor,
             input_scroll: frame,
             send,
@@ -158,20 +170,7 @@ impl Desktop {
     pub(super) fn wire_coding(self: &Rc<Self>) {
         self.wire_live();
         self.on_click(&self.coding.send, Self::send_input);
-        let send = self.coding.send.downgrade();
-        let keys = gtk::EventControllerKey::new();
-        keys.connect_key_pressed(move |_, key, _, modifiers| {
-            if matches!(key, gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter)
-                && modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
-                && let Some(button) = send.upgrade()
-                && button.is_sensitive()
-            {
-                button.emit_clicked();
-                return gtk::glib::Propagation::Stop;
-            }
-            gtk::glib::Propagation::Proceed
-        });
-        self.coding.input.add_controller(keys);
+        self.wire_commands();
         self.on_click(&self.coding.model, Self::open_model_settings);
         self.on_click(&self.coding.attach, Self::pick_attachment);
         self.on_click(&self.coding.clear_files, |app| {
@@ -190,6 +189,14 @@ impl Desktop {
         let app = Rc::downgrade(self);
         self.coding.input.buffer().connect_changed(move |_| {
             if let Some(app) = app.upgrade() {
+                if let Some(target) = app.target()
+                    && let Some(draft) = app.coding.drafts.borrow_mut().get_mut(&target)
+                    && draft.pending.is_none()
+                    && !draft.sending
+                {
+                    draft.error = None;
+                    draft.notice = None;
+                }
                 app.render_composer();
                 app.refresh_draft_rows();
             }
@@ -371,9 +378,18 @@ impl Desktop {
         let sending = draft.is_some_and(|draft| draft.sending);
         let uploading = draft.is_some_and(|draft| draft.uploading);
         let count = draft.map_or(0, |draft| draft.attachments.len());
+        let message = self.coding.message();
+        let command = commands::exact(&message);
+        let suggestions = commands::prefix(&message);
         let activity = self.coding.read_error.borrow();
         let (status, error) = if sending {
-            ("Sending…".to_owned(), false)
+            (
+                draft.and_then(|d| d.command.as_ref()).map_or_else(
+                    || "Sending…".into(),
+                    |cmd| format!("Running /{}…", cmd.name),
+                ),
+                false,
+            )
         } else if uploading {
             ("Uploading attachment…".to_owned(), false)
         } else if let Some(error) = draft
@@ -381,6 +397,15 @@ impl Desktop {
             .or(activity.as_ref())
         {
             (error.clone(), true)
+        } else if let Some((_, hint)) = command {
+            (format!("{hint}  ·  Enter to run"), false)
+        } else if suggestions.is_some() {
+            (
+                "/btw question     /fork     /compact     ·     Tab completes".into(),
+                false,
+            )
+        } else if let Some(notice) = draft.and_then(|d| d.notice.as_ref()) {
+            (notice.clone(), false)
         } else if let Some(turn) = state.as_ref().and_then(|state| state.turn.as_ref())
             && let Some(notice) = turn.notice()
         {
@@ -423,10 +448,15 @@ impl Desktop {
             .set_min_content_height(EDITOR_BASE_HEIGHT + 21 * (lines - 1));
         self.coding.surface.set_visible(show_editor);
         self.coding.input_frame.set_visible(show_editor);
-        self.coding
-            .placeholder
-            .set_visible(self.coding.message().is_empty());
-        self.coding.input.set_editable(!pending);
+        self.coding.placeholder.set_visible(message.is_empty());
+        self.coding.input.set_editable(!pending && !sending);
+        self.coding.commands.set_sensitive(
+            !pending
+                && !sending
+                && !uploading
+                && count == 0
+                && (message.is_empty() || suggestions.is_some()),
+        );
         self.coding
             .send
             .set_visible(has_thread || send_allowed || pending);
@@ -498,16 +528,17 @@ impl Desktop {
             !sending
                 && !uploading
                 && (pending
-                    || send_allowed && (count > 0 || !self.coding.message().trim().is_empty())),
+                    || command.is_some()
+                    || send_allowed && (count > 0 || !message.trim().is_empty() && message != "/")),
         );
         self.coding.attach.set_visible(has_thread || send_allowed);
         self.coding
             .attach
-            .set_sensitive(!pending && !uploading && count < 32);
+            .set_sensitive(!pending && !sending && !uploading && count < 32 && command.is_none());
         self.coding.clear_files.set_visible(count > 0);
         self.coding
             .clear_files
-            .set_sensitive(!pending && !uploading);
+            .set_sensitive(!pending && !sending && !uploading);
     }
 
     fn send_input(self: &Rc<Self>) {
@@ -521,6 +552,12 @@ impl Desktop {
             return;
         }
         let recovery = draft.pending.is_some();
+        if !recovery && commands::exact(&draft.text).is_some() {
+            drop(drafts);
+            self.run_command(target);
+            return;
+        }
+        draft.command = None;
         let input = draft
             .pending
             .get_or_insert_with(|| PendingInput::new(draft.text.clone(), draft.attachments.clone()))

@@ -155,6 +155,24 @@ impl Desktop {
         self.load_preview(Source::File(path));
     }
 
+    pub(super) fn show_side_answer(self: &Rc<Self>, answer: String) {
+        let preview = &self.preview;
+        preview.request.cancel();
+        preview.source.take();
+        preview.reload.set_visible(false);
+        preview.name("Side question");
+        preview
+            .folder
+            .set_text("Temporary · Outside thread history");
+        clear(&preview.body);
+        show(
+            &preview.body,
+            Rc::new(File::side_answer(answer)),
+            self.opener(None),
+        );
+        preview.split.set_show_sidebar(true);
+    }
+
     fn load_preview(self: &Rc<Self>, source: Source) {
         let (Some(client), Some(id)) = (self.client.borrow().clone(), self.thread_id()) else {
             return;
