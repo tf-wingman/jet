@@ -49,7 +49,7 @@ class Codex:
         if daemon.get("status") != "running" or not path:
             raise ssh.SshError("The selected host's Codex app-server daemon is stopped.")
         async with (
-            (ssh.forward(alias, path) if alias is not None else nullcontext(path)) as local,
+            ssh.forward(alias, path) if alias is not None else nullcontext(path) as local,
             unix_connect(
                 local,
                 uri="ws://localhost",
@@ -212,6 +212,40 @@ class Codex:
 
     async def interrupt(self, thread_id: str, turn_id: str):
         return await self.call("turn/interrupt", {"threadId": thread_id, "turnId": turn_id})
+
+    async def ask_side(self, thread_id, text, key):
+        """Wait only for the temporary fork. Never resume or steer its parent."""
+        turn = (await self.start(thread_id, text, key))["turn"]["id"]
+        answer = ""
+        try:
+            async with asyncio.timeout(100):
+                while True:
+                    if self.closed.is_set() and self.notifications.empty():
+                        raise CodexDisconnected("The side conversation closed.")
+                    try:
+                        frame = await asyncio.wait_for(self.notifications.get(), timeout=2)
+                    except TimeoutError:
+                        continue
+                    params = frame.get("params", {})
+                    if params.get("threadId") != thread_id:
+                        continue
+                    if (params.get("turnId") or params.get("turn", {}).get("id")) != turn:
+                        continue
+                    method = frame["method"]
+                    if method == "item/agentMessage/delta":
+                        answer = (answer + params["delta"])[-131072:]
+                    elif method == "item/completed" and params["item"]["type"] == "agentMessage":
+                        answer = params["item"]["text"]
+                    elif method == "turn/completed":
+                        if params["turn"]["status"] != "completed":
+                            raise CodexError({"message": "The side question did not complete."})
+                        return answer
+                    elif "id" in frame:
+                        raise CodexError({"message": "A side question cannot approve a tool call."})
+        except TimeoutError, asyncio.CancelledError, CodexError:
+            with suppress(CodexError, CodexDisconnected):
+                await self.interrupt(thread_id, turn)
+            raise
 
     async def steer(self, thread_id: str, turn_id: str, text: str, key: str, *, attachments=()):
         result = await self.call(

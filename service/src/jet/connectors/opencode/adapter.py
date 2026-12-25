@@ -75,6 +75,31 @@ class OpenCodeConnector(SshConnector[OpenCode]):
         reference = model_reference(model) if model else None
         return thread_summary(await remote.create(workspace, title, key, reference))
 
+    async def command(self, remote, thread, name, text, key):
+        path = remote.session_path(thread)
+        if name == "btw":
+            result = await remote.request(
+                "POST",
+                path + "/generate",
+                timeout=100,
+                json={
+                    "prompt": "Answer this side question briefly in Markdown using only the "
+                    "conversation. Do not use tools or take actions.\n\n" + text
+                },
+            )
+            return {"answer": result["data"]["text"]}
+        if name == "compact":
+            if await remote.active(thread):
+                raise Conflict("Wait for this turn to finish before compacting.")
+            await remote.request("POST", path + "/compact", json={"id": "msg_" + key.hex})
+            return {"message": "OpenCode accepted the compaction request."}
+        if name == "fork":
+            branch = (await remote.request("POST", path + "/fork", json={}))["data"]
+            if not branch.get("id") or branch["id"] == thread:
+                raise Conflict("OpenCode did not create a separate thread.")
+            return {"thread": thread_summary(branch)}
+        return await super().command(remote, thread, name, text, key)
+
     async def answer(self, remote, thread, turn_id, decision, choice):
         kind = decision.get("kind", "permission")
         response = (
@@ -91,7 +116,7 @@ class OpenCodeConnector(SshConnector[OpenCode]):
         turn["prompts"][message_id] = key
         try:
             await remote.prompt(thread, text, key, attachments=attachments)
-        except (Exception, asyncio.CancelledError):
+        except Exception, asyncio.CancelledError:
             del turn["prompts"][message_id]
             raise
         return message_id

@@ -202,6 +202,44 @@ class Runtime:
         async with self.remote(target) as remote:
             return await target.connector.models(remote, target, workspace)
 
+    async def command(self, target, thread, key, name, text=""):
+        text = text.strip()
+        if name == "btw" and not text:
+            raise ValueError("Add a question after /btw.")
+        if name != "btw" and text:
+            raise ValueError(f"/{name} takes no arguments.")
+        if target.peer:
+            result = await self.link(target).request(
+                "command", thread=thread, name=name, text=text, key=str(key)
+            )
+            if "thread" in result:
+                result["thread"]["target"] = str(target.id)
+            return result
+        if name == "compact" and self.active_turn(target, thread):
+            raise Conflict("Wait for this turn to finish before compacting.")
+        # Side questions never enter the main conversation or the on-disk journal.
+        if name == "btw":
+            async with self.remote(target) as remote:
+                result = await target.connector.command(remote, thread, name, text, key)
+            if not result["answer"].strip():
+                raise Conflict("The coding tool returned an empty answer.")
+            return result
+        previous, fresh = self.state.reserve(target.id, key, name, [thread])
+        if not fresh:
+            if previous["state"] != "completed":
+                raise Conflict("The previous command is unconfirmed. Refresh before trying again.")
+            return previous["result"]
+        async with self.remote(target) as remote:
+            result = await target.connector.command(remote, thread, name, text, key)
+        if branch := result.get("thread"):
+            branch["target"] = str(target.id)
+            source = self.state.settings(target.id, thread)
+            choices = {k: source[k] for k in ("model", "effort") if source.get(k)}
+            if choices:
+                branch.update(self.state.change_settings(target.id, branch["id"], choices))
+        self.state.settle(key, "completed", result=result)
+        return result
+
     async def create(
         self, target: Target, key: UUID, workspace: str, label: str, model=None, effort=None
     ):

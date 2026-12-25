@@ -152,6 +152,9 @@ class Connector[Remote](ABC):
     ):
         raise ValueError("This tool does not support the selected control.")
 
+    async def command(self, remote: Remote, thread: str, name: str, text: str, key: UUID):
+        raise ValueError(f"{self.name} does not support /{name}.")
+
 
 class SshConnector[Remote](Connector[Remote]):
     """Shared host operations for tools running locally or over SSH."""

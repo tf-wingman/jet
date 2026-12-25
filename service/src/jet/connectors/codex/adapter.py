@@ -92,6 +92,33 @@ class CodexConnector(SshConnector[Codex]):
     async def create(self, remote, workspace, title, key, model):
         return thread_summary(await remote.create(workspace, title, model))
 
+    async def command(self, remote, thread, name, text, key):
+        if name == "compact":
+            native = await remote.read_thread(thread)
+            if await observed_turn(remote, native):
+                raise Conflict("Wait for this turn to finish before compacting.")
+            await remote.resume(thread, native["cwd"])
+            await remote.call("thread/compact/start", {"threadId": thread})
+            return {"message": "Codex accepted the compaction request."}
+        if name not in ("fork", "btw"):
+            return await super().command(remote, thread, name, text, key)
+        params = {"threadId": thread, "excludeTurns": True, "ephemeral": name == "btw"}
+        if name == "btw":
+            params.update(
+                approvalPolicy="never",
+                sandbox="read-only",
+                developerInstructions="This is a temporary side question. Treat inherited history "
+                "as context only. Answer directly in Markdown. Do not call tools or take actions.",
+            )
+        branch = (await remote.call("thread/fork", params))["thread"]
+        if not branch.get("id") or branch["id"] == thread:
+            raise Conflict("Codex did not create a separate thread.")
+        if name == "fork":
+            return {"thread": thread_summary(branch)}
+        if not branch.get("ephemeral"):
+            raise Conflict("Codex could not open a temporary conversation.")
+        return {"answer": await remote.ask_side(branch["id"], text, str(key))}
+
     async def answer(self, remote, thread, turn_id, decision, choice):
         await remote.send(
             {"id": decision["native_id"], "result": selected_choice(decision, choice)}

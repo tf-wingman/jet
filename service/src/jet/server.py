@@ -268,6 +268,10 @@ def application(
     async def preview(target_id: UUID, thread_id: str, path: str):
         return await runtime.preview(target(target_id), thread_id, path)
 
+    @app.post("/api/v1/targets/{target_id}/threads/{thread_id}/commands")
+    async def command(target_id: UUID, thread_id: str, body: native_routes.ThreadCommand):
+        return await runtime.command(target(target_id), thread_id, body.key, body.name, body.text)
+
     @app.patch("/api/v1/targets/{target_id}/threads/{thread_id}")
     async def settings(target_id: UUID, thread_id: str, body: ThreadSettings):
         changes = body.model_dump(exclude={"revision"}, exclude_unset=True, exclude_none=True)
@@ -343,6 +347,10 @@ def application(
                 return await history(tid, thread, params.get("cursor"))
             case "activity":
                 return await activity(tid, thread)
+            case "command":
+                return await command(
+                    tid, thread, native_routes.ThreadCommand.model_validate(params)
+                )
             case "models":
                 return await runtime.models(source, params.get("workspace"))
             case "preview":
@@ -361,8 +369,8 @@ def application(
                 return await controls(tid, thread, body)
             case "receipt":
                 key = UUID(params["key"])
-                command = state.commands.get(str(key), {})
-                if (command.get("target_id"), command.get("thread_id")) != (str(tid), thread):
+                record = state.commands.get(str(key), {})
+                if (record.get("target_id"), record.get("thread_id")) != (str(tid), thread):
                     return {
                         "state": "uncertain",
                         "message": "The host has no receipt for this prompt.",

@@ -3,7 +3,7 @@
 import asyncio
 import json
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 import httpx
@@ -52,6 +52,12 @@ class NewThread(BaseModel):
 class NewTurn(BaseModel):
     text: str = Field(max_length=131072)
     attachments: list[Attachment] = Field(default_factory=list, max_length=32)
+
+
+class ThreadCommand(BaseModel):
+    key: UUID
+    name: Literal["btw", "fork", "compact"]
+    text: str = Field(default="", max_length=131072)
 
 
 class Control(BaseModel):
@@ -275,6 +281,17 @@ def router(runtime):
     async def preview(instance_id: str, path: str):
         target, thread = resolve(instance_id)
         return await runtime.preview(target, thread["id"], path)
+
+    @api.post("/instances/{instance_id}/commands")
+    async def command(instance_id: str, body: ThreadCommand):
+        target, thread = resolve(instance_id)
+        if thread.get("archived"):
+            raise HTTPException(409, "Reopen the thread first.")
+        result = await runtime.command(target, thread["id"], body.key, body.name, body.text)
+        if branch := result.get("thread"):
+            reference = next(iter(state.remember_threads([branch])))
+            return {"instance": native_instance(reference, target, branch)}
+        return result
 
     @api.get("/conversations/{instance_id}/entries")
     async def history(instance_id: str, cursor: str | None = None):
