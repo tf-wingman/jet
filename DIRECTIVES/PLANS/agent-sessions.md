@@ -6,17 +6,37 @@
 path as the user moves between machines and networks.** This is a core selling
 point of Jet.
 
-A session represents one coding tool running under one user account on one
-host. Each session has a unique ID in Jet's identity management system and
-manages its own collection of native threads.
+**A session is a coding agent running as a particular user on a particular
+host.** Sessions are the top-level entries in Jet. Each has a unique ID in
+Jet's identity management system, its own native threads and its own set of
+configured connectors. The host is an attribute of the session.
 
-| Session | Tool | Account | Host |
-| --- | --- | --- | --- |
-| OpenCode · stk@alantis | OpenCode | stk | alantis |
-| Codex · adjutant@endurance | Codex | adjutant | endurance |
+### Six independent sessions
 
-A Jet client can reach the same session through multiple connectors. It
-automatically selects the shortest available path to that session.
+| Session | `user@host:agent` | Configured connectors |
+| --- | --- | --- |
+| A | `stk@endurance:OpenCode` | Localhost, SSH, Jet Server |
+| B | `adjutant@endurance:OpenCode` | Localhost, SSH, Jet Server |
+| C | `stk@endurance:Codex` | Localhost, SSH, Jet Server |
+| D | `adjutant@endurance:Codex` | Localhost, SSH, Jet Server |
+| E | `stk@atlantis:OpenCode` | Localhost, SSH, Jet Server |
+| F | `adjutant@atlantis:OpenCode` | Localhost, SSH, Jet Server |
+
+### Threads belong to the session
+
+Users can create a thread under any session in Jet or directly in the native
+coding tool. Both entry points share the same collection of threads.
+
+For example, log in to `endurance` as `stk` and start a new thread in the
+Codex CLI. Jet must discover it under **Session C** only. Session A runs
+OpenCode, and Session D runs Codex as a different user. Conversely, creating
+a thread under C in Jet must make it available in Codex for `stk@endurance`.
+
+### Connectors belong to the session
+
+All three connectors can be configured together for each session. Each Jet
+client automatically selects the shortest available path to that session.
+Switching paths preserves the session ID and its threads.
 
 | Connector | Path |
 | --- | --- |
@@ -32,8 +52,9 @@ requirements above.
 ### Names and boundaries
 
 Use **Session** in the interface and **Agent Session** in technical documents.
-Group sessions by host and show the active route as a small status label.
-Switching routes changes that label in place.
+List each session once using `user@host:agent`. Let users expand a session
+to browse or create threads and inspect its configured connectors. Mark the
+active connector for the current client.
 
 - **Session** identifies the tool, account and host the user wants to reach.
   The display name can change without changing `session_id`.
@@ -82,7 +103,9 @@ turns.
 
 | Scenario | Expected result |
 | --- | --- |
-| A desktop on alantis and a laptop on the LAN open OpenCode · stk@alantis. | Both see the same session ID and threads. The desktop uses localhost and the laptop uses SSH. |
+| Register A through F with all three connectors each. | Jet lists six sessions. Each has its own thread list and three configured connectors. |
+| Create a thread in the Codex CLI as `stk` on `endurance`, then another under C in Jet. | Both threads appear in the CLI and under C in Jet. Neither appears under A, B, D, E or F. |
+| A desktop running as `stk` on `atlantis` and a laptop on the LAN open Session E. | Both see the same session ID and threads. The desktop uses localhost and the laptop uses SSH. |
 | The laptop leaves the LAN during a turn, then returns. | It switches to the server stream, then back to SSH. The same thread stays selected, the draft survives and no events appear twice. |
 | A route fails just after the user sends a prompt. | Jet reconciles the send with the provider before offering a retry. The prompt runs at most once automatically. |
 | Jet Server is down. | Localhost and SSH remain usable. If all routes fail, Jet shows the session offline and keeps the selection and draft. |

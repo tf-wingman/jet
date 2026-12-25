@@ -3,9 +3,11 @@
 ## Direction from the project owner
 
 **[One session, multiple connectors](agent-sessions.md)** is the central
-product requirement. Each coding tool under a user account on a host has a
-stable session identity and its own threads. Each Jet client automatically
-chooses the shortest available path to that session as connectivity changes.
+product requirement. The top-level item in Jet is a session, a coding agent
+running as a specific user on a host. Each session has a stable ID, its own
+threads and multiple configured connectors. Threads created in Jet and in
+the native coding tool appear together under that session. Each Jet client
+automatically chooses the shortest available path to each session.
 
 - Keep **Codex and OpenCode** as the only supported coding tools.
 - Defer **all** additional coding agents, including Claude Code, Antigravity
@@ -39,7 +41,7 @@ until the project reopens provider expansion.
 | Milestone | What a user should be able to do |
 | --- | --- |
 | 1. Session continuity | Reach the same session locally or over SSH, switch routes without duplicate threads and see work started in a provider CLI. |
-| 2. Managing work | See all hosts and sessions, assign tasks, handle approvals, inspect changes and resume work after closing a client. |
+| 2. Managing work | See all sessions, assign tasks, handle approvals, inspect changes and resume work after closing a client. |
 | 3. Remote control | Pair a phone, follow a live turn through an optional self-hosted Jet Server and switch back to a direct route automatically. |
 | 4. Parallel tasks | Run independent tasks in isolated worktrees, track dependencies and detect conflicting changes before integration. |
 | 5. Coordinated teams | Delegate subtasks, share selected context, verify the combined change and send it to a human for merge approval. |
@@ -55,7 +57,7 @@ and coordinated tasks. P2 covers experiments that need evidence of value.
 | Session service | Session registry, capabilities, health, route selection, durable event history and reconnect recovery | Cross-device state sync and recovery after host restarts | |
 | Remote access | Jet Server stream protocol, pairing, authorization and device revocation | Relay and outbound tunnels for hosts behind NAT, mobile clients and push notifications | |
 | Client infrastructure | Shared API and client library, provider contract tests and route-switching tests | Shared design components, release updates, diagnostics and operator documentation | |
-| Operations | Dashboard grouped by host, inbox for approvals, blockers, failures and completions, background task queue with assignment and priority | Scheduler, issue triggers, role templates, retry controls and usage reports for tokens, cost and duration | |
+| Operations | Session dashboard with threads and connectors per session, inbox for approvals, blockers, failures and completions, background task queue with assignment and priority | Scheduler, issue triggers, role templates, retry controls and usage reports for tokens, cost and duration | |
 | Context | Context usage, quick questions via `/btw`, side conversations via `/side` and independent branches via `/fork` | Selective handoff, project memory, cross-host search, artifacts and checkpoints | Semantic search |
 | Workspace | Git diffs and worktree management alongside file previews | File explorer, terminal, pull request review, build and test results, container isolation | Browser preview and inspection |
 | Coordination | Task ownership, permissions and concurrency limits | Dependency graph, delegation, worker messages, structured results, conflict detection and independent verification | Dynamic team size, cost-aware model selection and a live team view |
