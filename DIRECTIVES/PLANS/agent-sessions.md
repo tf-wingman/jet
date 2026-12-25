@@ -2,9 +2,9 @@
 
 ## Product requirement from the project owner
 
-**A user opens a session once. Jet keeps it connected by the shortest available
-path as the user moves between machines and networks.** This is a core selling
-point of Jet.
+**Each Jet client automatically connects to every configured session using
+the shortest available path and adapts as machines move between networks.**
+This is a core selling point of Jet.
 
 **A session is a coding agent running as a particular user on a particular
 host.** Sessions are the top-level entries in Jet. Each has a unique ID in
@@ -44,6 +44,36 @@ Switching paths preserves the session ID and its threads.
 | Direct SSH | Jet client → session host over SSH → coding tool, with no Jet Server |
 | Jet Server | Jet client → Jet Server → session host over a streaming connection → coding tool |
 
+### Automatic routing on Endurance and Atlantis
+
+Configure the same six sessions on both Jet clients. Each client chooses a
+route independently for each session, even before the user opens a thread.
+The active route belongs to the client and session pair. Two clients can
+reach the same session through different connectors at the same time.
+
+1. Use **localhost** for every authorized session on the client's machine,
+   including sessions owned by both `stk` and `adjutant`.
+2. Otherwise use **direct SSH** whenever it can reach the session.
+3. When neither direct path is available, use the **Jet Server relay**.
+   Automatically return to a direct path when it becomes available again.
+
+Assume the relay remains reachable throughout and SSH works in both
+directions at home. In this example, taking Atlantis away breaks SSH in
+both directions.
+
+| Event | Jet client | A–D on Endurance | E–F on Atlantis |
+| --- | --- | --- | --- |
+| Open Jet at home | Endurance | Localhost | SSH |
+| Take Atlantis away from home | Endurance | Localhost | Jet Server relay |
+| Open Jet on Atlantis while away | Atlantis | Jet Server relay | Localhost |
+| Return home and restore SSH | Endurance | Localhost | SSH |
+| Return home and restore SSH | Atlantis | SSH | Localhost |
+
+While away, Endurance reaches E and F through the relay even as Atlantis
+uses localhost for those same sessions. If SSH works in only one direction,
+the client that can reach its destination uses SSH. No user needs to
+reconfigure a connector, reopen a thread or create a replacement session.
+
 ## AI proposal · Pending human review
 
 Everything below is a proposed design. The project owner supplied the
@@ -80,12 +110,12 @@ active connector for the current client.
    targets reach the same verified session, retain aliases for old references
    and flag conflicting drafts for the user to resolve.
 
-### How a client chooses a route
+### How a client verifies and switches routes
 
-Interpret *shortest* as the most direct authorized path. Prefer verified
-localhost, then direct SSH, then a Jet Server stream. Use measured latency
-to choose between equally direct routes. A client on the same machine under
-a different account cannot assume that localhost reaches the right session.
+Verify the session ID and the client's authorization for the owning account
+before selecting a connector. For local access across accounts, a host service
+could route each request to the correct user's agent while preserving account
+boundaries.
 
 On startup, wake, network change or route failure, check available connectors.
 Keep one active route per client and session. If it fails, fall back immediately
@@ -105,8 +135,9 @@ turns.
 | --- | --- |
 | Register A through F with all three connectors each. | Jet lists six sessions. Each has its own thread list and three configured connectors. |
 | Create a thread in the Codex CLI as `stk` on `endurance`, then another under C in Jet. | Both threads appear in the CLI and under C in Jet. Neither appears under A, B, D, E or F. |
-| A desktop running as `stk` on `atlantis` and a laptop on the LAN open Session E. | Both see the same session ID and threads. The desktop uses localhost and the laptop uses SSH. |
-| The laptop leaves the LAN during a turn, then returns. | It switches to the server stream, then back to SSH. The same thread stays selected, the draft survives and no events appear twice. |
+| Start Jet on Endurance as `stk` with local access to both users' sessions. | A through D connect via localhost automatically, including B and D owned by `adjutant`. |
+| Take Atlantis away during a turn in E and open Jet there. | Endurance switches E and F to the relay. Atlantis connects to E and F locally. Both clients see the same turn in E. |
+| Restore SSH while both clients are running. | Each client switches its remote sessions back to SSH automatically. Local sessions stay local, the selected thread and draft survive, and no events appear twice. |
 | A route fails just after the user sends a prompt. | Jet reconciles the send with the provider before offering a retry. The prompt runs at most once automatically. |
 | Jet Server is down. | Localhost and SSH remain usable. If all routes fail, Jet shows the session offline and keeps the selection and draft. |
 | Codex and OpenCode return identical thread IDs on the same account and host. | Jet keeps their histories and drafts separate. |
@@ -117,6 +148,7 @@ turns.
   reinstall or change of ownership?
 - Can one account run two independently registered instances of the same tool
   on one host? How should users distinguish them?
-- Should a faster relayed route ever outrank a healthy direct route?
+- How should a user grant and revoke local access to sessions owned by
+  another account on the same host?
 - What data may Jet Server see or retain, and how does revoking a device
   affect active streams?

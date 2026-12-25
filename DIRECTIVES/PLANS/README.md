@@ -6,8 +6,12 @@
 product requirement. The top-level item in Jet is a session, a coding agent
 running as a specific user on a host. Each session has a stable ID, its own
 threads and multiple configured connectors. Threads created in Jet and in
-the native coding tool appear together under that session. Each Jet client
-automatically chooses the shortest available path to each session.
+the native coding tool appear together under that session.
+
+Each client automatically connects to every configured session, preferring
+localhost, then direct SSH, then the Jet Server relay. Clients independently
+switch paths as reachability changes. See the
+[Endurance and Atlantis example](agent-sessions.md#automatic-routing-on-endurance-and-atlantis).
 
 - Keep **Codex and OpenCode** as the only supported coding tools.
 - Defer **all** additional coding agents, including Claude Code, Antigravity
