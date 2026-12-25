@@ -239,8 +239,6 @@ class Runtime:
             if "thread" in result:
                 result["thread"]["target"] = str(target.id)
             return result
-        if name == "compact" and self.active_turn(target, thread):
-            raise Conflict("Wait for this turn to finish before compacting.")
         # Side questions never enter the main conversation or the on-disk journal.
         if name == "btw":
             async with self.remote(target) as remote:
@@ -249,12 +247,32 @@ class Runtime:
                 raise Conflict("The coding tool returned an empty answer.")
             return result
         previous, fresh = self.state.reserve(target.id, key, name, [thread])
+        unconfirmed = f"The tool did not confirm /{name}. Check the thread before trying again."
         if not fresh:
-            if previous["state"] != "completed":
-                raise Conflict("The previous command is unconfirmed. Refresh before trying again.")
-            return previous["result"]
-        async with self.remote(target) as remote:
-            result = await target.connector.command(remote, thread, name, text, key)
+            if previous["state"] == "completed":
+                return previous["result"]
+            if previous["state"] != "rejected":
+                raise Disconnected(unconfirmed)
+            self.state.settle(key, "pending", message=None)
+        try:
+            if name == "compact" and self.active_turn(target, thread):
+                raise Conflict("Wait for this turn to finish before compacting.")
+            async with self.remote(target) as remote:
+                result = await target.connector.command(remote, thread, name, text, key)
+        except (Conflict, ConnectorError, ssh.SshError) as error:
+            uncertain = isinstance(error, ConnectorError) and error.status >= 500
+            self.state.settle(key, "uncertain" if uncertain else "rejected", message=str(error))
+            raise
+        except (
+            Disconnected,
+            httpx.TransportError,
+            OSError,
+            KeyError,
+            TypeError,
+            ValueError,
+        ) as error:
+            self.state.settle(key, "uncertain", message=unconfirmed)
+            raise Disconnected(unconfirmed) from error
         if branch := result.get("thread"):
             branch["target"] = str(target.id)
             source = self.state.settings(target.id, thread)

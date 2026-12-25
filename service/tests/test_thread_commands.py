@@ -5,12 +5,38 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from test_connectors import FixtureTool
 
-from jet.connectors import connector
+from jet.connectors import CONNECTORS, connector
+from jet.connectors.base import Disconnected
 from jet.connectors.codex.client import Codex
 from jet.connectors.opencode.client import OpenCode
 from jet.runtime import Runtime
-from jet.state import Conflict, State, Target
+from jet.state import Conflict, SshSettings, State, Target
+
+
+@pytest.mark.asyncio
+async def test_only_definitively_rejected_commands_can_run_again(tmp_path, monkeypatch):
+    tool = FixtureTool()
+    tool.command = AsyncMock(side_effect=[{"message": "Accepted"}, Disconnected("Lost reply")])
+    monkeypatch.setitem(CONNECTORS, tool.id, tool)
+    state = State(tmp_path / "config", tmp_path / "state")
+    runtime = Runtime(state)
+    target = await runtime.register(SshSettings(label="Test", alias="host", provider=tool.id))
+    compact, fork = uuid4(), uuid4()
+    runtime.turns[target.id, "main"] = {"key": uuid4()}
+    with pytest.raises(Conflict):
+        await runtime.command(target, "main", compact, "compact")
+    assert state.commands[str(compact)]["state"] == "rejected"
+    runtime.turns.clear()
+    result = await runtime.command(target, "main", compact, "compact")
+    runtime.turns[target.id, "main"] = {"key": uuid4()}
+    assert await runtime.command(target, "main", compact, "compact") == result
+    for _ in range(2):
+        with pytest.raises(Disconnected, match="did not confirm /fork"):
+            await runtime.command(target, "main", fork, "fork")
+    assert state.commands[str(fork)]["state"] == "uncertain"
+    assert tool.command.await_count == 2
 
 
 @pytest.mark.asyncio
