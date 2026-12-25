@@ -6,6 +6,7 @@ import shlex
 from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import UUID
 
 _ALIAS = re.compile(r"(?:(?:[a-zA-Z0-9_.][a-zA-Z0-9_.-]*)@)?[a-zA-Z0-9][a-zA-Z0-9_.-]*")
 _OPTIONS = (
@@ -94,6 +95,34 @@ async def tool_command(alias: str | None, argv: tuple[str, ...]) -> str:
         f'exec "${{SHELL:-/bin/sh}}" -lc {login} 3>&1 >/dev/null; '
         f"{invocation}",
     )
+
+
+async def session_identity(alias: str | None, provider: str, seed: UUID | None):
+    """The account on the host owns the ID. An SSH alias is only an address."""
+    name = shlex.quote(provider)
+    # Link a complete file into place without overwriting a concurrent enrollment.
+    register = ""
+    if seed:
+        register = f"""
+        if [ ! -f "$file" ]; then
+            umask 077
+            mkdir -p "$dir" || exit 1
+            tmp=$(mktemp "$dir/.new.XXXXXXXX") || exit 1
+            printf '%s\\n' '{seed}' > "$tmp" && ln "$tmp" "$file" 2>/dev/null
+            rm -f "$tmp"
+        fi"""
+    result = await command(
+        alias,
+        f"""dir="$HOME/.local/state/jet/session-ids"
+        file="$dir"/{name}
+        {register}
+        id -un && uname -n && if [ -f "$file" ]; then cat "$file"; fi""",
+    )
+    try:
+        account, hostname, value = result.strip().splitlines()
+        return account, hostname, UUID(value)
+    except ValueError as error:
+        raise SshError("The session ID is missing or invalid on this host.") from error
 
 
 async def workspace(alias: str | None, path: str) -> str:

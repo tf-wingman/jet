@@ -12,7 +12,7 @@ import httpx
 
 from . import preview, ssh, work
 from .attachments import Files
-from .connectors.base import ConnectorError, Disconnected, ObservedTurn, queue_input
+from .connectors.base import ConnectorError, Disconnected, ObservedTurn, SshConnector, queue_input
 from .state import Conflict, SshSettings, State, Target
 
 
@@ -51,10 +51,44 @@ class Runtime:
             **settings.model_dump(), id=uuid4(), account=account, hostname=hostname, version=version
         )
 
+    async def verify(self, target: Target):
+        if isinstance(target.connector, SshConnector):
+            account, host, session_id = await ssh.session_identity(
+                target.ssh_alias,
+                target.provider,
+                None if target.session_id else target.id,
+            )
+            if target.session_id and session_id != target.session_id:
+                raise Conflict("This connection now reaches a different session.")
+        else:
+            account, host = await target.connector.identity(target)
+            session_id = target.id
+        if (target.account, target.hostname) != (account, host):
+            raise Conflict("This connection now resolves to a different account or host.")
+        return session_id
+
+    async def register(self, settings: SshSettings):
+        target = await self.probe(settings)
+        for existing in self.state.targets.values():
+            if (existing.provider, existing.transport, existing.alias) == (
+                target.provider,
+                target.transport,
+                target.alias,
+            ) and existing.registration != "detached":
+                if (existing.account, existing.hostname) != (target.account, target.hostname):
+                    raise Conflict("This address is already associated with a different session.")
+                await self.verify(existing)
+        session_id = await self.verify(target)
+        return self.state.add(
+            target.model_copy(update={"session_id": session_id, "id": session_id})
+        )
+
     @asynccontextmanager
     async def remote(self, target: Target):
-        if (target.account, target.hostname) != await target.connector.identity(target):
-            raise Conflict("This connection now resolves to a different account or host.")
+        session_id = await self.verify(target)
+        if not target.session_id and self.state.targets.get(target.id) == target:
+            # Upgrade existing profiles on first successful contact.
+            self.state.save_target(target.model_copy(update={"session_id": session_id}))
         async with target.connector.connect(target) as remote:
             yield remote
 
@@ -406,7 +440,8 @@ class Runtime:
         try:
             async with self.remote(target) as remote:
                 while True:
-                    if self.state.active_targets.get(target.id) != target:
+                    saved = self.state.active_targets.get(target.id)
+                    if not saved or (target.session_id and saved.session_id != target.session_id):
                         raise Conflict("The connection changed. Reopen the thread.")
                     turn = await target.connector.observe(remote, thread)
                     watch.refresh_at = monotonic() + (1 if turn else 4)

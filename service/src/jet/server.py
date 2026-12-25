@@ -213,8 +213,7 @@ def application(
 
     @app.post("/api/v1/targets", status_code=201)
     async def add_target(settings: SshSettings):
-        remote = await runtime.probe(settings)
-        return state.add(remote).public()
+        return (await runtime.register(settings)).public()
 
     @app.patch("/api/v1/targets/{target_id}")
     async def change_target(target_id: UUID, update: ConnectionUpdate):
@@ -224,6 +223,7 @@ def application(
             if any(owner == target_id for owner, _ in runtime.turns):
                 raise Conflict("Finish the active turns on this connection before disconnecting.")
         elif update.registration == "enabled":
+            changes["session_id"] = await runtime.verify(current)
             settings = SshSettings.model_validate(
                 current.model_dump(include=set(SshSettings.model_fields))
             )

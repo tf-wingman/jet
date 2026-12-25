@@ -79,7 +79,10 @@ class SshSettings(BaseModel):
 
 
 class Target(SshSettings):
+    # Keep the local handle for old links, drafts and command receipts.
     id: UUID
+    session_id: UUID | None = None
+    ssh_host: str | None = None
     account: str
     hostname: str
     version: str
@@ -88,6 +91,8 @@ class Target(SshSettings):
     def public(self):
         return {
             **self.model_dump(mode="json", exclude={"password_file"}),
+            "session_id": str(self.session_id or self.id),
+            "routes": [self.transport] + (["ssh"] if self.ssh_host else []),
             "connector": self.connector.describe(),
         }
 
@@ -157,9 +162,41 @@ class State:
                 and target.hostname == existing.hostname
                 and target.provider == existing.provider
             )
-            if same_account and (target.port == existing.port):
+            if existing.session_id and target.session_id:
+                if existing.session_id != target.session_id:
+                    if target.id == existing.id:
+                        raise Conflict("This session ID is already in use.")
+                    continue
+                if not same_account:
+                    raise Conflict("The session ID belongs to another host, account or tool.")
                 if existing.registration == "detached":
                     return self.save_target(target.model_copy(update={"id": existing.id}))
+                if target.port != existing.port:
+                    raise Conflict("Detach the saved connection before changing its tool port.")
+                if existing.transport != target.transport:
+                    local, ssh = (
+                        (target, existing) if target.transport == "local" else (existing, target)
+                    )
+                    return self.save_target(
+                        local.model_copy(
+                            update={
+                                "id": existing.id,
+                                "label": existing.label,
+                                "ssh_host": ssh.alias,
+                                "registration": "enabled",
+                            }
+                        )
+                    )
+            if same_account and (target.port == existing.port):
+                if existing.registration == "detached":
+                    return self.save_target(
+                        target.model_copy(
+                            update={
+                                "id": existing.id,
+                                "ssh_host": existing.ssh_host,
+                            }
+                        )
+                    )
                 raise Conflict(f"The selected remote runtime is already saved as {existing.label}.")
         return self.save_target(target)
 
@@ -170,6 +207,11 @@ class State:
         }
 
     def save_target(self, target: Target):
+        if target.session_id and any(
+            other.id != target.id and other.session_id == target.session_id
+            for other in self.targets.values()
+        ):
+            raise Conflict("Another saved connection already owns this session.")
         records = {**self.targets, target.id: target}
         self.save(
             self.connections_file,
