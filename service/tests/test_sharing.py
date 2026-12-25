@@ -122,6 +122,58 @@ def pair_client(tmp_path, code, alias=None):
 
 
 @pytest.mark.asyncio
+async def test_saved_devices_and_thread_references_survive_both_services_restarting(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setitem(CONNECTORS, "fixture", FixtureTool())
+    host_socket = tmp_path / "host.sock"
+    viewer_socket = tmp_path / "user.sock"
+    directory = "http://localhost/native/v1/instances"
+
+    # Reserve a port without a local listener so both connections cross the relay.
+    with socket.socket() as reserved:
+        reserved.bind(("127.0.0.1", 0))
+        port = reserved.getsockname()[1]
+
+        @asynccontextmanager
+        async def start_owner():
+            state = State(tmp_path / "host", tmp_path / "state")
+            app = application(state, None, port, host_socket)
+            async with app.router.lifespan_context(app), local_client(app, host_socket) as host:
+                yield host, app.state.sharing
+
+        async with serve(relay.application()) as server:
+            async with start_owner() as (host, sharing):
+                settings = {"transport": "local", "label": "Dev", "provider": "fixture"}
+                session = (await host.post("targets", json=settings)).raise_for_status().json()
+                base = "targets/" + session["id"]
+                invitation = await host.post(base + "/invite", json={"servers": [server]})
+                code = invitation.raise_for_status().json()["code"]
+                await wait_for(lambda: sharing.online)
+                async with pair_client(tmp_path, code) as (client, paired, _):
+                    assert paired["active_route"] == server
+                    before = (await client.get(directory)).raise_for_status().json()["items"][0]
+
+            async with start_owner() as (host, sharing):
+                await wait_for(lambda: sharing.online)
+                state = State(tmp_path / "viewer", tmp_path / "visitor")
+                app = application(state, None, 58426, viewer_socket)
+                async with (
+                    app.router.lifespan_context(app),
+                    local_client(app, viewer_socket) as client,
+                ):
+                    history = (await client.get(base + "/threads/local")).raise_for_status().json()
+                    assert history["items"][0]["text"] == "localhost"
+                    saved = (await client.get("targets")).json()["items"]
+                    assert [t["session_id"] for t in saved] == [session["session_id"]]
+                    assert saved[0]["active_route"] == server
+                    after = (await client.get(directory)).raise_for_status().json()
+                    assert [i["id"] for i in after["items"]] == [before["id"]]
+                    assert after["hosts"][0]["transport"] == server
+                    assert len((await host.get(base + "/access")).json()["devices"]) == 1
+
+
+@pytest.mark.asyncio
 async def test_disconnect_during_fork_keeps_the_original_receipt(tmp_path, monkeypatch):
     monkeypatch.setattr(Link, "routes", property(lambda link: link.peer.servers))
     started = asyncio.Event()
