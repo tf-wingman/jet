@@ -184,6 +184,7 @@ mod tests {
         };
         adw::init().unwrap();
         let application = adw::Application::builder()
+            .application_id("org.jet.Jet.CommandTest")
             .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
             .build();
         application
