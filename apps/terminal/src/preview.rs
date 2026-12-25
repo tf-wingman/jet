@@ -105,7 +105,7 @@ impl Preview {
         {
             self.source = !self.source;
             self.width = 0;
-            self.reader.start();
+            self.reader = Reader::default();
         }
     }
 
@@ -147,10 +147,13 @@ impl Preview {
             if !parts.is_empty() {
                 output.row_fragments(parts, Tone::Code, None);
             }
-        } else if let Some(reader) = &file.reader {
-            output.reply(reader, width);
         } else {
-            output.reply(&file.source(), width);
+            self.reader.wrap_words();
+            if let Some(reader) = &file.reader {
+                output.reply(reader, width);
+            } else {
+                output.reply(&file.source(), width);
+            }
         }
         self.reader.set(
             output.text.strip_suffix('\n').unwrap_or(&output.text),
@@ -165,6 +168,17 @@ impl Preview {
 mod tests {
     use super::*;
     use jet_client::coding::highlight::Ink;
+
+    #[test]
+    fn side_answers_wrap_words_and_source_wraps_at_the_column() {
+        let mut preview = Preview::default();
+        preview.finish(Ok(File::side_answer("Open navigation.ts".into())));
+        preview.layout(14);
+        assert_eq!(preview.reader.visible(2).nth(1), Some("navigation.ts"));
+        preview.mode();
+        preview.layout(14);
+        assert_eq!(preview.reader.visible(1).next(), Some("Open navigatio"));
+    }
 
     #[test]
     fn render_scroll_and_collapse_keep_the_full_source() {

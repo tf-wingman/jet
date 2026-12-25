@@ -309,14 +309,10 @@ fn footer(frame: &mut Frame, area: Rect, app: &mut App, palette: Palette) {
         area.height,
     );
     let footer = Layout::horizontal([Constraint::Min(0), Constraint::Length(17)]).split(area);
-    let context = app.current().filter(|_| app.reading).map_or_else(
-        || app.deployment.clone(),
-        |item| {
-            let host = model::label(&item.target);
-            let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
-            format!("{}:{host}", item.workspace)
-        },
-    );
+    let context = app
+        .current()
+        .filter(|_| app.reading)
+        .map_or_else(|| app.deployment.clone(), |item| item.workspace.clone());
     let left = app
         .error
         .clone()
