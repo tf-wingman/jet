@@ -1,18 +1,22 @@
 import asyncio
 import hashlib
 import json
+from contextlib import suppress
 from uuid import UUID, uuid5
 
+from ... import ssh
 from ...state import Conflict
 from ...work import command, excerpt, files, status
 from ..base import (
     ObservedTurn,
     SshConnector,
+    context_usage,
     input_delivered,
     queue_input,
     selected_choice,
     summary,
 )
+from . import usage_reader
 from .client import Codex, CodexDisconnected, CodexError
 
 
@@ -48,6 +52,18 @@ class CodexConnector(SshConnector[Codex]):
 
     async def read(self, remote, thread):
         return thread_summary(await remote.read_thread(thread))
+
+    async def read_with_context(self, remote, thread):
+        native = await remote.read_thread(thread)
+        usage = None
+        # thread/read omits token counts. Never resume a CLI thread just to obtain them.
+        if path := native.get("path"):
+            with suppress(ssh.SshError, OSError, TimeoutError, ValueError, TypeError):
+                async with asyncio.timeout(2):
+                    counts = await ssh.reader(remote.alias, usage_reader, path, thread)
+                    if counts:
+                        usage = context_usage(*counts)
+        return thread_summary(native), usage
 
     async def observe(self, remote, thread):
         return await observed_turn(remote, await remote.read_thread(thread))
@@ -298,7 +314,12 @@ async def follow_codex(remote: Codex, native_id: str, turn: dict):
         owner = params.get("turnId") or params.get("turn", {}).get("id")
         if owner != turn["turn_id"] and method != "serverRequest/resolved":
             continue
-        if method == "item/started":
+        if method == "thread/tokenUsage/updated":
+            usage = params["tokenUsage"]
+            turn["context"] = context_usage(
+                usage["last"].get("totalTokens"), usage.get("modelContextWindow")
+            )
+        elif method == "item/started":
             record_user_input(turn, params["item"])
         elif method == "item/agentMessage/delta":
             turn["reply"] = (turn["reply"] + params["delta"])[-131072:]

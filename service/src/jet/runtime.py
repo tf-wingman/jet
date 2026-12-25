@@ -147,7 +147,10 @@ class Runtime:
                     self.work_reports.popitem(last=False)
 
         async with self.remote(target) as remote:
-            native = await target.connector.read(remote, native_id)
+            if cursor:
+                native, usage = await target.connector.read(remote, native_id), None
+            else:
+                native, usage = await target.connector.read_with_context(remote, native_id)
             items, next_cursor = await target.connector.history(
                 remote, native_id, cursor, attach_work
             )
@@ -157,6 +160,7 @@ class Runtime:
                 "target": str(target.id),
                 **self.state.settings(target.id, native_id),
             },
+            "context": usage,
             "items": items,
             "next_cursor": next_cursor,
         }
@@ -571,6 +575,7 @@ class Runtime:
             "turn_id": turn.get("turn_id"),
             "started_at_ms": turn["started_at_ms"],
             "reply": turn["reply"],
+            "context": turn.get("context"),
             **self.live_input(target, turn),
             "decisions": [
                 {"id": decision["id"], "prompt": decision["prompt"], "kind": decision.get("kind")}

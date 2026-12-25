@@ -100,6 +100,9 @@ class Connector[Remote](ABC):
     @abstractmethod
     async def read(self, remote: Remote, thread: str) -> dict: ...
 
+    async def read_with_context(self, remote: Remote, thread: str):
+        return await self.read(remote, thread), None
+
     @abstractmethod
     async def history(
         self, remote: Remote, thread: str, cursor, attach_work
@@ -191,6 +194,11 @@ def selected_choice(decision, choice):
     if choice not in {item["id"] for item in decision["prompt"]["choices"]}:
         raise ValueError("Choose an offered response.")
     return {"decision": choice}
+
+
+def context_usage(used, limit):
+    if type(used) is int and used >= 0:
+        return {"used": used, "limit": limit if type(limit) is int and limit > 0 else None}
 
 
 def summary(id, title, workspace, updated, activity=None):

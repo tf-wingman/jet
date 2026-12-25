@@ -1,9 +1,7 @@
 """Read-only file previews shared by every connector and client."""
 
 import asyncio
-import json
 import re
-import shlex
 from itertools import groupby
 from pathlib import Path
 
@@ -19,16 +17,7 @@ from . import file_reader, ssh
 async def preview(alias: str | None, workspace: str, path: str):
     if not workspace or not path or len(path) > 4096 or any(ord(c) < 32 for c in path + workspace):
         raise ValueError("Choose a file inside the thread workspace.")
-    if alias is None:
-        result = await asyncio.to_thread(file_reader.read, workspace, path)
-    else:
-        script = Path(file_reader.__file__).read_text()
-        command = shlex.join(["python3", "-I", "-S", "-c", script, workspace, path])
-        output = await ssh.command(alias, command)
-        try:
-            result = json.loads(output)
-        except ValueError as error:
-            raise ssh.SshError("The host returned an invalid file preview.") from error
+    result = await ssh.reader(alias, file_reader, workspace, path)
     if "error" in result:
         raise ValueError(result["error"])
     return await asyncio.to_thread(render, result["path"], result["source"])

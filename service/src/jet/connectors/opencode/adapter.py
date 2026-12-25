@@ -9,7 +9,7 @@ import httpx
 
 from ...state import Conflict
 from ...work import command, excerpt, files, status
-from ..base import SshConnector, input_delivered, selected_choice, summary
+from ..base import SshConnector, context_usage, input_delivered, selected_choice, summary
 from .client import OpenCode, OpenCodeError, model_reference
 
 
@@ -42,6 +42,22 @@ class OpenCodeConnector(SshConnector[OpenCode]):
 
     async def read(self, remote, thread):
         return thread_summary(await remote.read_session(thread))
+
+    async def read_with_context(self, remote, thread):
+        native = await self.read(remote, thread)
+        usage = None
+        # Older 2.x servers do not expose the optional context endpoint.
+        with suppress(OpenCodeError, httpx.HTTPError, KeyError, TypeError, ValueError):
+            result = await remote.request(
+                "GET",
+                remote.session_path(thread).replace("/api/", "/api/experimental/")
+                + "/context/usage",
+                params={"includeText": "false", "topItems": 1},
+                timeout=2,
+            )
+            window = result["data"]["window"]
+            usage = context_usage(window["measured"], window.get("limit"))
+        return native, usage
 
     async def history(self, remote, thread, cursor, attach_work):
         page = await remote.list_messages(thread, cursor)

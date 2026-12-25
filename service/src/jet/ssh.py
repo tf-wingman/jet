@@ -1,6 +1,7 @@
 """Host commands and forwarding. Only an explicit local transport passes alias=None."""
 
 import asyncio
+import json
 import re
 import shlex
 from contextlib import asynccontextmanager
@@ -81,6 +82,18 @@ async def command(alias: str | None, fixed_command: str) -> str:
         raise SshError("The host command did not respond.") from error
     finally:
         await terminate(process)
+
+
+async def reader(alias, module, *args):
+    """Run a bundled, standard-library-only reader where the workspace lives."""
+    if alias is None:
+        return await asyncio.to_thread(module.read, *args)
+    script = Path(module.__file__).read_text()
+    output = await command(alias, shlex.join(["python3", "-I", "-S", "-c", script, *args]))
+    try:
+        return json.loads(output)
+    except ValueError as error:
+        raise SshError("The host returned an invalid response.") from error
 
 
 async def tool_command(alias: str | None, argv: tuple[str, ...]) -> str:

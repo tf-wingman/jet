@@ -310,6 +310,7 @@ def router(runtime):
                 for index, item in enumerate(entries["items"], 1)
             ],
             "previous_cursor": entries["next_cursor"],
+            "context": entries.get("context"),
             "next_cursor": None,
         }
 
