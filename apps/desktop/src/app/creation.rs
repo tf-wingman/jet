@@ -64,7 +64,7 @@ impl Desktop {
                 }
                 Err(error) => set_status(
                     &app.fleet_status,
-                    &format!("Loading connections · {error:#}"),
+                    &format!("Loading sessions · {error:#}"),
                     true,
                 ),
             }
@@ -114,7 +114,7 @@ impl Form {
             .build();
         let target = dropdown(
             &fields,
-            "Destination",
+            "Session",
             catalog.targets.iter().map(|target| target.name()),
         );
         fields.append(&field_label("Thread name", &label));
@@ -226,7 +226,7 @@ impl Form {
             let Some(draft) = self.draft() else {
                 set_status(
                     &self.status,
-                    "Select a connection and enter a thread name and workspace.",
+                    "Select a session and enter a thread name and workspace.",
                     true,
                 );
                 return;

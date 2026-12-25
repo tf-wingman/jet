@@ -85,7 +85,7 @@ impl Inbox {
         handle.set_child(Some(&header));
         sidebar.append(&handle);
 
-        let threads = navigation("network-server-symbolic", "Hosts");
+        let threads = navigation("network-server-symbolic", "Sessions");
         let find = navigation("system-search-symbolic", "Find thread");
         let search = gtk::SearchEntry::builder()
             .placeholder_text("Find thread")
@@ -293,14 +293,14 @@ impl Desktop {
                 "network-server-symbolic"
             };
             heading.append(&gtk::Image::from_icon_name(icon));
-            let name = ellipsized(&host.label);
+            let name = ellipsized(&host.address);
             name.set_hexpand(true);
             heading.append(&name);
             let id = host.id.clone();
             let add = icon_button("list-add-symbolic", "New thread here");
             self.on_click(&add, move |app| app.create_on(Some(id.clone())));
             heading.append(&add);
-            heading.set_tooltip_text(Some(&host.address));
+            heading.set_tooltip_text(Some(&format!("{} · {}", host.name(), host.label)));
             inbox.open_rows.append(&heading);
             let status = ellipsized(&host.description());
             status.add_css_class(if host.offline {
@@ -376,15 +376,15 @@ impl Desktop {
         if overview {
             clear(&self.empty);
             let heading = text(if fleet.hosts.is_empty() {
-                "Where do you work?"
+                "Connect your first session"
             } else {
-                "Hosts"
+                "Sessions"
             });
             heading.add_css_class("title-1");
             self.empty.append(&heading);
             if fleet.hosts.is_empty() {
                 self.empty.append(&text(
-                    "Connect a local coding tool or a remote SSH host to see its threads here.",
+                    "Choose a local tool, connect over SSH, or pair another computer. Jet will load the threads that already exist there.",
                 ));
             }
             for host in &fleet.hosts {
@@ -392,7 +392,8 @@ impl Desktop {
                 row.add_css_class("host-summary");
                 let details = gtk::Box::new(gtk::Orientation::Vertical, 5);
                 details.set_hexpand(true);
-                let title = text(&format!("{}  ·  {}", host.label, host.address));
+                let title = text(&host.name());
+                title.set_tooltip_text(Some(&host.label));
                 title.add_css_class("heading");
                 details.append(&title);
                 let total = fleet
@@ -400,7 +401,8 @@ impl Desktop {
                     .iter()
                     .filter(|item| item.target.id == host.id)
                     .count();
-                let info = text(&format!("{}  ·  {total} threads", host.description()));
+                let noun = if total == 1 { "thread" } else { "threads" };
+                let info = text(&format!("{}  ·  {total} {noun}", host.route()));
                 info.add_css_class(if host.offline {
                     "coding-error"
                 } else {
@@ -415,7 +417,7 @@ impl Desktop {
                 row.append(&create);
                 self.empty.append(&row);
             }
-            let add = gtk::Button::with_label("Add host");
+            let add = gtk::Button::with_label("Add session");
             add.set_halign(gtk::Align::Start);
             add.add_css_class("suggested-action");
             self.on_click(&add, Self::add_host);

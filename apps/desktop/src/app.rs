@@ -4,6 +4,7 @@ mod creation;
 mod inbox;
 mod preview;
 mod reply;
+mod sessions;
 mod settings;
 mod work;
 
@@ -185,7 +186,7 @@ impl Desktop {
         form.append(&connection_label);
         let connect_button = gtk::Button::with_label("Reconnect");
         form.append(&connect_button);
-        let add_host = inbox::navigation("list-add-symbolic", "Add host");
+        let add_host = inbox::navigation("list-add-symbolic", "Add session");
         let new_instance = inbox::navigation("document-new-symbolic", "New thread");
         new_instance.set_sensitive(false);
         let fleet_status = text("");
@@ -561,166 +562,6 @@ impl Desktop {
             }
             gtk::glib::Propagation::Proceed
         });
-    }
-
-    fn add_host(self: &Rc<Self>) {
-        let Some(tools) = self
-            .meta
-            .borrow()
-            .as_ref()
-            .map(|meta| meta.connectors.clone())
-            .filter(|tools| !tools.is_empty())
-        else {
-            set_status(
-                &self.connection_label,
-                "Connect to Jet to load available tools.",
-                true,
-            );
-            return;
-        };
-        self.inbox.close_settings();
-        let dialog = gtk::Window::builder()
-            .title("Add host")
-            .transient_for(&self.window)
-            .modal(true)
-            .default_width(440)
-            .build();
-        dialog.add_css_class("coding");
-        let fields = column(10);
-        fields.add_css_class("host-form");
-        let transport = creation::dropdown(
-            &fields,
-            "Connection",
-            ["SSH".into(), "Local".into()].into_iter(),
-        );
-        let alias = gtk::Entry::builder()
-            .placeholder_text("user@host or SSH alias")
-            .build();
-        let host_label = field_label("SSH host or alias", &alias);
-        fields.append(&host_label);
-        fields.append(&alias);
-        let hint = text("Use the coding tool on the machine running Jet.");
-        hint.add_css_class("muted");
-        hint.set_visible(false);
-        fields.append(&hint);
-        let address = alias.clone();
-        transport.connect_selected_notify(move |picker| {
-            let local = picker.selected() == 1;
-            address.set_visible(!local);
-            host_label.set_visible(!local);
-            hint.set_visible(local);
-        });
-        let name = gtk::Entry::new();
-        let provider = creation::dropdown(
-            &fields,
-            "Coding tool",
-            tools.iter().map(|tool| tool.name.clone()),
-        );
-        let port = gtk::Entry::new();
-        let secret = gtk::Entry::new();
-        name.set_placeholder_text(Some("Optional display name"));
-        fields.append(&field_label("Connection name", &name));
-        fields.append(&name);
-        let port_label = field_label("Server port", &port);
-        let secret_label = field_label("Local password file", &secret);
-        fields.append(&port_label);
-        fields.append(&port);
-        fields.append(&secret_label);
-        fields.append(&secret);
-        let update = {
-            let port = port.clone();
-            let secret = secret.clone();
-            let tools = tools.clone();
-            move |picker: &gtk::DropDown| {
-                let Some(tool) = tools.get(picker.selected() as usize) else {
-                    return;
-                };
-                port.set_visible(tool.default_port.is_some());
-                port_label.set_visible(tool.default_port.is_some());
-                port.set_text(&tool.default_port.map(|p| p.to_string()).unwrap_or_default());
-                secret.set_visible(tool.password_required);
-                secret_label.set_visible(tool.password_required);
-                secret.set_text("");
-            }
-        };
-        update(&provider);
-        provider.connect_selected_notify(update);
-        let status = text("");
-        let close = gtk::Button::with_label("Close");
-        let save = gtk::Button::with_label("Verify and save");
-        save.add_css_class("suggested-action");
-        fields.append(&status);
-        fields.append(&buttons(&[&close, &save]));
-        dialog.set_child(Some(&fields));
-        dialog.set_default_widget(Some(&save));
-        let weak_dialog = dialog.downgrade();
-        close.connect_clicked(move |_| {
-            if let Some(dialog) = weak_dialog.upgrade() {
-                dialog.close();
-            }
-        });
-        let weak_dialog = dialog.downgrade();
-        self.on_click(&save, {
-            let save = save.downgrade();
-            move |app| {
-                let Some(save) = save.upgrade() else { return };
-                let Some(choice) = tools.get(provider.selected() as usize) else {
-                    return;
-                };
-                let connection = if transport.selected() == 1 {
-                    jet_client::ssh::SshConnection::local(
-                        &name.text(),
-                        choice,
-                        &port.text(),
-                        &secret.text(),
-                    )
-                } else {
-                    jet_client::ssh::SshConnection::from_fields(
-                        &name.text(),
-                        &alias.text(),
-                        choice,
-                        &port.text(),
-                        &secret.text(),
-                    )
-                };
-                let connection = match connection {
-                    Ok(connection) => connection,
-                    Err(error) => {
-                        set_status(&status, &error.to_string(), true);
-                        return;
-                    }
-                };
-                save.set_sensitive(false);
-                set_status(&status, "Verifying connection…", false);
-                let dialog = weak_dialog.clone();
-                let status = status.clone();
-                app.start(
-                    |app| &app.add_host_request,
-                    async move { connection.save().await },
-                    move |app, result| {
-                        save.set_sensitive(true);
-                        match result {
-                            Ok(host) => {
-                                set_status(
-                                    &status,
-                                    &format!(
-                                        "{} · {}@{} · {}",
-                                        host.label, host.account, host.hostname, host.version
-                                    ),
-                                    false,
-                                );
-                                if let Some(dialog) = dialog.upgrade() {
-                                    dialog.close();
-                                }
-                                app.show_hosts();
-                            }
-                            Err(error) => set_status(&status, &error.to_string(), true),
-                        }
-                    },
-                );
-            }
-        });
-        dialog.present();
     }
 
     fn connect(self: &Rc<Self>) {
