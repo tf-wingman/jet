@@ -3,13 +3,14 @@
 import argparse
 import asyncio
 import base64
+import errno
 import getpass
 import os
 import secrets
 import socket
 import sys
 import time
-from contextlib import ExitStack, asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
@@ -83,6 +84,7 @@ def application(
 ):
     runtime = Runtime(state)
     origin = f"http://127.0.0.1:{port}"
+    cookie = f"jet_session_{port}"
     hosts = {f"{name}:{port}" for name in ("127.0.0.1", "localhost")}
     native_server = str(socket_path)
     pending_login = {}
@@ -115,7 +117,7 @@ def application(
             if host not in hosts:
                 return JSONResponse({"message": "Use the local Jet address."}, 403)
             if request.url.path.startswith("/api/"):
-                deadline = sessions.get(request.cookies.get("jet_session"), 0)
+                deadline = sessions.get(request.cookies.get(cookie), 0)
                 if deadline <= time.monotonic():
                     return JSONResponse({"message": "Sign in to Jet first."}, 401)
                 if (
@@ -195,7 +197,7 @@ def application(
             sessions.pop(token)
         sessions[session] = now + 86400
         response = RedirectResponse("/", 303)
-        response.set_cookie("jet_session", session, httponly=True, samesite="strict", max_age=86400)
+        response.set_cookie(cookie, session, httponly=True, samesite="strict", max_age=86400)
         return response
 
     @app.get("/api/v1/meta")
@@ -433,6 +435,24 @@ def listen(path: Path, listener: socket.socket, address):
         raise
 
 
+@contextmanager
+def localhost(state_path: Path, port: int | None):
+    """Keep a stable loopback address for each account's local and SSH pairings."""
+    path = state_path / "service-port.json"
+    if port is None:
+        port = State.read(path).get("port")
+    try:
+        listener = socket.create_server(("127.0.0.1", DEFAULT_PORT if port is None else port))
+    except OSError as error:
+        if port is not None or error.errno != errno.EADDRINUSE:
+            raise
+        listener = socket.create_server(("127.0.0.1", 0))
+    with listener:
+        if port is None:
+            State.save(path, {"port": listener.getsockname()[1]})
+        yield listener
+
+
 def main():
     parser = argparse.ArgumentParser(description="Serve Jet connections for this user.")
     parser.add_argument(
@@ -452,7 +472,7 @@ def main():
         default="serve",
     )
     parser.add_argument("--web", type=Path, help="Directory containing the Jet web build.")
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--port", type=int, help="Override the account's saved loopback port.")
     parser.add_argument("--socket", type=Path)
     parser.add_argument("--connection", type=UUID)
     parser.add_argument("--label")
@@ -556,11 +576,9 @@ def main():
         native_listener = listen(path, socket.socket(socket.AF_UNIX), str(path))
         resources.callback(path.unlink, missing_ok=True)
         resources.enter_context(native_listener)
-        web_listener = resources.enter_context(
-            listen(path, socket.socket(socket.AF_INET), ("127.0.0.1", args.port))
-        )
+        web_listener = resources.enter_context(localhost(state_path, args.port))
         listeners = [native_listener, web_listener]
-        app = application(state, args.web, args.port, path)
+        app = application(state, args.web, web_listener.getsockname()[1], path)
         config = uvicorn.Config(app, access_log=False, proxy_headers=False)
         JetServer(config).run(sockets=listeners)
 

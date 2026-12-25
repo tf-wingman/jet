@@ -3,8 +3,26 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
+from jet import server
 from jet.server import application
 from jet.state import Conflict, State, Target
+
+
+def test_local_accounts_keep_their_ports_across_restarts(tmp_path, monkeypatch):
+    first, second = tmp_path / "first", tmp_path / "second"
+    monkeypatch.setattr(server, "DEFAULT_PORT", 0)
+    with server.localhost(first, None) as a:
+        port = a.getsockname()[1]
+        monkeypatch.setattr(server, "DEFAULT_PORT", port)
+        with server.localhost(second, None) as b:
+            alternate = b.getsockname()[1]
+            assert b.getsockname() == ("127.0.0.1", alternate)
+            assert alternate != port
+            with pytest.raises(OSError), server.localhost(tmp_path / "explicit", port):
+                pass
+    with server.localhost(second, None) as b, server.localhost(first, None) as a:
+        assert b.getsockname()[1] == alternate
+        assert a.getsockname()[1] == port
 
 
 def test_command_key_survives_restart_and_preserves_target(tmp_path):
