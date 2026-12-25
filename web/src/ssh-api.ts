@@ -13,7 +13,12 @@ export type Target = {
   id: string;
   label: string;
   alias: string;
-  transport?: "local" | "ssh";
+  session_id: string;
+  transport: "local" | "ssh" | "paired";
+  ssh_host?: string | null;
+  servers: string[];
+  routes: string[];
+  active_route: string | null;
   provider: string;
   connector: Connector;
   port: number | null;
@@ -24,8 +29,9 @@ export type Target = {
 
 export type TargetForm = Pick<
   Target,
-  "label" | "alias" | "provider" | "port" | "transport"
+  "label" | "alias" | "provider" | "port"
 > & {
+  transport?: "local" | "ssh";
   password_file?: string;
 };
 
@@ -36,6 +42,7 @@ export type RemoteThread = {
   workspace: string;
   updated: number | null;
   activity: string | null;
+  waiting_for_decision?: boolean;
   archived: boolean;
   model?: string;
   effort?: string;
@@ -116,4 +123,21 @@ export function pageQuery(cursor: string | null, archived?: boolean) {
 
 export function tool(target: Target) {
   return target.connector.name;
+}
+
+export function address(target: Target) {
+  return target.account + "@" + target.hostname;
+}
+
+export function sessionName(target: Target) {
+  return address(target) + ":" + tool(target);
+}
+
+export function routeLabel(target: Target) {
+  const route =
+    target.active_route === undefined ? target.transport : target.active_route;
+  if (route === "local") return "Local";
+  if (route === "ssh") return "SSH";
+  if (route?.startsWith("http")) return "Jet Server";
+  return "Offline";
 }

@@ -8,7 +8,7 @@ import {
 } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Reply } from "./reply";
-import { HostOverview, HostRail, useDirectory } from "./hosts";
+import { SessionOverview, SessionRail, useDirectory } from "./sessions";
 import { FilePreview } from "./file-preview";
 import { ArrowUp, PanelLeft, PanelRightOpen, SlidersHorizontal } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -25,6 +25,8 @@ import {
   type Operation,
   type RemoteThread,
   type Target,
+  address,
+  routeLabel,
   pageQuery,
   sshApi,
   threadPath,
@@ -42,18 +44,24 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
   const { targetId, nativeId } = useParams();
   const navigate = useNavigate();
   const cache = useQueryClient();
-  const [dialog, showDialog] = useState<"connection" | "new" | "preferences">();
+  const [dialog, showDialog] = useState<"connection" | "new" | "preferences" | "session">();
   const [appearance, changeAppearance] = useAppearance();
   const preferences = () => showDialog("preferences");
   const [drawer, setDrawer] = useState(false);
   const [selected, setSelected] = useState("");
   const add = () => showDialog("connection");
+  const manage = (id: string) => {
+    setSelected(id);
+    showDialog("session");
+  };
   const create = (id?: string) => {
     setSelected(id ?? targetId ?? "");
     showDialog("new");
   };
   const targets = useQuery({
     queryKey: targetsKey,
+    refetchInterval: 8000,
+    refetchOnWindowFocus: true,
     queryFn: ({ signal }) => sshApi.get<{ items: Target[] }>("targets", signal),
   });
   const items = targets.data?.items ?? [];
@@ -72,7 +80,7 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
         <div className="rail-container" onClick={(event) => {
           if ((event.target as HTMLElement).closest("a,button:not([aria-expanded],[aria-pressed])")) setDrawer(false);
         }}>
-          <HostRail targets={items} add={add} create={create} settings={preferences} />
+          <SessionRail targets={items} add={add} create={create} settings={preferences} />
         </div>
         {drawer && <button className="coding-drawer-scrim" aria-label="Close sidebar" onClick={() => setDrawer(false)}/>}
         <section className="coding-detail coding-thread" aria-label="Conversation">
@@ -80,12 +88,12 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
           <ErrorNotice error={targets.error} retry={() => targets.refetch()}/>
           {current && nativeId ? (
             <Conversation key={threadPath(current.id, nativeId)} target={current} id={nativeId} preferences={preferences}/>
-          ) : targets.isPending ? <p className="coding-note">Loading hosts…</p>
+          ) : targets.isPending ? <p className="coding-note">Loading sessions…</p>
             : targets.error instanceof ApiError && targets.error.status === 401
               ? <p className="coding-note">Open the sign-in link from jet-service login-url.</p>
               : <>
-                  {targetId && targets.data && <p className="coding-note">The selected connection is unavailable.</p>}
-                  <HostOverview targets={items} add={add} create={create}/>
+                  {targetId && targets.data && <p className="coding-note">The selected session is unavailable.</p>}
+                  <SessionOverview targets={items} add={add} create={create} manage={manage}/>
                 </>}
         </section>
         {dialog === "connection" && (
@@ -120,8 +128,12 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
         {dialog === "preferences" && (
           <Dialog title="Preferences" close={() => showDialog(undefined)}>
             <AppearanceSettings change={changeAppearance} close={() => showDialog(undefined)} />
-            <ConnectionSettings saved={(id) => {
-              if (id === selected) setSelected("");
+            <button onClick={() => manage(targetId || items[0]?.id || "")}>Manage sessions</button>
+          </Dialog>
+        )}
+        {dialog === "session" && (
+          <Dialog title="Session settings" close={() => showDialog(undefined)}>
+            <ConnectionSettings initial={selected} close={() => showDialog(undefined)} saved={(id) => {
               void cache.invalidateQueries({ queryKey: targetsKey });
               void cache.invalidateQueries({ queryKey: ["ssh", "directory", id] });
             }} />
@@ -298,7 +310,7 @@ function Conversation({ target, id, preferences }: { target: Target; id: string;
       <header className="coding-thread-heading">
         <div className="coding-thread-title">
           <span className="coding-location">
-            {target.label} · {tool(target)}
+            {address(target)} · {tool(target)} · {routeLabel(target)}
           </span>
           <h2>{thread?.title ?? "Conversation"}</h2>
         </div>

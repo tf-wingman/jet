@@ -1,14 +1,14 @@
 import { ErrorNotice } from "@jet/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { type Target, sshApi, tool } from "./ssh-api";
+import { type Target, sshApi, sessionName, tool } from "./ssh-api";
 
 type Connection = Target & {
   registration?: "enabled" | "disabled" | "detached";
 };
 
-export function ConnectionSettings({ saved }: { saved: (id: string) => void }) {
-  const [selected, select] = useState("");
+export function ConnectionSettings({ initial, close, saved }: { initial: string; close: () => void; saved: (id: string) => void }) {
+  const [selected, select] = useState(initial);
   const targets = useQuery({
     queryKey: ["connection-settings", "targets"],
     queryFn: ({ signal }) =>
@@ -16,15 +16,15 @@ export function ConnectionSettings({ saved }: { saved: (id: string) => void }) {
   });
   const connections = targets.data?.items ?? [];
   const current = connections.find((connection) => connection.id === selected);
-  if (!connections.length) return null;
   return (
     <>
+      <ErrorNotice error={targets.error} retry={() => targets.refetch()}/>
       <label>
-        Manage connection
+        Session
         <select value={selected} onChange={(event) => select(event.target.value)}>
-          <option value="">Choose a saved connection</option>
+          <option value="">Choose a saved session</option>
           {connections.map((connection) => (
-            <option key={connection.id} value={connection.id}>{connection.label}</option>
+            <option key={connection.id} value={connection.id}>{sessionName(connection)}</option>
           ))}
         </select>
       </label>
@@ -38,6 +38,7 @@ export function ConnectionSettings({ saved }: { saved: (id: string) => void }) {
           }}
         />
       )}
+      <div className="dialog-actions"><button type="button" onClick={close}>Close</button></div>
     </>
   );
 }

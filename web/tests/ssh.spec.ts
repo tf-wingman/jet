@@ -80,20 +80,20 @@ test("isolates identical native IDs, drafts, and writes between SSH sources", as
   await page.goto("./");
   await page.getByRole("button", { name: "New thread", exact: true }).click();
   await expect(
-    page.getByRole("option", { name: "Beta · OpenCode" }).last(),
+    page.getByRole("option", { name: "dev@beta:OpenCode" }).last(),
   ).toBeAttached();
   await expect(
-    page.getByRole("option", { name: "Alpha · Codex" }).last(),
+    page.getByRole("option", { name: "dev@alpha:Codex" }).last(),
   ).toBeAttached();
   await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
   const row = (name: string) =>
     page
       .getByRole("region", { name, exact: true })
       .getByRole("link", { name: /Shared title/ });
-  await row("Alpha").click();
+  await row("dev@alpha:Codex").click();
   await expect(page.getByText("History from one")).toBeVisible();
   await page.getByRole("textbox", { name: "Message" }).fill("One draft");
-  await row("Beta").click();
+  await row("dev@beta:OpenCode").click();
   await expect(page.getByText("History from two")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("");
   await page.locator('input[type="file"]').setInputFiles({
@@ -108,7 +108,7 @@ test("isolates identical native IDs, drafts, and writes between SSH sources", as
     .poll(() => sends)
     .toEqual([{ target: "two", text: "Send to Beta", filenames: ["notes.txt"] }]);
   expect(uploads).toEqual(["two"]);
-  await row("Alpha").click();
+  await row("dev@alpha:Codex").click();
   await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(
     "One draft",
   );
@@ -121,6 +121,41 @@ test("isolates identical native IDs, drafts, and writes between SSH sources", as
   await expect(page.getByText("History from two")).toBeVisible();
 });
 
+
+test("keeps sessions distinct on one account and preserves the draft across route switches", async ({ page }) => {
+  await page.clock.install();
+  let active = "ssh";
+  await page.route("**/api/v1/**", route => {
+    const url = new URL(route.request().url());
+    const json = (json: unknown) => route.fulfill({ json });
+    if (url.pathname.endsWith("/targets")) return json({ items: [
+      { ...targets[0], transport: "paired", active_route: active },
+      { ...targets[1], hostname: "alpha", transport: "local", active_route: "local" },
+    ] });
+    const thread = summary(url.pathname.split("/")[4]);
+    if (url.pathname.endsWith("/threads")) return json({ items: [thread], next_cursor: null });
+    if (url.pathname.endsWith("/activity")) return json({ state: "idle", decisions: [], reply: "" });
+    return json({ thread, items: [], next_cursor: null });
+  });
+  await page.goto("./threads/one/ses_same");
+  const first = page.getByRole("region", { name: "dev@alpha:Codex" });
+  const other = page.getByRole("region", { name: "dev@alpha:OpenCode" });
+  await expect(first).toContainText("SSH");
+  await expect(other).toContainText("Local");
+  const editor = page.getByLabel("Message", { exact: true });
+  await editor.fill("Draft in Codex");
+  active = "https://relay.example.org";
+  await page.clock.fastForward(9000);
+  await expect(first).toContainText("Jet Server");
+  await expect(editor).toHaveValue("Draft in Codex");
+  active = "local";
+  await page.clock.fastForward(9000);
+  await expect(first).toContainText("Local");
+  await expect(first.getByRole("link")).toHaveAttribute("aria-current", "page");
+  await expect(editor).toHaveValue("Draft in Codex");
+  await other.getByRole("link").click();
+  await expect(editor).toHaveValue("");
+});
 
 test("connection fields and verification follow the installed connectors", async ({ page }) => {
   const tools = [
@@ -138,7 +173,8 @@ test("connection fields and verification follow the installed connectors", async
     return route.fulfill({ json: { items: [] } });
   });
   await page.goto("./");
-  await page.getByRole("button", { name: "Add host" }).click();
+  await page.getByRole("button", { name: "Add session" }).click();
+  await page.getByRole("button", { name: "SSH", exact: true }).click();
   await page.getByLabel("SSH host or alias").fill("alpha");
   await expect(page.getByLabel(/password file/)).toHaveCount(0);
   await page.getByLabel("Coding tool").selectOption("custom");
@@ -231,7 +267,7 @@ test("adding a local host opens its directory and loads every thread page", asyn
     return route.fulfill({ json: { items: [], next_cursor: null } });
   });
   await page.goto("./");
-  await page.getByRole("button", { name: "Connect host" }).click();
+  await page.getByRole("button", { name: "Connect session" }).click();
   await page.getByRole("button", { name: "Local" }).click();
   await expect(page.getByLabel("SSH host or alias")).toHaveCount(0);
   await page.getByRole("button", { name: "Test connection" }).click();
@@ -239,9 +275,9 @@ test("adding a local host opens its directory and loads every thread page", asyn
   await expect(page).toHaveURL(/\/connections$/);
   expect(requests).toHaveLength(2);
   for (const request of requests) expect(request).toMatchObject({ transport: "local", provider: "codex" });
-  const host = page.getByRole("region", { name: "Local", exact: true });
+  const host = page.getByRole("region", { name: "dev@alpha:Codex", exact: true });
   await expect(host.getByRole("link")).toHaveText(["First page", "Second page"]);
-  await expect(page.getByRole("region", { name: "Beta" })).toContainText("No threads yet");
+  await expect(page.getByRole("region", { name: "dev@beta:OpenCode" })).toContainText("No threads yet");
   await page.setViewportSize({ width: 390, height: 790 });
   await page.getByRole("button", { name: "Open sidebar" }).click();
   await host.getByRole("button", { name: /New thread/ }).click();
@@ -309,7 +345,7 @@ test("forgets a deleted saved thread when its own connection is empty", async ({
   });
   await page.goto("./");
   await expect(page).toHaveURL(/\/connections$/);
-  await expect(page.getByRole("heading", { name: "Hosts" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sessions" })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("jet-inbox-thread"))).toBeNull();
 });
 

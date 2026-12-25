@@ -3,6 +3,7 @@ import { Dialog, ErrorNotice } from "@jet/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { commandKey } from "./coding-api";
+import { useDirectory } from "./sessions";
 import {
   type Connector,
   type Operation,
@@ -10,6 +11,8 @@ import {
   type SshModel,
   type Target,
   type TargetForm,
+  sessionName,
+  routeLabel,
   targetPath,
   sshApi,
   tool,
@@ -23,7 +26,7 @@ export function AddHost({
   close: () => void;
   saved: (target: Target) => void;
 }) {
-  const [local, setLocal] = useState(false);
+  const [local, setLocal] = useState(true);
   const [alias, setAlias] = useState("");
   const [label, setLabel] = useState("");
   const connectors = useQuery({
@@ -73,7 +76,7 @@ export function AddHost({
     );
   }
   return (
-    <Dialog title="Add host" close={close}>
+    <Dialog title="Add session" close={close}>
       <form
         className="coding-new-thread"
         onSubmit={(event) => {
@@ -228,6 +231,14 @@ type Create = {
   effort?: string;
 };
 
+function RecentProjects({ target }: { target: Target }) {
+  const { threads } = useDirectory(target, false);
+  const paths = [...new Set(threads.map((thread) => thread.workspace))];
+  return <datalist id="recent-projects">
+    {paths.map((path) => <option key={path} value={path} />)}
+  </datalist>;
+}
+
 export function CreateRemoteThread({
   targets,
   selected,
@@ -287,10 +298,10 @@ export function CreateRemoteThread({
                 setEffort("");
               }}
             >
-              <option value="">Select a connection</option>
+              <option value="">Select a session</option>
               {targets.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.label} · {tool(item)}
+                  {sessionName(item)} · {routeLabel(item)}
                 </option>
               ))}
             </select>
@@ -312,16 +323,13 @@ export function CreateRemoteThread({
             <input
               required
               placeholder="/path/to/project"
+              list="recent-projects"
+              autoComplete="off"
               value={workspace}
               onChange={(event) => setWorkspace(event.target.value)}
             />
           </label>
-          {destination && (
-            <p>
-              {destination.transport === "local" ? "Local" : "SSH"} ·{" "}
-              {destination.account}@{destination.hostname}
-            </p>
-          )}
+          {destination && <RecentProjects target={destination} />}
         </fieldset>
         {target && !request && (
           <SshModelFields
@@ -336,7 +344,7 @@ export function CreateRemoteThread({
         {create.data?.message && <p role="status">{create.data.message}</p>}
         <div className="dialog-actions">
           <button type="button" onClick={add}>
-            Add host
+            Add session
           </button>
           <button type="button" onClick={close}>
             Close
