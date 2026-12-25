@@ -20,6 +20,22 @@ See [multiple Jet Servers](agent-sessions.md#multiple-jet-servers) and the
   and Grok Build. Keep provider adapters modular.
 - Leave the VS Code extension out of scope.
 
+### Required now
+
+- **Session identity management.** Give each session one persistent, unique
+  ID shared by all clients and connectors. Adding, replacing or removing a
+  route must preserve the session ID and the session's native threads.
+- **Three connector types.** Support localhost, direct SSH and streaming
+  through Jet Server in the desktop, web and terminal clients. Include
+  automatic selection, failover between configured relays and return to
+  a shorter route when available.
+- **Jet Server.** Support both public and independently self-hosted servers.
+  Localhost and SSH must work even if every relay is offline.
+- **Everyday coding.** Include `/btw` for a side question and `/fork` for
+  a separate conversation. Keep MCP and plugin management in Codex and OpenCode.
+
+Leave mobile clients and Jet-managed agent coordination outside this phase.
+
 ## Starting point
 
 | Component | Status |
@@ -29,46 +45,50 @@ See [multiple Jet Servers](agent-sessions.md#multiple-jet-servers) and the
 | Localhost and direct SSH | Available as separately saved connections |
 | Stable session identity and automatic switching across connectors | To design |
 | Jet Server for remote control and streaming | To build |
-| Mobile clients for iOS and Android | To build |
+| Mobile clients for iOS and Android | Deferred |
 
 ## AI proposal · Pending human review
 
 The milestones, priorities and implementation choices below are AI suggestions
 for human review. No delivery dates or implementation commitments are implied.
 
-Start by making a single session dependable across devices. Then let users
-assign work across sessions, observe progress and intervene when needed.
-Introduce coordinated teams only where they improve verified outcomes.
-Defer generic agent protocol integrations and third-party adapter SDKs
-until the project reopens provider expansion.
+The first milestone covers the complete connection path for a single session.
+A client should be able to change how it reaches a running agent without
+changing which agent owns the work.
 
 ### Proposed milestones
 
 | Milestone | What a user should be able to do |
 | --- | --- |
-| 1. Session continuity | Reach the same session locally or over SSH, switch routes without duplicate threads and see work started in a provider CLI. |
-| 2. Managing work | See all sessions, assign tasks, handle approvals, inspect changes and resume work after closing a client. |
-| 3. Remote control | Pair a phone and follow a live turn as Jet switches between configured relays and returns to a direct route automatically. |
-| 4. Parallel tasks | Run independent tasks in isolated worktrees, track dependencies and detect conflicting changes before integration. |
-| 5. Coordinated teams | Delegate subtasks, share selected context, verify the combined change and send it to a human for merge approval. |
-| 6. Scheduled work | Trigger bounded jobs from issues or schedules, including recurring maintenance, with a visible history and a stop control. |
+| 1. Session continuity and remote control | Register a session once, connect from another client, lose SSH during a turn, continue via Jet Server and return to SSH automatically. Opening Jet on the host uses localhost when authorized. |
+| 2. Everyday coding | Find threads created in Jet or a native CLI, follow work, handle approvals, inspect changes, ask a side question and fork a conversation. |
+
+Both milestones are in the immediate scope. The [connection scenarios](agent-sessions.md#acceptance-scenarios)
+describe how to verify the first one.
 
 ### Proposed component priorities
 
-P0 covers the foundations for managing work. P1 extends them to more devices
-and coordinated tasks. P2 covers experiments that need evidence of value.
+In the [41-feature comparison](../AUDITS/coding-agents/feature-matrix.md),
+the immediate connection work covers items **2, 4, 5, 7 and 8**. Extend the
+existing synchronization, thread discovery and dashboard in **9–11** to
+follow the same session across all three connector types.
 
-| Area | P0 | P1 | P2 |
-| --- | --- | --- | --- |
-| Session service | Session registry, capabilities, health, route selection, durable event history and reconnect recovery | Cross-device state sync and recovery after host restarts | |
-| Remote access | Jet Server stream protocol, per-session relay configuration, pairing, authorization and device revocation | Automatic relay selection and failover, outbound tunnels for hosts behind NAT, mobile clients and push notifications | |
-| Client infrastructure | Shared API and client library, provider contract tests and route-switching tests | Shared design components, release updates, diagnostics and operator documentation | |
-| Operations | Session dashboard with threads and connectors per session, inbox for approvals, blockers, failures and completions, background task queue with assignment and priority | Scheduler, issue triggers, role templates, retry controls and usage reports for tokens, cost and duration | |
-| Context | Context usage, quick questions via `/btw`, side conversations via `/side` and independent branches via `/fork` | Selective handoff, project memory, cross-host search, artifacts and checkpoints | Semantic search |
-| Workspace | Git diffs and worktree management alongside file previews | File explorer, terminal, pull request review, build and test results, container isolation | Browser preview and inspection |
-| Coordination | Task ownership, permissions and concurrency limits | Dependency graph, delegation, worker messages, structured results, conflict detection and independent verification | Dynamic team size, cost-aware model selection and a live team view |
+| Area | Immediate work | Outside this phase |
+| --- | --- | --- |
+| Identity | Register and verify a persistent session ID. Bind connectors to it, migrate existing connections and keep each account's threads separate. | Cross-agent conversation handoff. |
+| Connections | Check the three connector types per session, show the active path and recover pending sends and approvals after a switch. | Third-party adapter SDKs and new coding tools. |
+| Jet Server | Provide a runnable self-hosted relay, streaming, client pairing, authorization, revocation and setup instructions. Test with multiple independent relays. | Large-scale fleet administration and deployment automation. |
+| Clients | Share the service API, test both adapters and show native threads, current activity and pending decisions. | Mobile, push notifications, independent release pipelines and automatic updates. |
+| Coding | Show context usage, offer `/btw`, `/fork` and native `/compact`, and review Git changes alongside file previews. | A full IDE, embedded browser and worktree automation. |
+| Agent configuration | Expose the selected agent's supported models and reasoning settings. | Jet-managed MCP servers, plugin installation, agent memory and provider account administration. |
+| Orchestration | Let users choose a thread and interact with its owning agent directly. | Job queues, schedules, worker assignment, task dependencies, inter-agent messages, conflict detection, automated verification and workload distribution. |
 
-### How to evaluate coordinated agents
+**Secondary work for this phase** includes an approval inbox, thread search,
+file browsing, a terminal, artifact previews, usage displays, diagnostics
+and continuous integration. None of these is a prerequisite for connecting
+to the same session through all three routes.
+
+### Future research on coordinated agents
 
 Keep one agent as the default. A user could ask Jet to split a feature into
 a backend change for Codex and a UI change for OpenCode. Both workers receive
@@ -88,7 +108,7 @@ Use those results to decide where parallel execution is worth offering.
 ### Review before implementation
 
 1. Resolve the [session identity and routing decisions](agent-sessions.md#decisions-for-human-review).
-2. Agree on the first release boundary, especially how early to deliver the
-   server stream and mobile controls.
-3. Decide which actions can proceed unattended and which require a human
-   decision. Define the minimum evidence for accepting a multi-agent result.
+2. Specify how existing connection IDs and drafts map to a verified session
+   when multiple saved connections reach the same agent.
+3. Define what each client can observe, steer and approve after a route change
+   when a separate native CLI owns the running turn.

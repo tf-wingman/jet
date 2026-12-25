@@ -152,6 +152,8 @@ turns.
 
 | Scenario | Expected result |
 | --- | --- |
+| Register C locally, connect a second client through SSH and add a relay. Restart the host service and both clients. | All three paths still resolve to the original session ID. Both clients show the same native threads under one session. |
+| Reuse an SSH alias for a different account or host. | Jet rejects the mismatched binding. It keeps the original session ID, drafts and history separate from the new destination. |
 | Register A through F with all three connector types and add two extra relays to E. | Jet lists six sessions. E has five paths and one thread list. |
 | Create a thread in the Codex CLI as `stk` on `endurance`, then another under C in Jet. | Both threads appear in the CLI and under C in Jet. Neither appears under A, B, D, E or F. |
 | Start Jet on Endurance as `stk` with local access to both users' sessions. | A through D connect via localhost automatically, including B and D owned by `adjutant`. |
