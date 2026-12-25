@@ -1,0 +1,94 @@
+.session-settings,
+.session-settings fieldset {
+  display: grid;
+  min-width: 0;
+  padding: 0;
+  gap: 10px;
+  margin: 0;
+}
+.session-settings button {
+  font-size: 13px;
+  padding: 6px 11px;
+  min-height: 32px;
+}
+.session-settings fieldset > button {
+  justify-self: start;
+}
+.session-settings p {
+  line-height: 1.55;
+  font-size: 13px;
+}
+.session-settings fieldset p[role="alert"] {
+  color: var(--bad);
+}
+.session-current,
+.access-row,
+.device-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  min-width: 0;
+  color: var(--muted);
+}
+.session-current {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.session-current code {
+  font-size: 11px;
+  word-break: break-all;
+  user-select: all;
+}
+.session-settings h3,
+.session-settings details {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  margin: 6px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.session-settings details {
+  font-size: 13px;
+  font-weight: 500;
+}
+.session-settings summary {
+  cursor: pointer;
+}
+.session-settings details[open] summary {
+  margin-bottom: 13px;
+}
+.device-actions {
+  gap: 5px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+.session-settings textarea {
+  min-height: 68px;
+  resize: vertical;
+  font:
+    13px/1.6 "IBM Plex Mono",
+    monospace;
+  background: var(--coding-canvas);
+  border-radius: 8px;
+}
+.access-row svg {
+  flex: none;
+}
+.access-row strong {
+  font-weight: 510;
+}
+.access-row > span,
+.access-row > input {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+.access-row button {
+  white-space: nowrap;
+  font-size: 12px;
+}

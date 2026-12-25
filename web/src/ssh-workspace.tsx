@@ -34,7 +34,7 @@ import {
   tool,
   write,
 } from "./ssh-api";
-import { AddHost, CreateRemoteThread, SshModelFields } from "./ssh-connections";
+import { AddSession, CreateRemoteThread, SshModelFields } from "./ssh-connections";
 import "./transcript.css";
 import "./ssh-workspace.css";
 
@@ -97,7 +97,7 @@ export function SshWorkspace({ restoreSelection = false }: { restoreSelection?: 
                 </>}
         </section>
         {dialog === "connection" && (
-          <AddHost
+          <AddSession
             close={() => showDialog(undefined)}
             saved={(target) => {
               cache.setQueryData<{items: Target[]}>(targetsKey, (old) => ({
