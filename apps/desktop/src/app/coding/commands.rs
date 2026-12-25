@@ -149,7 +149,7 @@ impl Desktop {
             match result {
                 Ok(CommandResult::Side { answer }) => self.show_side_answer(answer),
                 Ok(CommandResult::Fork { instance }) => {
-                    self.open_instance(instance);
+                    self.open_instance(*instance);
                     self.refresh_fleet();
                 }
                 Ok(CommandResult::Notice { message }) => {

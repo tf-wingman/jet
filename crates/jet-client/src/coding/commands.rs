@@ -53,7 +53,7 @@ pub struct ThreadCommand {
 #[serde(untagged)]
 pub enum CommandResult {
     Side { answer: String },
-    Fork { instance: Instance },
+    Fork { instance: Box<Instance> },
     Notice { message: String },
 }
 

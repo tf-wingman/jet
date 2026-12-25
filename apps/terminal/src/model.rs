@@ -226,7 +226,9 @@ mod tests {
         };
         app.write_reply(WriteReply::Command(
             origin.clone(),
-            Ok(CommandResult::Fork { instance: fork }),
+            Ok(CommandResult::Fork {
+                instance: Box::new(fork),
+            }),
         ));
         assert_eq!(app.current().unwrap().id, "fork");
         assert!(app.preview.file.is_none());

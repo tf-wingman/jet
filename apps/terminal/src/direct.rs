@@ -598,7 +598,7 @@ impl App {
                 match result {
                     Ok(CommandResult::Side { answer }) => self.show_answer(answer),
                     Ok(CommandResult::Fork { instance }) => {
-                        self.open_thread(instance);
+                        self.open_thread(*instance);
                         self.refresh_at = Instant::now();
                     }
                     Ok(CommandResult::Notice { message }) => {
