@@ -121,6 +121,58 @@ def pair_client(tmp_path, code, alias=None):
 
 
 @pytest.mark.asyncio
+async def test_disconnect_during_fork_keeps_the_original_receipt(tmp_path, monkeypatch):
+    monkeypatch.setattr(Link, "routes", property(lambda link: link.peer.servers))
+    started = asyncio.Event()
+    release = asyncio.Event()
+    calls = []
+
+    class Tool(FixtureTool):
+        async def command(self, remote, thread, name, text, key):
+            calls.append(name)
+            started.set()
+            await release.wait()
+            return {"thread": await self.read(remote, "child")}
+
+    monkeypatch.setitem(CONNECTORS, "fixture", Tool())
+    state = State(tmp_path / "owner", tmp_path / "state")
+    app = application(state, None, 58426, tmp_path / "host.sock")
+    async with (
+        app.router.lifespan_context(app),
+        local_client(app, tmp_path / "host.sock") as host,
+        serve(relay.application()) as first,
+        serve(relay.application()) as second,
+    ):
+        session = (
+            (
+                await host.post(
+                    "targets", json={"transport": "local", "provider": "fixture", "label": "Here"}
+                )
+            )
+            .raise_for_status()
+            .json()
+        )
+        base = "targets/" + session["id"]
+        code = (await host.post(base + "/invite", json={"servers": [first, second]})).json()["code"]
+        await wait_for(lambda: len(app.state.sharing.online) == 2)
+        async with pair_client(tmp_path, code) as (client, paired, _):
+            assert paired["active_route"] == first
+            path = base + "/threads/local/commands"
+            command = {"name": "fork", "key": str(uuid4())}
+            pending = asyncio.create_task(client.post(path, json=command))
+            await asyncio.wait_for(started.wait(), 4)
+            try:
+                (await host.put(base + "/routes", json={"servers": [second]})).raise_for_status()
+                assert (await asyncio.wait_for(pending, 4)).status_code == 503
+            finally:
+                release.set()
+            await wait_for(lambda: state.commands[command["key"]]["state"] == "completed")
+            result = (await client.post(path, json=command)).raise_for_status().json()
+            assert result["thread"]["id"] == "child"
+            assert calls == ["fork"]
+
+
+@pytest.mark.asyncio
 async def test_failover_in_live_turn_keeps_one_owner_and_one_decision(tmp_path, monkeypatch):
     finished = asyncio.Event()
     calls = []

@@ -105,8 +105,8 @@ class Sharing:
     async def tunnel(self, owner, url, secret):
         path = relay.CHANNEL.format(channel=relay.address(secret))
         delay = 1
+        pending = set()
         while True:
-            pending = set()
             try:
                 async with connect(
                     url.replace("http", "ws", 1) + path,
@@ -122,15 +122,16 @@ class Sharing:
                         if not isinstance(data, bytes) or len(data) < 16 or len(pending) >= 32:
                             continue
                         task = asyncio.create_task(self.respond(socket, owner, data))
+                        # An accepted operation belongs to the session. Finish recording
+                        # its receipt even if this relay goes away before the reply.
+                        self.runtime.jobs.add(task)
+                        task.add_done_callback(self.runtime.jobs.discard)
                         pending.add(task)
                         task.add_done_callback(pending.discard)
             except WebSocketException, OSError, TimeoutError:
                 pass
             finally:
                 self.online.discard((owner, url))
-                for task in pending:
-                    task.cancel()
-                await asyncio.gather(*pending, return_exceptions=True)
             await asyncio.sleep(delay)
             delay = min(delay * 2, 30)
 
