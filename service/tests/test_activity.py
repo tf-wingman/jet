@@ -100,7 +100,7 @@ async def test_codex_detects_an_external_cli_but_not_a_crash_or_abort():
 
 @pytest.mark.asyncio
 async def test_rollout_check_stays_on_the_selected_host(monkeypatch):
-    command = AsyncMock(return_value="open\n")
+    command = AsyncMock(return_value="p7\nf10\naw\nn/tmp/a b/rollout-date-id.jsonl\n")
     monkeypatch.setattr("jet.ssh.command", command)
     remote = Codex(None, "build")
     thread = {"id": "id", "path": "/tmp/a b/rollout-date-other.jsonl"}
@@ -110,8 +110,43 @@ async def test_rollout_check_stays_on_the_selected_host(monkeypatch):
     assert await remote.writing_rollout(thread)
     alias, probe = command.await_args.args
     assert alias == "build" and "'/tmp/a b/rollout-date-id.jsonl'" in probe
-    command.return_value = "closed\n"
+    command.return_value = "p7\nf10\nar\nn/tmp/a b/rollout-date-id.jsonl\n"
     assert not await remote.writing_rollout(thread)
+
+
+@pytest.mark.asyncio
+async def test_codex_lists_live_external_threads_without_opening_or_resuming_them(monkeypatch):
+    remote = external_codex("notLoaded")
+    rows = [
+        {
+            "id": name,
+            "cwd": "/work",
+            "path": f"/work/rollout-date-{name}.jsonl",
+            "status": {"type": "notLoaded"},
+        }
+        for name in ("busy", "idle", "crashed")
+    ]
+    remote.call = AsyncMock(return_value={"data": rows, "nextCursor": "next"})
+    probe = AsyncMock(
+        return_value="p37\nf4\nau\nn/work/rollout-date-busy.jsonl\nf5\nar\nn/work/rollout-date-idle.jsonl\n"
+    )
+    monkeypatch.setattr("jet.ssh.command", probe)
+    latest = remote.list_turns.return_value["data"][0]
+    latest["status"] = "interrupted"
+    items, cursor = await connector("codex").directory(remote, None, False)
+    assert cursor == "next"
+    assert [row["activity"] for row in items] == ["active", "notLoaded", "notLoaded"]
+    assert "exec" in remote.call.await_args.args[1]["sourceKinds"]
+    assert remote.call.await_args.args[1]["sortKey"] == "updated_at"
+    probe.assert_awaited_once()
+    remote.list_turns.assert_awaited_once_with("busy", limit=1, view="summary")
+    remote.read_thread.assert_not_awaited()
+    latest.update(status="completed", completedAt=1235)
+    items, _ = await connector("codex").directory(remote, None, False)
+    assert items[0]["activity"] != "active"
+    probe.side_effect = OSError()
+    items, _ = await connector("codex").directory(remote, None, False)
+    assert len(items) == 3
 
 
 @pytest.mark.asyncio

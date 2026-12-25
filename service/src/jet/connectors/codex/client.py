@@ -15,7 +15,7 @@ from ... import ssh
 from ...attachments import describe_attachments
 from ..base import ConnectorError, Disconnected
 
-_THREAD_SOURCES = ["cli", "vscode", "appServer"]
+_THREAD_SOURCES = ["cli", "vscode", "exec", "appServer"]
 
 
 class CodexError(ConnectorError):
@@ -119,6 +119,7 @@ class Codex:
             "thread/list",
             {
                 "sourceKinds": _THREAD_SOURCES,
+                "sortKey": "updated_at",
                 "cursor": cursor,
                 "archived": archived,
                 "limit": limit,
@@ -136,28 +137,46 @@ class Codex:
         )
 
     async def writing_rollout(self, thread):
-        """An independent Codex CLI may still own an apparently interrupted turn."""
-        path = PurePosixPath(thread.get("path") or "")
-        if (
-            not path.is_absolute()
-            or not path.name.startswith("rollout-")
-            or not path.name.endswith(f"-{thread['id']}.jsonl")
-        ):
-            return False
-        # Query only open-file metadata on the selected host. Never read the rollout.
-        name = shlex.quote(str(path))
+        return thread["id"] in await self.rollout_writers([thread])
+
+    async def rollout_writers(self, threads):
+        """One host-side metadata check per page, without opening any rollouts."""
+        paths = {}
+        for thread in threads:
+            path = PurePosixPath(thread.get("path") or "")
+            if (
+                path.is_absolute()
+                and ".." not in path.parts
+                and "\n" not in str(path)
+                and path.name.startswith("rollout-")
+                and path.name.endswith(f"-{thread['id']}.jsonl")
+            ):
+                paths[str(path)] = thread
+        if not paths:
+            return set()
         result = await ssh.command(
             self.alias,
-            f"if command -v lsof >/dev/null 2>&1; then "
-            f"lsof -nP -Fa -- {name} 2>/dev/null | grep -Eq '^a[wu]$' "
-            "&& echo open || echo closed; "
-            f"elif command -v fuser >/dev/null 2>&1; then "
-            f"fuser -s {name} 2>/dev/null && echo open || echo closed; fi",
+            f"set -- {shlex.join(paths)}; "
+            "if command -v lsof >/dev/null 2>&1; then "
+            'lsof -nP -Fan -- "$@" 2>/dev/null || true; '
+            "elif command -v fuser >/dev/null 2>&1; then "
+            'for file do if fuser -s "$file" 2>/dev/null; then printf "aw\\nn%s\\n" "$file"; fi; done; '
+            "else echo unknown; fi",
         )
-        if result.strip():
-            return result.strip() == "open"
-        # Minimal hosts may have neither utility. Only trust recent activity there.
-        return abs(time() - (thread.get("updatedAt") or 0)) < 120
+        if result.strip() == "unknown":
+            return {
+                row["id"]
+                for row in paths.values()
+                if abs(time() - (row.get("updatedAt") or 0)) < 120
+            }
+        writers = set()
+        writing = False
+        for line in result.splitlines():
+            if line.startswith(("p", "f", "a")):
+                writing = line in ("aw", "au")
+            elif writing and line.startswith("n") and line[1:] in paths:
+                writers.add(paths[line[1:]]["id"])
+        return writers
 
     async def create(self, cwd: str, label: str, model: str | None):
         params = {"cwd": cwd, "ephemeral": False}

@@ -48,7 +48,22 @@ class CodexConnector(SshConnector[Codex]):
 
     async def directory(self, remote, cursor, archived):
         page = await remote.list_threads(cursor, archived=archived)
-        return [thread_summary(row) for row in page["data"]], page["nextCursor"]
+        rows = [thread_summary(row) for row in page["data"]]
+        if not archived:
+            # A separate CLI process is invisible to this daemon's active set.
+            # Only fetch a turn summary for rollouts which still have a writer.
+            candidates = [
+                row for row in page["data"] if row.get("status", {}).get("type") == "notLoaded"
+            ]
+            with suppress(ssh.SshError, OSError, TimeoutError):
+                async with asyncio.timeout(3):
+                    writers = await remote.rollout_writers(candidates)
+                    for native, row in zip(page["data"], rows, strict=True):
+                        if row["id"] in writers:
+                            with suppress(CodexError, CodexDisconnected):
+                                if await observed_turn(remote, native, writing=True):
+                                    row["activity"] = "active"
+        return rows, page["nextCursor"]
 
     async def read(self, remote, thread):
         return thread_summary(await remote.read_thread(thread))
@@ -234,7 +249,9 @@ class CodexConnector(SshConnector[Codex]):
         }
 
 
-async def observed_turn(remote: Codex, thread: dict, *, tracking=None) -> ObservedTurn | None:
+async def observed_turn(
+    remote: Codex, thread: dict, *, tracking=None, writing=False
+) -> ObservedTurn | None:
     status = thread.get("status", {})
     if status.get("type") not in ("active", "notLoaded"):
         return None
@@ -256,7 +273,7 @@ async def observed_turn(remote: Codex, thread: dict, *, tracking=None) -> Observ
             or latest.get("completedAt") is not None
             or latest.get("durationMs") is not None
             or latest.get("startedAt") is None
-            or not await remote.writing_rollout(thread)
+            or (not writing and not await remote.writing_rollout(thread))
         ):
             return None
         live = True
