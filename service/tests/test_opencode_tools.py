@@ -9,10 +9,14 @@ from jet.state import Conflict
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("outcome", ["success", "failed", "concurrent", "active", "error"])
+@pytest.mark.parametrize(
+    "outcome", ["success", "failed", "concurrent", "appended", "edited", "active", "error"]
+)
 async def test_temporary_mcp_registration_and_permissions(outcome):
     path = "/api/session/ses_1"
     original = [{"action": "edit", "resource": "*", "effect": "ask"}]
+    added = {"action": "read", "resource": "src/*", "effect": "allow"}
+    expected = original
     session = {"id": "ses_1", "permissions": original, "location": {"directory": "/a b"}}
     requests = []
     rules = [{"action": "jet-x_*", "resource": "*", "effect": "ask"}]
@@ -54,6 +58,13 @@ async def test_temporary_mcp_registration_and_permissions(outcome):
                 assert session["permissions"] == original + rules
                 if outcome == "concurrent":
                     session["permissions"] = []
+                    expected = []
+                if outcome == "appended":
+                    session["permissions"].append(added)
+                    expected = [*original, added]
+                if outcome == "edited":
+                    session["permissions"][0] = added
+                    expected = [added]
                 if outcome == "error":
                     raise RuntimeError("Turn stopped")
         except Conflict:
@@ -61,4 +72,4 @@ async def test_temporary_mcp_registration_and_permissions(outcome):
         except RuntimeError:
             assert outcome == "error"
         assert requests[:4] == ["PATCH", "PUT", "GET", "DELETE"]
-        assert session["permissions"] == ([] if outcome == "concurrent" else original)
+        assert session["permissions"] == expected

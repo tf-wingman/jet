@@ -40,7 +40,8 @@ async def registered(remote: OpenCode, thread: str, overlay: dict):
     params = {"location[directory]": session["location"]["directory"]}
     path = remote.session_path(thread)
     previous = session.get("permissions") or []
-    applied = [*previous, *overlay["permissions"]]
+    temporary = overlay["permissions"]
+    applied = [*previous, *temporary]
     servers = overlay["mcp"]["servers"]
     paths = []
     try:
@@ -59,7 +60,14 @@ async def registered(remote: OpenCode, thread: str, overlay: dict):
                 logger.warning("OpenCode did not confirm removal of a Jet MCP registration.")
         try:
             latest = await remote.read_session(thread)
-            if latest.get("permissions") == applied:
-                await remote.request("PATCH", path, json={"permissions": previous})
+            current = latest.get("permissions") or []
+            # Native approval decisions may add rules during this turn. Remove
+            # only the intact block that contains this turn's unique MCP names.
+            for i in range(len(current) - len(temporary) + 1):
+                end = i + len(temporary)
+                if current[i:end] == temporary:
+                    restored = current[:i] + current[end:]
+                    await remote.request("PATCH", path, json={"permissions": restored})
+                    break
         except OpenCodeError, httpx.HTTPError:
             logger.warning("OpenCode did not confirm removal of Jet tool permissions.")
