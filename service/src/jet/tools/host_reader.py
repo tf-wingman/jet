@@ -5,9 +5,13 @@ import json
 import os
 import pwd
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+LANE_HELPER = "/usr/local/bin/chrome-lane"
 
 
 def private_directory(path):
@@ -122,7 +126,38 @@ def inventory(provider):
     return {
         "items": sorted(items, key=lambda item: (item["kind"], item["name"])),
         "warning": warning,
-        "lane_helper": os.access("/usr/local/bin/chrome-lane", os.X_OK),
+        "lane_helper": os.access(LANE_HELPER, os.X_OK),
+    }
+
+
+def lanes(assigned):
+    """Report contention for explicitly assigned lanes without exposing tabs or owners."""
+    available = os.access(LANE_HELPER, os.X_OK)
+    claims = {}
+    for name in assigned:
+        if not available or not re.fullmatch(r"chrome_(0[1-9]|vault)", name):
+            continue
+        try:
+            result = subprocess.run(
+                [LANE_HELPER, "status", name.removeprefix("chrome_")],
+                check=True,
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                timeout=1.5,
+            )
+            status = json.loads(result.stdout)
+            claims[name] = {
+                "sessions": len(status["sessions"]),
+                "tabs": len(status["tabs"]),
+                "exclusive": bool(status.get("browser")),
+            }
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
+            claims[name] = None
+    return {
+        "helper": available,
+        "npx": bool(shutil.which("npx")),
+        "chromium": os.access("/usr/bin/chromium", os.X_OK),
+        "claims": claims,
     }
 
 
@@ -186,6 +221,8 @@ def main(provider):
         result = credentials(root, request)
     elif request["action"] == "inventory":
         result = inventory(provider)
+    elif request["action"] == "lanes":
+        result = lanes(request["assigned"])
     elif request["action"] == "sync":
         result = install(root, request)
     elif request["action"] == "status":

@@ -1,3 +1,5 @@
+from unittest.mock import AsyncMock
+
 import httpx
 import pytest
 from test_sharing import local_client
@@ -5,6 +7,33 @@ from test_tools import MCP, target
 
 from jet.server import application
 from jet.state import State
+from jet.tools import host
+
+
+@pytest.mark.asyncio
+async def test_lane_status_only_checks_enabled_assignments(tmp_path, monkeypatch):
+    state = State(tmp_path / "config", tmp_path / "state")
+    local = state.add(target())
+    path = tmp_path / "jet.sock"
+    request = AsyncMock(return_value={"claims": {}})
+    monkeypatch.setattr(host, "request", request)
+    async with local_client(application(state, None, 3456, path), path) as client:
+        tools = [
+            {
+                "tool": {"kind": "lane", "name": "chrome_" + name},
+                "enabled": active,
+                "sessions": assigned,
+            }
+            for name, active, assigned in [
+                ("03", True, [str(local.session_id)]),
+                ("07", False, [str(local.session_id)]),
+                ("vault", True, []),
+            ]
+        ]
+        (await client.put("tools", json={"items": tools})).raise_for_status()
+        request.assert_not_awaited()
+        (await client.get(f"tools/{local.id}/lanes")).raise_for_status()
+        request.assert_awaited_once_with(local, "lanes", assigned=["chrome_03"])
 
 
 @pytest.mark.asyncio

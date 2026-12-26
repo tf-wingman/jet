@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..ssh import SshError
 from ..state import Conflict, State
 from . import host
-from .library import Library, Name, Store
+from .library import Lane, Library, Name, Store
 from .sync import pending, synchronize
 
 
@@ -67,6 +67,13 @@ def router(state: State):
     @api.get("/{target_id}/inventory")
     async def inventory(target_id: UUID):
         return await host.request(active(target_id), "inventory")
+
+    @api.get("/{target_id}/lanes")
+    async def lanes(target_id: UUID):
+        target = active(target_id)
+        tools = store.load().for_session(target.session_id)
+        assigned = [tool.name for tool in tools if isinstance(tool, Lane)]
+        return await host.request(target, "lanes", assigned=assigned)
 
     @api.get("/{target_id}/status")
     async def status(target_id: UUID):

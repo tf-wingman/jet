@@ -5,7 +5,25 @@ from unittest.mock import Mock
 
 import pytest
 
+from jet.tools import host_reader
 from jet.tools.lane import Lane, LaneError, command, proxy
+
+
+def test_lane_check_reports_counts_without_owners_or_page_details(monkeypatch):
+    data = {"sessions": {"private": {}}, "tabs": {"secret": {}}, "browser": None}
+    result = Mock(stdout=json.dumps(data))
+    run = Mock(side_effect=[result, OSError()])
+    monkeypatch.setattr(host_reader.subprocess, "run", run)
+    monkeypatch.setattr(host_reader.os, "access", lambda *args: True)
+    report = host_reader.lanes(["chrome_01", "invalid", "chrome_02", "chrome_isolated"])
+    assert report["claims"] == {
+        "chrome_01": {"sessions": 1, "tabs": 1, "exclusive": False},
+        "chrome_02": None,
+    }
+    assert [call.args[0] for call in run.call_args_list] == [
+        [host_reader.LANE_HELPER, "status", "01"],
+        [host_reader.LANE_HELPER, "status", "02"],
+    ]
 
 
 def pages(*ids):
