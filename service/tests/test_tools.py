@@ -1,0 +1,76 @@
+from uuid import uuid4
+
+import pytest
+from pydantic import ValidationError
+
+from jet.state import Conflict, State, Target
+from jet.tools.library import Assignment, Library, Server, Store
+
+MCP = {"kind": "mcp", "name": "docs", "url": "https://example.org/mcp"}
+
+
+def target(**changes):
+    return Target.model_validate(
+        {
+            "transport": "local",
+            "label": "Local",
+            "provider": "codex",
+            "id": uuid4(),
+            "session_id": uuid4(),
+            "hostname": "computer",
+            "account": "user",
+            "version": "1",
+            **changes,
+        }
+    )
+
+
+def test_tools_are_private_versioned_and_opt_in(tmp_path):
+    state = State(tmp_path / "jet", tmp_path / "state")
+    local = state.add(target())
+    store = Store(state)
+    draft = store.load()
+    assert draft.items == [] and not store.path.exists()
+    draft.items = [
+        Assignment(tool=MCP, sessions=[local.session_id]),
+        Assignment(tool={"kind": "lane", "name": "chrome_vault"}),
+        Assignment(
+            tool={"kind": "skill", "name": "test", "description": "Test", "body": "Run"},
+            enabled=False,
+            sessions=[local.session_id],
+        ),
+    ]
+    assert store.save(draft).revision == 1
+    assert store.path.stat().st_mode & 0o777 == 0o600
+    assert store.load().for_session(local.session_id) == [Server(**MCP)]
+    assert not store.load().for_session(uuid4())
+    with pytest.raises(Conflict):
+        store.save(draft)
+    with pytest.raises(ValueError, match="directly connected"):
+        store.save(Library(revision=1, items=[Assignment(tool=MCP, sessions=[uuid4()])]))
+    assert store.load().revision == 1
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"name": "../x"},
+        {"argv": ["echo"]},
+        {"url": "http://example.org"},
+        {"url": "https://user:key@example.org"},
+        {"url": "https://example.org/?key=v"},
+        {"url": "", "argv": [""]},
+        {"env": {"KEY": "test"}},
+        {"password": "no"},
+    ],
+)
+def test_invalid_mcp(changes):
+    with pytest.raises(ValidationError):
+        Server.model_validate({**MCP, **changes})
+
+
+def test_lane_and_name_validation():
+    with pytest.raises(ValidationError):
+        Assignment(tool={"kind": "lane", "name": "chrome_10"})
+    with pytest.raises(ValidationError):
+        Library(items=[Assignment(tool=MCP)] * 2)
