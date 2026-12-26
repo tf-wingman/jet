@@ -1,5 +1,6 @@
 import os
 import pwd
+from uuid import uuid4
 
 import pytest
 from test_sharing import local_client
@@ -45,6 +46,53 @@ async def test_refuse_wrong_account_or_paired_target(session, tmp_path):
                 session.model_copy(update=changes), "credentials", name="x", value="x"
             )
     assert not (tmp_path / ".local/state/jet/tools").exists()
+
+
+@pytest.mark.asyncio
+async def test_sync_distributes_assigned_skills_and_cleans_removals(session, tmp_path):
+    state = State(tmp_path / "config", tmp_path / "state")
+    state.add(session)
+    path = tmp_path / "jet.sock"
+    route = f"tools/{session.id}"
+    root = tmp_path / ".local/state/jet/tools" / str(session.session_id)
+    items = [
+        {
+            "tool": {
+                "kind": "skill",
+                "name": "review",
+                "description": "Review: changes",
+                "body": "Review the diff.",
+            }
+        },
+        {"tool": {"kind": "mcp", "name": "docs", "argv": ["docs"], "env": {"TOKEN": "secret"}}},
+    ]
+    for item in items:
+        item["sessions"] = [str(session.session_id)]
+    items.append({"tool": {"kind": "lane", "name": "chrome_vault"}})
+    async with local_client(application(state, None, 3456, path), path) as client:
+        draft = (await client.put("tools", json={"items": items})).raise_for_status().json()
+        assert not (await client.get(route + "/status")).json()["current"]
+        assert not root.exists()
+        synced = (await client.post(route + "/sync")).raise_for_status().json()
+        assert synced["current"] and synced["assigned"] == ["review", "docs"]
+        assert synced["missing"] == ["secret"]
+        assert (root / "gateway.py").is_file()
+        skill = root / "skills/review/SKILL.md"
+        assert 'description: "Review: changes"' in skill.read_text()
+        assert "chrome_vault" not in (root / "profile.json").read_text()
+        modified = skill.stat().st_mtime_ns
+        await client.post(route + "/sync")
+        assert skill.stat().st_mtime_ns == modified
+        await client.put(route + "/credentials/secret", json={"value": "private"})
+        assert not (await client.get(route + "/status")).json()["missing"]
+        assert "private" not in (root / "profile.json").read_text()
+        draft["items"] = []
+        (await client.put("tools", json=draft)).raise_for_status()
+        assert not (await client.get(route + "/status")).json()["current"]
+        (await client.post(route + "/sync")).raise_for_status()
+        assert not skill.exists()
+        assert (root / "credentials/secret").read_text() == "private"
+        assert (await client.post(f"tools/{uuid4()}/sync")).status_code == 404
 
 
 @pytest.mark.asyncio

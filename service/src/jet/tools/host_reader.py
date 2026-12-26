@@ -1,5 +1,6 @@
 """Runs on a Jet session host under Python 3.9+, with no installed Jet package."""
 
+import fcntl
 import json
 import os
 import pwd
@@ -125,6 +126,54 @@ def inventory(provider):
     }
 
 
+def skill_file(root, name):
+    if not re.fullmatch("[a-z][a-z0-9_-]{0,47}", name):
+        raise ValueError("Invalid skill name.")
+    directory = root / "skills" / name
+    private_directory(directory.parent)
+    private_directory(directory)
+    return directory / "SKILL.md"
+
+
+def install(root, request):
+    profile = request["profile"]
+    private_directory(root.parent)
+    private_directory(root)
+    with (root / ".sync.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        manifest = root / "profile.json"
+        previous = json.loads(manifest.read_text()) if manifest.is_file() else {}
+        for name, source in request["scripts"].items():
+            if name not in ("gateway.py", "lane.py"):
+                raise ValueError("Unknown component.")
+            path = root / name
+            if path.is_symlink() or not path.is_file() or path.read_text() != source:
+                write_file(path, source)
+        skills = set()
+        for tool in profile["tools"]:
+            if tool["kind"] == "skill":
+                skills.add(tool["name"])
+                path = skill_file(root, tool["name"])
+                description = json.dumps(tool["description"], ensure_ascii=False)
+                text = f"---\nname: {tool['name']}\ndescription: {description}\n---\n\n{tool['body']}\n"
+                if path.is_symlink() or not path.is_file() or path.read_text() != text:
+                    write_file(path, text)
+        for old in previous.get("tools", []):
+            if old["kind"] == "skill" and old["name"] not in skills:
+                path = skill_file(root, old["name"])
+                path.unlink(missing_ok=True)
+                if not any(path.parent.iterdir()):
+                    path.parent.rmdir()
+        if profile != previous:
+            write_file(manifest, json.dumps(profile))
+    return {
+        "root": str(root),
+        "python": sys.executable,
+        "digest": profile["digest"],
+        **credentials(root, {}),
+    }
+
+
 def main(provider):
     state = Path.home() / ".local/state/jet"
     session = (state / "session-ids" / provider).read_text().strip()
@@ -137,6 +186,12 @@ def main(provider):
         result = credentials(root, request)
     elif request["action"] == "inventory":
         result = inventory(provider)
+    elif request["action"] == "sync":
+        result = install(root, request)
+    elif request["action"] == "status":
+        path = root / "profile.json"
+        digest = json.loads(path.read_text()).get("digest") if path.is_file() else None
+        result = {"digest": digest, **credentials(root, {})}
     else:
         raise ValueError("Unknown operation.")
     print(json.dumps(result))

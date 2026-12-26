@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..state import State
 from . import host
 from .library import Library, Name, Store
+from .sync import synchronize
 
 
 class Credential(BaseModel):
@@ -40,6 +41,14 @@ def router(state: State):
     @api.get("/{target_id}/inventory")
     async def inventory(target_id: UUID):
         return await host.request(active(target_id), "inventory")
+
+    @api.get("/{target_id}/status")
+    async def status(target_id: UUID):
+        return await synchronize(store.load(), active(target_id), inspect=True)
+
+    @api.post("/{target_id}/sync")
+    async def sync(target_id: UUID):
+        return await synchronize(store.load(), active(target_id))
 
     @api.put("/{target_id}/credentials/{name}")
     async def write(target_id: UUID, name: Name, secret: Credential):
