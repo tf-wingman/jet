@@ -2,7 +2,10 @@
 
 import json
 import os
+import signal
 import subprocess
+import sys
+from contextlib import suppress
 from uuid import uuid4
 
 HELPER = "/usr/local/bin/chrome-lane"
@@ -47,7 +50,7 @@ def command(lane):
         argv.extend(["--isolated", "--executable-path=/usr/bin/chromium"])
     else:
         port = 9221 if lane == "vault" else 9221 + int(lane)
-        argv.append(f"--browser-url=http://127.0.0.1:{port}")
+        argv.extend([f"--browser-url=http://127.0.0.1:{port}", "--experimental-structured-content"])
     return [*argv, "--no-usage-statistics", "--no-performance-crux"]
 
 
@@ -132,3 +135,87 @@ class Lane:
             del self.owned[page]
             self.helper("release-tab", target)
         return reply
+
+
+def proxy(lane, child, requests, emit):
+    """Serialize page selection and related calls through one MCP process."""
+
+    def exchange(message):
+        print(json.dumps(message), file=child.stdin, flush=True)
+        if "id" not in message or "method" not in message:
+            return None
+        for line in child.stdout:
+            reply = json.loads(line)
+            if reply.get("id") == message["id"] and "method" not in reply:
+                return reply
+            if "id" not in reply:
+                emit(reply)
+        raise OSError("Chrome MCP disconnected.")
+
+    def call(name, args):
+        return exchange(
+            {
+                "jsonrpc": "2.0",
+                "id": str(uuid4()),
+                "method": "tools/call",
+                "params": {"name": name, "arguments": args},
+            }
+        )
+
+    for line in requests:
+        message = json.loads(line)
+        method = message.get("method")
+        if method == "tools/call":
+            params = message["params"]
+            try:
+                reply = lane.call(params["name"], params.get("arguments", {}), call)
+            except LaneError as error:
+                reply = {
+                    "jsonrpc": "2.0",
+                    "result": {"isError": True, "content": [{"type": "text", "text": str(error)}]},
+                }
+            reply["id"] = message["id"]
+        else:
+            reply = exchange(message)
+            if method == "tools/list" and reply and "result" in reply:
+                tools = reply["result"]["tools"]
+                reply["result"]["tools"] = [
+                    tool
+                    for tool in tools
+                    if tool["name"] in PAGE_TOOLS | {"new_page", "list_pages"}
+                ]
+        if reply:
+            emit(reply)
+
+
+def run(name):
+    argv = command(name)
+    if name == "isolated":
+        os.execvp(argv[0], argv)
+    lane = Lane(name)
+
+    def shutdown(*_):
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, shutdown)
+    child = subprocess.Popen(
+        argv,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        start_new_session=True,
+    )
+    try:
+        proxy(lane, child, sys.stdin, lambda reply: print(json.dumps(reply), flush=True))
+    finally:
+        with suppress(ProcessLookupError):
+            os.killpg(child.pid, signal.SIGTERM)
+        try:
+            child.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            with suppress(ProcessLookupError):
+                os.killpg(child.pid, signal.SIGKILL)
+            child.wait()
+        with suppress(LaneError):
+            lane.release()

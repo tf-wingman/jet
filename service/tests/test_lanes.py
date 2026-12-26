@@ -1,8 +1,11 @@
+import json
+import subprocess
+import sys
 from unittest.mock import Mock
 
 import pytest
 
-from jet.tools.lane import Lane, LaneError, command
+from jet.tools.lane import Lane, LaneError, command, proxy
 
 
 def pages(*ids):
@@ -19,6 +22,7 @@ def pages(*ids):
 
 
 def test_lane_mappings():
+    assert "--experimental-structured-content" in command("01")
     assert "--browser-url=http://127.0.0.1:9222" in command("01")
     assert "--browser-url=http://127.0.0.1:9230" in command("09")
     assert "--browser-url=http://127.0.0.1:9221" in command("vault")
@@ -71,3 +75,34 @@ def test_fail_closed_on_ambiguous_tabs():
     with pytest.raises(LaneError, match="identify"):
         lane.call("new_page", {}, Mock(side_effect=[pages(1), pages(1, 2)]))
     assert not lane.owned
+
+
+def test_lane_gateway_lazy_start_and_routing():
+    lane = Lane("01")
+    lane.helper = Mock(return_value=[])
+    requests = [
+        {"id": 1, "method": "tools/list"},
+        {"id": 2, "method": "tools/call", "params": {"name": "click"}},
+        {"id": 3, "method": "tools/call", "params": {"name": "list_pages"}},
+    ]
+    results = []
+    program = """
+import json, sys
+for line in sys.stdin:
+    message = json.loads(line)
+    if message["method"] == "tools/list":
+        result = {"tools": [{"name":"performance_start_trace"}, {"name":"new_page"}]}
+    else:
+        assert message["params"]["name"] == "list_pages"
+        result = {"structuredContent":{"pages":[]}}
+    print(json.dumps({"id":message["id"],"result":result}), flush=True)
+"""
+    with subprocess.Popen(
+        [sys.executable, "-c", program], text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    ) as process:
+        proxy(lane, process, [json.dumps(requests[0])], results.append)
+        lane.helper.assert_not_called()
+        proxy(lane, process, map(json.dumps, requests[1:]), results.append)
+    assert results[0]["result"]["tools"] == [{"name": "new_page"}]
+    assert results[1]["result"]["isError"]
+    assert [reply["id"] for reply in results] == [1, 2, 3]

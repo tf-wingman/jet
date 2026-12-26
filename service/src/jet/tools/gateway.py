@@ -118,6 +118,11 @@ def start(root, name):
     # Resolve at start so a removed assignment cannot be restarted from stale provider config.
     profile = json.loads((root / "profile.json").read_text(encoding="utf-8"))
     tool = next(item for item in profile["tools"] if item["name"] == name)
+    if tool["kind"] == "lane":
+        sys.path.insert(0, str(root))
+        import lane
+
+        return lane.run(name.removeprefix("chrome_"))
     if tool["kind"] != "mcp":
         raise ValueError("Unknown tool.")
     if tool["url"]:
