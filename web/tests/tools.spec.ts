@@ -121,6 +121,31 @@ test("saves and deletes a write-only credential for the current host", async ({
   await expect(page.getByText(/No credentials/)).toBeVisible();
 });
 
+test("reads inventory only when requested", async ({ page }) => {
+  await tools(page);
+  let reads = 0;
+  await page.route("**/api/v1/tools/one/*", (route) => {
+    if (route.request().url().endsWith("/inventory")) {
+      reads++;
+      return route.fulfill({
+        json: {
+          items: [{ kind: "lane", name: "chrome_02", enabled: true }],
+          lane_helper: true,
+        },
+      });
+    }
+    return route.fulfill({
+      json: { current: true, assigned: [], missing: [], credentials: [] },
+    });
+  });
+  await page.getByRole("button", { name: "Sessions" }).click();
+  await expect(page.getByText("No profile yet")).toBeVisible();
+  expect(reads).toBe(0);
+  await page.getByRole("button", { name: "Discover tools" }).click();
+  await expect(page.getByText("chrome_02")).toBeVisible();
+  expect(reads).toBe(1);
+});
+
 test("reviews a Jet plugin manifest before installation", async ({ page }) => {
   const items = await tools(page);
   await page.getByRole("button", { name: "Add tool" }).click();

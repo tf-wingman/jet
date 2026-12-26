@@ -5,6 +5,7 @@ import { ErrorNotice } from "@jet/ui";
 import { sessionName, sshApi, write, type Target } from "../ssh-api";
 import { eligible } from "./types";
 import { Credentials } from "./credentials";
+import { Inventory } from "./inventory";
 
 type Status = {
   current: boolean;
@@ -86,6 +87,7 @@ function Profile({ target }: { target: Target }) {
           />
         </>
       )}
+      <Inventory base={base} />
     </>
   );
 }
