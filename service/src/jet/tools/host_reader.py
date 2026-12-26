@@ -7,9 +7,11 @@ import os
 import pwd
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 
 LANE_HELPER = "/usr/local/bin/chrome-lane"
@@ -79,12 +81,48 @@ def native_config(provider, base):
     return {}
 
 
-def inventory(provider):
+def provider_root(provider):
     home = Path.home()
     if provider == "codex":
-        base = Path(os.environ.get("CODEX_HOME", home / ".codex"))
-    else:
-        base = Path(os.environ.get("XDG_CONFIG_HOME", home / ".config")) / "opencode"
+        return Path(os.environ.get("CODEX_HOME", home / ".codex"))
+    return Path(os.environ.get("XDG_CONFIG_HOME", home / ".config")) / "opencode"
+
+
+def skill_roots(provider):
+    return (provider_root(provider), Path.home() / ".agents")
+
+
+def read_skill(provider, name):
+    """Read one explicitly selected SKILL.md. Do not follow links or process references."""
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", name):
+        return None
+    limit = 320 * 1024
+    for root in skill_roots(provider):
+        try:
+            with ExitStack() as stack:
+                directory = None
+                for part in (root, "skills", name):
+                    directory = os.open(
+                        part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory
+                    )
+                    stack.callback(os.close, directory)
+                fd = os.open(
+                    "SKILL.md", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory
+                )
+                with os.fdopen(fd, "rb") as stream:
+                    if not stat.S_ISREG(os.fstat(fd).st_mode):
+                        return None
+                    payload = stream.read(limit + 1)
+                    return payload.decode("utf-8-sig") if len(payload) <= limit else None
+        except FileNotFoundError:
+            continue
+        except (OSError, UnicodeError):
+            return None
+    return None
+
+
+def inventory(provider):
+    base = provider_root(provider)
     warning = None
     try:
         config = native_config(provider, base)
@@ -129,8 +167,8 @@ def inventory(provider):
                 name,
                 enabled,
             )
-    for parent in [base / "skills", home / ".agents/skills"]:
-        for skill in parent.glob("*/SKILL.md"):
+    for root in skill_roots(provider):
+        for skill in (root / "skills").glob("*/SKILL.md"):
             if not skill.parent.name.startswith(".") and skill.is_file():
                 add("skill", skill.parent.name)
     return {
@@ -288,6 +326,8 @@ def main(provider):
         result = credentials(root, request)
     elif request["action"] == "inventory":
         result = inventory(provider)
+    elif request["action"] == "skill":
+        result = {"content": read_skill(provider, request["name"])}
     elif request["action"] == "lanes":
         result = lanes(request["assigned"])
     elif request["action"] == "sync":

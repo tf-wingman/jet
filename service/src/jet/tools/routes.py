@@ -68,6 +68,15 @@ def router(state: State):
     async def inventory(target_id: UUID):
         return await host.request(active(target_id), "inventory")
 
+    @api.get("/{target_id}/inventory/skills/{name}")
+    async def skill(target_id: UUID, name: str):
+        result = await host.request(active(target_id), "skill", name=name)
+        if result["content"] is None:
+            raise HTTPException(
+                422, "Choose a regular UTF-8 SKILL.md up to 320 KB or load a file from this device."
+            )
+        return result
+
     @api.get("/{target_id}/lanes")
     async def lanes(target_id: UUID):
         target = active(target_id)

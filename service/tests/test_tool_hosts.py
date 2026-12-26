@@ -351,7 +351,40 @@ enabled = true
     ]
     assert "secret" not in str(inventory)
     assert path.read_text() == data
+    assert await host.request(session, "skill", name="test") == {"content": "secret skill text"}
     assert not (tmp_path / ".local/state/jet/tools").exists()
+
+
+@pytest.mark.asyncio
+async def test_review_one_discovered_skill_without_reading_links_or_writing_a_profile(
+    session, tmp_path, monkeypatch
+):
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    skill = tmp_path / ".agents/skills/review/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    text = "---\nname: review\ndescription: Test\n---\nReview changes."
+    skill.write_text(text)
+    linked = tmp_path / ".codex/skills/linked"
+    linked.mkdir(parents=True)
+    (linked / "SKILL.md").symlink_to(skill)
+    (linked.parent / "other").symlink_to(skill.parent)
+    large = linked.parent / "large"
+    large.mkdir()
+    (large / "SKILL.md").write_text("x" * (320 * 1024 + 1))
+    state = State(tmp_path / "config", tmp_path / "state")
+    state.add(session)
+    path = tmp_path / "jet.sock"
+    base = f"tools/{session.id}/inventory/skills/"
+    async with local_client(application(state, None, 3456, path), path) as client:
+        result = await client.get(base + "review")
+        assert result.raise_for_status().json() == {"content": text}
+        assert result.headers["cache-control"] == "no-store"
+        for name in ("linked", "other", "large", "unknown", ".private"):
+            assert (await client.get(base + name)).status_code == 422
+        assert (await host.request(session, "skill", name="../review"))["content"] is None
+        assert not Store(state).load().items
+        assert skill.read_text() == text
+        assert not (tmp_path / ".local/state/jet/tools").exists()
 
 
 @pytest.mark.asyncio
