@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import pwd
+from contextlib import nullcontext
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -11,6 +12,7 @@ from test_tools import target
 
 from jet.connectors.codex.client import Codex
 from jet.connectors.opencode.client import OpenCode
+from jet.runtime import Runtime
 from jet.server import application
 from jet.state import Conflict, State
 from jet.tools import host
@@ -49,6 +51,30 @@ async def test_codex_injects_per_connection_overrides_and_checks_credentials(ses
         assert "mcp_servers.jet-docs" in call.args[1]["config"]
         assert "private" not in str(call)
     assert Codex(None).jet_tools == {}
+
+
+@pytest.mark.asyncio
+async def test_fork_and_compact_apply_tools_to_persistent_codex_threads(session, tmp_path):
+    state = State(tmp_path / "config", tmp_path / "state")
+    state.add(session)
+    runtime = Runtime(state)
+    remote = Codex(None)
+    runtime.remote = lambda _: nullcontext(remote)
+    item = Assignment(tool={"kind": "lane", "name": "chrome_02"}, sessions=[session.session_id])
+    Store(state).save(Library(items=[item]))
+    remote.rename = AsyncMock()
+    remote.call = AsyncMock(return_value={"thread": {"id": "child", "cwd": "/work"}})
+    await runtime.command(session, "parent", uuid4(), "fork")
+    fork = remote.call.await_args.args[1]
+    assert "mcp_servers.jet-chrome_02" in fork["config"]
+    remote.jet_tools = {}
+    remote.read_thread = AsyncMock(
+        return_value={"id": "parent", "cwd": "/work", "status": {"type": "idle"}}
+    )
+    remote.resume = AsyncMock()
+    await runtime.command(session, "parent", uuid4(), "compact")
+    remote.resume.assert_awaited_once_with("parent", "/work")
+    assert remote.jet_tools == fork["config"]
 
 
 @pytest.mark.asyncio

@@ -243,8 +243,6 @@ class Runtime:
         # Side questions never enter the main conversation or the on-disk journal.
         if name == "btw":
             async with self.remote(target) as remote:
-                if name == "fork":
-                    await configure_tools(self.state, target, remote)
                 result = await target.connector.command(remote, thread, name, text, key)
             if not result["answer"].strip():
                 raise Conflict("The coding tool returned an empty answer.")
@@ -261,6 +259,8 @@ class Runtime:
             if name == "compact" and self.active_turn(target, thread):
                 raise Conflict("Wait for this turn to finish before compacting.")
             async with self.remote(target) as remote:
+                if name in ("fork", "compact"):
+                    await configure_tools(self.state, target, remote)
                 result = await target.connector.command(remote, thread, name, text, key)
         except (Conflict, ConnectorError, ssh.SshError) as error:
             uncertain = isinstance(error, ConnectorError) and error.status >= 500
