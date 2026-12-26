@@ -486,7 +486,18 @@ def application(
         async def web(route: str):
             if route.startswith("api/"):
                 raise HTTPException(404)
-            return FileResponse(assets / "index.html")
+            # Only the full workspace embeds external pages. A site in the
+            # browser pane has its own document policy and no Jet credentials.
+            policy = (
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                "base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'; "
+                f"connect-src 'self' ws://127.0.0.1:{port} ws://localhost:{port}; "
+            )
+            if route.startswith("panels/"):
+                policy += "img-src 'self' data:; frame-src 'none'"
+            else:
+                policy += "img-src 'self' data: http: https:; frame-src 'self' http: https:"
+            return FileResponse(assets / "index.html", headers={"Content-Security-Policy": policy})
 
     return app
 

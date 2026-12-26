@@ -38,6 +38,15 @@ async def test_one_use_desktop_login_routes_to_fixed_panel_and_resolves_native_r
             ticket = (await desktop.post("login" + query)).raise_for_status().json()["url"]
             opened = await web.get(ticket)
             assert opened.status_code == 303 and opened.headers["location"] == location
+            page = await web.get(opened.next_request.url)
+            policy = page.raise_for_status().headers["content-security-policy"]
+            assert "script-src 'self';" in policy
+            assert "ws://127.0.0.1:3355" in policy
+            assert "frame-ancestors 'none'" in policy
+            if query:
+                assert "frame-src 'none'" in policy
+            else:
+                assert "frame-src 'self' http: https:" in policy
             assert (await web.get(ticket)).status_code == 403
         assert (await desktop.post("login?panel=https://example.org")).status_code == 422
         assert (await desktop.post("login?panel=terminal")).status_code == 404
