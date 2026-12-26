@@ -32,6 +32,12 @@ export function Editor({ item, busy, error, close, save }: Props) {
       .filter(
         (target) => kind !== "provider" || target.provider === provider,
       ) ?? [];
+  const unavailable = targets.data
+    ? item.sessions.filter(
+        (id) =>
+          !targets.data.items.some((t) => eligible(t) && t.session_id === id),
+      )
+    : [];
   function submit(form: HTMLFormElement) {
     const data = new FormData(form);
     const name = String(data.get("name") || "").trim();
@@ -262,6 +268,23 @@ export function Editor({ item, busy, error, close, save }: Props) {
                 {sessionName(target)}
               </label>
             ))}
+            {unavailable.map((id) => (
+              <label key={id}>
+                <input
+                  type="checkbox"
+                  name="session"
+                  value={id}
+                  defaultChecked
+                />
+                Unavailable session · {id.slice(0, 8)}
+              </label>
+            ))}
+            {!!unavailable.length && (
+              <small>
+                Reconnect unavailable sessions or uncheck them before changing
+                the definition.
+              </small>
+            )}
           </fieldset>
           {problem && <p role="alert">{problem}</p>}
           {error && <p role="alert">{error.message}</p>}

@@ -251,6 +251,18 @@ test("filters and disables an assignment without losing its session scope", asyn
   await page.getByRole("switch", { name: "Enable chrome_01" }).click();
   await expect(page.getByText("Disabled", { exact: true })).toBeVisible();
   expect(items[0]).toMatchObject({ enabled: false, sessions: ["one"] });
+  const edit = page.getByRole("button", { name: "Edit chrome_01" });
+  await edit.click();
+  const old = page.getByRole("checkbox", { name: /Unavailable session/ });
+  await expect(old).toBeChecked();
+  await page.getByRole("button", { name: "Save tool" }).click();
+  await expect(old).toHaveCount(0);
+  expect(items[0].sessions).toEqual(["one"]);
+  await edit.click();
+  await old.uncheck();
+  await page.getByRole("button", { name: "Save tool" }).click();
+  await expect(old).toHaveCount(0);
+  expect(items[0].sessions).toEqual([]);
   await page.getByRole("button", { name: "Edit chrome_01" }).click();
   await page.getByRole("button", { name: "Remove" }).click();
   await page.getByRole("button", { name: "Confirm removal" }).click();
