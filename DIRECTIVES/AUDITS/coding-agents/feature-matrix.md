@@ -26,7 +26,7 @@ This is a source and documentation review. It does not measure reliability.
 
 ## Jet implementation status
 
-The Jet column reflects the code at `e9c6dcf`. The other four columns
+The Jet column reflects the code at `11bc7fc`. The other four columns
 retain the original research ratings. The 41 rows include ideas outside
 Jet's immediate scope. [Routing tests](../../../service/tests/test_sharing.py)
 cover failover and recovery in isolated environments. Testing across
@@ -34,10 +34,16 @@ physical machines on separate networks remains open.
 
 | Jet status | Meaning | Count |
 | :---: | --- | ---: |
-| 🟢 | Implemented in Jet | 12 |
-| 🟡 | Partially implemented | 13 |
-| ⚪ | No Jet implementation | 13 |
-| 🔵 | Managed by the underlying coding tool | 3 |
+| 🟢 | Implemented in Jet | 14 |
+| 🟡 | Partially implemented | 14 |
+| ⚪ | No Jet implementation | 11 |
+| 🔵 | Managed by the underlying coding tool | 2 |
+
+**19** includes an [interactive shell](../../../README.md#terminal-and-browser)
+in desktop and web conversations over local or direct SSH connections.
+**35** includes [Jet Tools](../../../service/src/jet/tools/README.md) for MCP
+servers, credentials, browser lanes, skills, native plugin overrides and
+Jet plugin manifests. Provider configuration files stay intact.
 
 ### What partial support covers
 
@@ -55,6 +61,9 @@ physical machines on separate networks remains open.
   File editing, worktree management, dedicated build and test controls and
   pull request review remain open. Static HTML previews do not count as
   interactive artifacts in **18**.
+- **22** — Desktop embeds a private WebKit browser. The web app offers an
+  isolated preview for sites that allow embedding. Selecting elements and
+  sending visual feedback from these panes to an agent remain open.
 - **25, 27** — Users can start independent turns concurrently and send
   prompts directly to remote sessions. Jet leaves coordination and
   agent-to-agent delegation outside this phase.
@@ -101,10 +110,10 @@ exactly-once execution across independent servers.
 | 16 | Conversation handoff between coding tools | ◐ Import recent chats | ◐ Codex transfer plugin | ◐ Claude Agent history sync | — | ⚪ |
 | 17 | Search across sessions | ✓ Chat search | ✓ Session picker | ✓ Cross-server search | ✓ Full-text Agent View | 🟡 |
 | 18 | Interactive HTML artifacts | ✓ Interactive file preview | ✓ Published interactive pages | β HTML apps and browser preview | ✓ Inline and side-panel widgets | ⚪ |
-| 19 | Integrated terminal | ✓ | ✓ | ✓ | ✓ | ⚪ |
+| 19 | Integrated terminal | ✓ | ✓ | ✓ | ✓ | 🟢 |
 | 20 | File explorer and editor | ◐ Preview and annotation | ✓ File editor | ◐ Tree and file viewer | ✓ Editor and files | 🟡 |
 | 21 | Git integration, diffs and worktrees | ✓ | ✓ | ✓ | ✓ | 🟡 |
-| 22 | Embedded browser and visual feedback | ✓ | ✓ | ✓ | ✓ | ⚪ |
+| 22 | Embedded browser and visual feedback | ✓ | ✓ | ✓ | ✓ | 🟡 |
 | 23 | Build, test and pull request review | ✓ | ✓ | ✓ | ✓ | 🟡 |
 | 24 | Account management and usage tracking | ✓ | ✓ | ✓ | ✓ | 🔵 |
 
@@ -139,7 +148,7 @@ and reviewing PRs, including through a supported integration.
 | 32 | Intelligent workload distribution | ◐ Specialist selection | ◐ Workers claim ready tasks | ◐ Specialist selection | ◐ Coordinator and stall monitor | ⚪ |
 | 33 | Persistent memory | ✓ Memories | ✓ Auto memory | β Shared home memory | ◐ `/learn` saves rules | 🔵 |
 | 34 | Scheduled tasks and automations | ✓ Automations | ✓ Scheduled tasks | ✓ Automations | ✓ Automations and schedules | ⚪ |
-| 35 | MCP and plugins | ✓ | ✓ | ✓ | ✓ | 🔵 |
+| 35 | MCP and plugins | ✓ | ✓ | ✓ | ✓ | 🟢 |
 
 **27** asks whether an agent can assign a job to a specific independent
 Session on another host. Opening a remote workspace or running one command
