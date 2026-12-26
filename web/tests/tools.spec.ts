@@ -9,6 +9,7 @@ const target = {
   account: "dev",
   hostname: "atlas",
   transport: "local",
+  direct: true,
 };
 
 async function tools(page: import("@playwright/test").Page) {
@@ -20,7 +21,13 @@ async function tools(page: import("@playwright/test").Page) {
         json: {
           items: [
             target,
-            { ...target, id: "other", account: "visitor", transport: "paired" },
+            {
+              ...target,
+              id: "other",
+              account: "visitor",
+              transport: "paired",
+              direct: false,
+            },
           ],
         },
       });

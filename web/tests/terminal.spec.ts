@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-async function workspace(page: import("@playwright/test").Page) {
+async function workspace(page: import("@playwright/test").Page, direct = true) {
   const thread = {
     id: "native",
     target: "one",
@@ -17,6 +17,7 @@ async function workspace(page: import("@playwright/test").Page) {
               id: "one",
               provider: "codex",
               session_id: "s1",
+              direct,
               hostname: "dev",
               account: "test",
               transport: "local",
@@ -67,6 +68,19 @@ test("browser preview rejects unsafe URLs and isolates embedded sites", async ({
   );
   await page.getByRole("button", { name: "Close browser" }).click();
   await expect(page.locator("iframe")).toHaveCount(0);
+});
+
+test("threads without a direct login cannot open a shell", async ({ page }) => {
+  await workspace(page, false);
+  await page.goto("./threads/one/native");
+  await expect(
+    page.getByRole("button", { name: "Toggle browser" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Toggle terminal" }),
+  ).toHaveCount(0);
+  await page.keyboard.press("Control+Backquote");
+  await expect(page.locator(".xterm")).toHaveCount(0);
 });
 
 test("a thread can hide and resize its shell without reconnecting", async ({

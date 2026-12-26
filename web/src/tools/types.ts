@@ -40,7 +40,7 @@ export const kinds = {
 
 export function eligible(target: Target) {
   return (
-    target.transport !== "paired" &&
+    target.direct === true &&
     !!target.session_id &&
     (target.provider === "codex" || target.provider === "opencode")
   );

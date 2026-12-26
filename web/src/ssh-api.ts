@@ -14,6 +14,7 @@ export type Target = {
   label: string;
   alias: string;
   session_id: string;
+  direct?: boolean;
   transport: "local" | "ssh" | "paired";
   ssh_host?: string | null;
   servers: string[];

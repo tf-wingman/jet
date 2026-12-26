@@ -77,7 +77,7 @@ function useThreadRecovery(
 
 export default function Conversation({ target, id, preferences }: { target: Target; id: string; preferences: () => void }) {
   const path = threadPath(target.id, id);
-  const terminal = useTerminal(path, target.transport !== "paired" && !!target.session_id);
+  const terminal = useTerminal(path, target.direct === true);
   const navigate = useNavigate();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [file, setFile] = useState<string>();
