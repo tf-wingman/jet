@@ -38,11 +38,18 @@ impl Browser {
         widget.add_css_class("file-preview");
         let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         toolbar.add_css_class("session-header");
+        let back = inbox::icon_button("go-previous-symbolic", "Back");
+        let forward = inbox::icon_button("go-next-symbolic", "Forward");
+        let reload = inbox::icon_button("view-refresh-symbolic", "Reload page");
+        for button in [&back, &forward, &reload] {
+            button.set_sensitive(false);
+            toolbar.append(button);
+        }
         let entry = gtk::Entry::builder()
             .hexpand(true)
             .placeholder_text("Web address")
             .input_purpose(gtk::InputPurpose::Url)
-            .primary_icon_name("web-browser-symbolic")
+            .width_chars(8)
             .build();
         entry.update_property(&[gtk::accessible::Property::Label("Web address")]);
         let close = inbox::icon_button("window-close-symbolic", "Close browser");
@@ -67,6 +74,60 @@ impl Browser {
             .build();
         panels::restrict_navigation(&view, web_page);
         widget.append(&view);
+        let page = view.downgrade();
+        back.connect_clicked(move |_| {
+            if let Some(page) = page.upgrade() {
+                page.go_back();
+            }
+        });
+        let page = view.downgrade();
+        forward.connect_clicked(move |_| {
+            if let Some(page) = page.upgrade() {
+                page.go_forward();
+            }
+        });
+        let page = view.downgrade();
+        reload.connect_clicked(move |_| {
+            if let Some(page) = page.upgrade() {
+                if page.is_loading() {
+                    page.stop_loading();
+                } else {
+                    page.reload();
+                }
+            }
+        });
+        let message = note.clone();
+        view.connect_load_changed(move |page, event| {
+            if event == webkit6::LoadEvent::Started {
+                message.set_visible(false);
+            }
+            back.set_sensitive(page.can_go_back());
+            forward.set_sensitive(page.can_go_forward());
+            reload.set_sensitive(true);
+            let (icon, label) = if page.is_loading() {
+                ("process-stop-symbolic", "Stop loading")
+            } else {
+                ("view-refresh-symbolic", "Reload page")
+            };
+            reload.set_icon_name(icon);
+            reload.set_tooltip_text(Some(label));
+            reload.update_property(&[gtk::accessible::Property::Label(label)]);
+        });
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let field = entry.downgrade();
+        keys.connect_key_pressed(move |_, key, _, modifiers| {
+            if key == gtk::gdk::Key::l
+                && modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                && let Some(field) = field.upgrade()
+            {
+                field.grab_focus();
+                field.select_region(0, -1);
+                return gtk::glib::Propagation::Stop;
+            }
+            gtk::glib::Propagation::Proceed
+        });
+        widget.add_controller(keys);
         let page = view.downgrade();
         let message = note.clone();
         entry.connect_activate(move |entry| {
@@ -114,6 +175,10 @@ mod tests {
     fn browser_runs_site_scripts_in_a_separate_session() {
         adw::init().unwrap();
         let browser = Browser::new();
+        let toolbar = browser.widget.first_child().unwrap();
+        let back = toolbar.first_child().unwrap();
+        let reload = back.next_sibling().unwrap().next_sibling().unwrap();
+        assert!(!reload.is_sensitive());
         let view = browser
             .widget
             .last_child()
@@ -135,6 +200,8 @@ mod tests {
         }
         assert_eq!(view.title().as_deref(), Some("Interactive"));
         assert_eq!(browser.entry.text(), "https://example.com/");
+        assert!(!back.is_sensitive());
+        assert!(reload.is_sensitive());
     }
 
     #[test]
