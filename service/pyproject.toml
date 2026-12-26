@@ -33,6 +33,7 @@ line-length = 100
 [tool.ruff.per-file-target-version]
 # These scripts run under the SSH host's Python, outside Jet's environment.
 "src/jet/**/*_reader.py" = "py39"
+"src/jet/tools/gateway.py" = "py39"
 
 [tool.pytest.ini_options]
 asyncio_default_fixture_loop_scope = "function"
