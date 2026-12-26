@@ -267,6 +267,20 @@ async def test_sync_distributes_assigned_skills_and_cleans_removals(session, tmp
         modified = skill.stat().st_mtime_ns
         await client.post(route + "/sync")
         assert skill.stat().st_mtime_ns == modified
+        for component in (skill, root / "gateway.py"):
+            component.unlink()
+            check = (await client.get(route + "/status")).raise_for_status().json()
+            assert not check["current"] and not check["launcher"]
+            assert not component.exists()
+            (await client.post(route + "/sync")).raise_for_status()
+            assert component.is_file()
+            assert (await client.get(route + "/status")).json()["current"]
+        skill.chmod(0o644)
+        (root / "profile.json").write_text("broken")
+        assert not (await client.get(route + "/status")).json()["current"]
+        (await client.post(route + "/sync")).raise_for_status()
+        assert skill.stat().st_mode & 0o777 == 0o600
+        assert (await client.get(route + "/status")).json()["current"]
         await client.put(route + "/credentials/secret", json={"value": "private"})
         assert not (await client.get(route + "/status")).json()["missing"]
         assert "private" not in (root / "profile.json").read_text()

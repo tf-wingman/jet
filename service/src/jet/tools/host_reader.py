@@ -1,6 +1,7 @@
 """Runs on a Jet session host under Python 3.9+, with no installed Jet package."""
 
 import fcntl
+import hashlib
 import json
 import os
 import pwd
@@ -170,6 +171,54 @@ def skill_file(root, name):
     return directory / "SKILL.md"
 
 
+def skill_text(tool):
+    description = json.dumps(tool["description"], ensure_ascii=False)
+    return f"---\nname: {tool['name']}\ndescription: {description}\n---\n\n{tool['body']}\n"
+
+
+def private_text(path):
+    try:
+        info = path.lstat()
+        if (
+            path.is_symlink()
+            or not path.is_file()
+            or info.st_uid != os.getuid()
+            or info.st_mode & 0o077
+        ):
+            return None
+        return path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeError):
+        return None
+
+
+def installed_digest(root):
+    """Verify the actual files before reporting a profile as synced."""
+    manifest = root / "profile.json"
+    if not manifest.exists() and not manifest.is_symlink():
+        return None
+
+    try:
+        profile = json.loads(private_text(manifest))
+        previous = profile.pop("digest")
+        scripts = {
+            name: private_text(root / name) for name in ("gateway.py", "lane.py", "launch.py")
+        }
+        version = json.dumps([profile, scripts], sort_keys=True).encode()
+        if hashlib.sha256(version).hexdigest() != previous:
+            return "changed"
+        for item in profile["tools"]:
+            if item["kind"] == "skill":
+                name = item["name"]
+                if not re.fullmatch("[a-z][a-z0-9_-]{0,47}", name):
+                    return "changed"
+                path = root / "skills" / name / "SKILL.md"
+                if path.parent.is_symlink() or private_text(path) != skill_text(item):
+                    return "changed"
+        return previous
+    except (ValueError, KeyError, TypeError, OSError, AttributeError):
+        return "changed"
+
+
 def install(root, request):
     profile = request["profile"]
     private_directory(root.parent)
@@ -177,24 +226,33 @@ def install(root, request):
     with (root / ".sync.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         manifest = root / "profile.json"
-        previous = json.loads(manifest.read_text()) if manifest.is_file() else {}
+        try:
+            previous = json.loads(private_text(manifest) or "{}")
+        except ValueError:
+            previous = {}
+        if not isinstance(previous, dict) or not isinstance(previous.get("tools"), list):
+            previous = {}
         for name, source in request["scripts"].items():
             if name not in ("gateway.py", "lane.py", "launch.py"):
                 raise ValueError("Unknown component.")
             path = root / name
-            if path.is_symlink() or not path.is_file() or path.read_text() != source:
+            if private_text(path) != source:
                 write_file(path, source)
         skills = set()
         for tool in profile["tools"]:
             if tool["kind"] == "skill":
                 skills.add(tool["name"])
                 path = skill_file(root, tool["name"])
-                description = json.dumps(tool["description"], ensure_ascii=False)
-                text = f"---\nname: {tool['name']}\ndescription: {description}\n---\n\n{tool['body']}\n"
-                if path.is_symlink() or not path.is_file() or path.read_text() != text:
+                text = skill_text(tool)
+                if private_text(path) != text:
                     write_file(path, text)
         for old in previous.get("tools", []):
-            if old["kind"] == "skill" and old["name"] not in skills:
+            if (
+                isinstance(old, dict)
+                and old.get("kind") == "skill"
+                and isinstance(old.get("name"), str)
+                and old["name"] not in skills
+            ):
                 path = skill_file(root, old["name"])
                 path.unlink(missing_ok=True)
                 if not any(path.parent.iterdir()):
@@ -226,9 +284,7 @@ def main(provider):
     elif request["action"] == "sync":
         result = install(root, request)
     elif request["action"] == "status":
-        path = root / "profile.json"
-        digest = json.loads(path.read_text()).get("digest") if path.is_file() else None
-        result = {"digest": digest, **credentials(root, {})}
+        result = {"digest": installed_digest(root), **credentials(root, {})}
     else:
         raise ValueError("Unknown operation.")
     print(json.dumps(result))

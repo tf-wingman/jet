@@ -104,6 +104,6 @@ async def transfer(store, target, tools, inspect):
         "missing": sorted(required.difference(result["credentials"])),
         "assigned": [tool.name for tool in tools],
         "launcher": f"python3 -I -S ~/.local/state/jet/tools/{target.session_id}/launch.py"
-        if result["digest"]
+        if result["digest"] == digest
         else None,
     }
