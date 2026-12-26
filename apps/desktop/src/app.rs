@@ -7,6 +7,7 @@ mod preview;
 mod reply;
 mod sessions;
 mod settings;
+mod terminal;
 mod work;
 
 use crate::theme;
@@ -99,6 +100,7 @@ struct Desktop {
     transcript_request: Request,
     refresh_after_load: Cell<bool>,
     preview: preview::Preview,
+    terminal: terminal::Dock,
     working: appearance::Line,
     work_rows: RefCell<HashMap<String, Rc<work::WorkRow>>>,
     transcript_rows: RefCell<HashMap<Vec<u64>, gtk::Widget>>,
@@ -169,6 +171,7 @@ impl Desktop {
             .show_sidebar(true)
             .build();
         let preview = preview::Preview::new();
+        let terminal = terminal::Dock::new();
         let narrow = adw::Breakpoint::new(
             adw::BreakpointCondition::parse("max-width: 1000px").expect("valid breakpoint"),
         );
@@ -240,6 +243,7 @@ impl Desktop {
         let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
         header.append(&spacer);
+        header.append(&terminal.button);
         header.append(&preview.changes);
         header.append(&preview.reopen);
         header.append(&gtk::WindowControls::new(gtk::PackType::End));
@@ -262,7 +266,8 @@ impl Desktop {
         content.set_margin_start(8);
         content.add_css_class("conversation");
         content.append(&handle);
-        preview.split.set_content(Some(&content));
+        terminal.split.set_start_child(Some(&content));
+        preview.split.set_content(Some(&terminal.split));
         split.set_content(Some(&preview.split));
         let empty = column(14);
         empty.set_visible(false);
@@ -327,6 +332,7 @@ impl Desktop {
             transcript_request: Request::default(),
             refresh_after_load: Cell::default(),
             preview,
+            terminal,
             working,
             work_rows: RefCell::default(),
             transcript_rows: RefCell::default(),
@@ -360,6 +366,7 @@ impl Desktop {
         desktop.on_click(&add_host, Self::add_host);
         desktop.wire();
         desktop.wire_preview();
+        desktop.wire_terminal();
         desktop.wire_coding();
         desktop.fleet_buttons(false);
         desktop.transcript_buttons(false);
@@ -637,6 +644,7 @@ impl Desktop {
         self.preview.reset();
         self.preview.changes.set_visible(false);
         self.selected.take();
+        self.sync_terminal();
         self.pending_offset.set(None);
         self.open_composer();
         self.transcript.take();
@@ -691,6 +699,7 @@ impl Desktop {
         let selected = self.selected.borrow().clone();
         let changed = *self.fleet.borrow() != page;
         let previous = self.fleet.replace(page);
+        self.sync_terminal();
         // A newly created or explicitly opened thread may not be indexed yet.
         if let Some(selected) = selected
             && (self.coding_unavailable() || previous.items.iter().any(|i| i.id == selected.id))
@@ -734,6 +743,7 @@ impl Desktop {
         self.describe_instance(&instance);
         self.save_thread(&instance);
         self.selected.replace(Some(instance));
+        self.sync_terminal();
         if self.split.is_collapsed() {
             self.split.set_show_sidebar(false);
         }
