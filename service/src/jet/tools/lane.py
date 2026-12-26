@@ -50,7 +50,13 @@ def command(lane):
         argv.extend(["--isolated", "--executable-path=/usr/bin/chromium"])
     else:
         port = 9221 if lane == "vault" else 9221 + int(lane)
-        argv.extend([f"--browser-url=http://127.0.0.1:{port}", "--experimental-structured-content"])
+        argv.extend(
+            [
+                f"--browser-url=http://127.0.0.1:{port}",
+                "--experimental-structured-content",
+                "--page-id-routing",
+            ]
+        )
     return [*argv, "--no-usage-statistics", "--no-performance-crux"]
 
 
@@ -88,6 +94,8 @@ class Lane:
             self.owned.clear()
 
     def call(self, name, args, send):
+        if name not in PAGE_TOOLS | {"new_page", "list_pages"} or "serviceWorkerId" in args:
+            raise LaneError("This operation is unavailable on shared Chrome lanes.")
         if not self.joined:
             self.helper("join")
             self.joined = True
@@ -114,10 +122,10 @@ class Lane:
             self.helper("claim-tab", target)
             self.owned[created[0]["id"]] = target
             return reply
-        if name not in PAGE_TOOLS:
-            raise LaneError("This operation is unavailable on shared Chrome lanes.")
         selected = next((p["id"] for p in pages(current) if p["selected"]), None)
         page = args.get("pageId", selected)
+        if type(page) is not int:
+            raise LaneError("Select an owned page before interacting.")
         target = self.owned.get(page)
         owned = [
             t
@@ -130,7 +138,7 @@ class Lane:
             p["id"] == page and p["url"] == owned[0]["url"] for p in pages(current)
         ):
             raise LaneError("Use new_page to open and claim a task tab before interacting.")
-        reply = send(name, args)
+        reply = send(name, {**args, "pageId": page})
         if name == "close_page" and "error" not in reply and not reply["result"].get("isError"):
             del self.owned[page]
             self.helper("release-tab", target)

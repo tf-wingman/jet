@@ -22,6 +22,7 @@ def pages(*ids):
 
 
 def test_lane_mappings():
+    assert "--page-id-routing" in command("01")
     assert "--experimental-structured-content" in command("01")
     assert "--browser-url=http://127.0.0.1:9222" in command("01")
     assert "--browser-url=http://127.0.0.1:9230" in command("09")
@@ -42,6 +43,8 @@ def test_lane_checks_page_and_target_ownership():
     lane.helper = helper
 
     def send(name, args):
+        if name == "click":
+            assert args["pageId"] == 7
         if name == "new_page":
             tabs.append(
                 {
@@ -62,6 +65,8 @@ def test_lane_checks_page_and_target_ownership():
         lane.call("click", {"pageId": 1}, send)
     with pytest.raises(LaneError):
         lane.call("performance_start_trace", {}, send)
+    with pytest.raises(LaneError):
+        lane.call("evaluate_script", {"pageId": 7, "serviceWorkerId": 4}, send)
     tabs[0]["owner"] = None
     with pytest.raises(LaneError):
         lane.call("click", {"pageId": 7}, send)
