@@ -1,14 +1,18 @@
 import os
 import pwd
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from test_sharing import local_client
 from test_tools import target
 
+from jet.connectors.codex.client import Codex
 from jet.server import application
 from jet.state import Conflict, State
 from jet.tools import host
+from jet.tools.library import Assignment, Library, Store
+from jet.tools.sync import configure
 
 
 @pytest.fixture
@@ -19,6 +23,29 @@ def session(tmp_path, monkeypatch):
     directory.mkdir(parents=True)
     (directory / local.provider).write_text(str(local.session_id) + "\n")
     return local
+
+
+@pytest.mark.asyncio
+async def test_codex_injects_per_connection_overrides_and_checks_credentials(session, tmp_path):
+    state = State(tmp_path / "config", tmp_path / "state")
+    state.add(session)
+    remote = Codex(None)
+    remote.call = AsyncMock(return_value={"thread": {"id": "thread", "cwd": "/repo"}})
+    await configure(state, session, remote)
+    await remote.create("/repo", "", None)
+    assert "config" not in remote.call.await_args.args[1]
+    tool = {"name": "docs", "kind": "mcp", "argv": ["docs"], "env": {"API_KEY": "key"}}
+    Store(state).save(Library(items=[Assignment(tool=tool, sessions=[session.session_id])]))
+    with pytest.raises(Conflict, match="key"):
+        await configure(state, session, remote)
+    await host.request(session, "credentials", name="key", value="private")
+    await configure(state, session, remote)
+    await remote.create("/repo", "", "test")
+    await remote.resume("thread", "/repo")
+    for call in remote.call.await_args_list[-2:]:
+        assert "mcp_servers.jet-docs" in call.args[1]["config"]
+        assert "private" not in str(call)
+    assert Codex(None).jet_tools == {}
 
 
 @pytest.mark.asyncio

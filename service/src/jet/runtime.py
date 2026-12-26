@@ -16,6 +16,7 @@ from .attachments import MAX_ATTACHMENT_BYTES, Files
 from .connectors.base import ConnectorError, Disconnected, ObservedTurn, SshConnector, queue_input
 from .link import NotSent
 from .state import Conflict, SshSettings, State, Target
+from .tools.sync import configure as configure_tools
 
 
 class ThreadWatch:
@@ -242,6 +243,8 @@ class Runtime:
         # Side questions never enter the main conversation or the on-disk journal.
         if name == "btw":
             async with self.remote(target) as remote:
+                if name == "fork":
+                    await configure_tools(self.state, target, remote)
                 result = await target.connector.command(remote, thread, name, text, key)
             if not result["answer"].strip():
                 raise Conflict("The coding tool returned an empty answer.")
@@ -301,6 +304,7 @@ class Runtime:
         try:
             canonical = await target.connector.workspace(target, workspace)
             async with self.remote(target) as remote:
+                await configure_tools(self.state, target, remote)
                 native = await target.connector.create(remote, canonical, label, key, model)
         except (ConnectorError, Conflict, ValueError, ssh.SshError) as error:
             if isinstance(error, ConnectorError) and error.status >= 500:
@@ -534,6 +538,7 @@ class Runtime:
 
         try:
             async with self.remote(target) as remote:
+                await configure_tools(self.state, target, remote)
                 turn["remote"] = remote
                 try:
                     await target.connector.run(remote, thread, turn, model, effort, stage, record)

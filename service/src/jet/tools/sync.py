@@ -4,9 +4,27 @@ import hashlib
 import json
 from pathlib import Path
 
-from ..state import Target
-from . import host
-from .library import Library, Server
+from ..state import Conflict, State, Target
+from . import host, launch
+from .library import Library, Server, Store
+
+
+async def configure(state: State, target: Target, remote):
+    """Prepare only the connection that will create or run a native thread."""
+    if target.provider != "codex" or target.peer:
+        return
+    library = Store(state).load()
+    tools = library.for_session(target.session_id or target.id)
+    if not tools:
+        return
+    result = await synchronize(library, target)
+    if result["missing"]:
+        raise Conflict(
+            "Add credentials in Jet Tools for this session: " + ", ".join(result["missing"])
+        )
+    remote.jet_tools = launch.codex(
+        [tool.model_dump() for tool in tools], result["root"], result["python"]
+    )
 
 
 async def synchronize(library: Library, target: Target, *, inspect=False):

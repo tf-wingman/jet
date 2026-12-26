@@ -134,6 +134,8 @@ class CodexConnector(SshConnector[Codex]):
         if name not in ("fork", "btw"):
             return await super().command(remote, thread, name, text, key)
         params = {"threadId": thread, "excludeTurns": True, "ephemeral": name == "btw"}
+        if name == "fork" and getattr(remote, "jet_tools", None):
+            params["config"] = remote.jet_tools
         if name == "btw":
             params.update(
                 approvalPolicy="never",

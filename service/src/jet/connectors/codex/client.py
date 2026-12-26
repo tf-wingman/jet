@@ -33,6 +33,7 @@ class CodexDisconnected(Disconnected):
 class Codex:
     def __init__(self, socket, alias=None):
         self.socket = socket
+        self.jet_tools = {}
         self.alias = alias
         self.ids = count(1)
         self.pending = {}
@@ -180,6 +181,8 @@ class Codex:
 
     async def create(self, cwd: str, label: str, model: str | None):
         params = {"cwd": cwd, "ephemeral": False}
+        if self.jet_tools:
+            params["config"] = self.jet_tools
         if model:
             params["model"] = model
         result = await self.call("thread/start", params)
@@ -199,7 +202,11 @@ class Codex:
         return await self.call("thread/name/set", {"threadId": thread_id, "name": label})
 
     async def resume(self, thread_id: str, cwd: str):
-        result = await self.call("thread/resume", {"threadId": thread_id, "excludeTurns": True})
+        params = {"threadId": thread_id, "excludeTurns": True}
+        if self.jet_tools:
+            # Already loaded threads keep their running config. Never unload native work.
+            params["config"] = self.jet_tools
+        result = await self.call("thread/resume", params)
         return self.check_thread(result, thread_id, cwd)
 
     @staticmethod
