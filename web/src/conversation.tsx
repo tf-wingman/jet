@@ -11,7 +11,8 @@ import { Reply } from "./reply";
 import { useDirectory } from "./sessions";
 import { FilePreview } from "./file-preview";
 import { useTerminal } from "./dock";
-import { ArrowUp, GitBranch, PanelRightOpen, SlidersHorizontal, SquareSlash } from "lucide-react";
+import { BrowserPane } from "./browser-pane";
+import { ArrowUp, GitBranch, Globe, PanelRightOpen, SlidersHorizontal, SquareSlash } from "lucide-react";
 import { GitReview } from "./git-review";
 import { ContextMeter, useThreadCommands } from "./thread-commands";
 import { useNavigate } from "react-router-dom";
@@ -81,13 +82,16 @@ export default function Conversation({ target, id, preferences }: { target: Targ
   const editor = useRef<HTMLTextAreaElement>(null);
   const [file, setFile] = useState<string>();
   const [review, setReview] = useState(false);
+  const [browser, showBrowser] = useState<"open"|"hidden">();
+  const hideBrowser = useCallback(() => showBrowser(value => value && "hidden"), []);
   const closeReview = useCallback(() => setReview(false), []);
   const [collapsed, setCollapsed] = useState(false);
   const openFile = useCallback((name: string) => {
     setReview(false);
+    hideBrowser();
     setFile(name);
     setCollapsed(false);
-  }, []);
+  }, [hideBrowser]);
   const collapse = useCallback(() => setCollapsed(true), []);
   const cache = useQueryClient();
   const [draft, saveDraft] = useStoredSubmission<Draft>(
@@ -231,10 +235,17 @@ export default function Conversation({ target, id, preferences }: { target: Targ
           <h2>{thread?.title ?? "Conversation"}</h2>
         </div>
         {thread && terminal.button}
+        {thread && <button type="button" title="Web preview" aria-label="Toggle browser" aria-pressed={browser==="open"}
+          onClick={() => {
+            setCollapsed(true);
+            setReview(false);
+            showBrowser(browser==="open" ? "hidden" : "open");
+          }}><Globe size={16}/></button>}
         {thread && (
           <button type="button" aria-label="Review changes" title="Review changes" aria-pressed={review}
             onClick={() => {
               setCollapsed(true);
+              hideBrowser();
               setReview(!review);
             }}><GitBranch size={16}/> <span>Changes</span></button>
         )}
@@ -251,7 +262,7 @@ export default function Conversation({ target, id, preferences }: { target: Targ
         )}
         {!review && collapsed && file && (
           <button type="button" aria-label="Reopen file preview" title={file}
-            onClick={() => setCollapsed(false)}><PanelRightOpen size={17} /></button>
+            onClick={() => {hideBrowser();setCollapsed(false);}}><PanelRightOpen size={17} /></button>
         )}
       </header>
       {thread && settingsOpen && (
@@ -402,6 +413,7 @@ export default function Conversation({ target, id, preferences }: { target: Targ
       {review ? <GitReview thread={path} close={closeReview} openFile={openFile} /> : file && (
         <FilePreview key={file} thread={path} path={file} openFile={openFile} collapse={collapse} collapsed={collapsed} />
       )}
+      {browser && <BrowserPane hidden={browser==="hidden"} close={() => showBrowser(undefined)} />}
     </div>
     {terminal.tray}
     </>

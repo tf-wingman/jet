@@ -1,8 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-test("a thread can hide and resize its shell without reconnecting", async ({
-  page,
-}) => {
+async function workspace(page: import("@playwright/test").Page) {
   const thread = {
     id: "native",
     target: "one",
@@ -35,6 +33,46 @@ test("a thread can hide and resize its shell without reconnecting", async ({
           };
     return route.fulfill({ json });
   });
+}
+
+test("browser preview rejects unsafe URLs and isolates embedded sites", async ({
+  page,
+  context,
+}) => {
+  await workspace(page);
+  const url = "https://preview.example.org/";
+  await context.addCookies([{ url, name: "private", value: "secret" }]);
+  await page.route(url, async (route) => {
+    expect(await route.request().headerValue("cookie")).toBeNull();
+    expect(await route.request().headerValue("referer")).toBeNull();
+    return route.fulfill({
+      contentType: "text/html",
+      body: "<h1>Example page</h1>",
+    });
+  });
+  await page.goto("./threads/one/native");
+  await page.getByRole("button", { name: "Toggle browser" }).click();
+  const address = page.getByLabel("Web address");
+  await address.fill("javascript:alert(1)");
+  await address.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("HTTP");
+  await address.fill(url);
+  await address.press("Enter");
+  await expect(page.frameLocator("iframe").getByRole("heading")).toHaveText(
+    "Example page",
+  );
+  await expect(page.locator("iframe")).toHaveAttribute(
+    "sandbox",
+    "allow-scripts allow-forms",
+  );
+  await page.getByRole("button", { name: "Close browser" }).click();
+  await expect(page.locator("iframe")).toHaveCount(0);
+});
+
+test("a thread can hide and resize its shell without reconnecting", async ({
+  page,
+}) => {
+  await workspace(page);
   let opened = 0;
   let closed = 0;
   await page.routeWebSocket(
