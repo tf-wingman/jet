@@ -156,6 +156,29 @@
 .tool-link:hover strong {
   color: var(--accent);
 }
+.jet-tools dialog[open]:has(#tool-definition) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 92dvh;
+  padding: clamp(16px, 3vw, 24px);
+  overflow: hidden;
+}
+#tool-definition {
+  min-height: 0;
+  overflow-y: auto;
+  margin-inline: -5px -13px;
+  padding: 5px 13px 5px 5px;
+}
+#tool-definition + footer {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+#tool-definition + footer .dialog-actions {
+  margin-top: 0;
+  padding-top: 0;
+  border: none;
+}
 .tool-editor {
   display: grid;
   gap: 16px;
@@ -206,7 +229,7 @@
 .tool-remove {
   color: var(--bad);
 }
-.tool-editor .tool-remove {
+#tool-definition + footer .tool-remove {
   margin-right: auto;
   border-color: transparent;
 }

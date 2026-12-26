@@ -487,12 +487,16 @@ test("adds a scoped skill and requires an explicit browser lane", async ({
   const items = await tools(page);
   const add = page.getByRole("button", { name: "Add tool" });
   await add.click();
+  const save = page.getByRole("button", { name: "Save tool" });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await expect(page.getByLabel("Tool type")).toBeInViewport({ ratio: 1 });
   await page.getByLabel("Name", { exact: true }).fill("docs");
   await page.getByLabel("Description").fill("Review docs");
   await page.getByLabel("Instructions").fill("Check headings");
   await expect(page.getByText(/visitor/)).toHaveCount(0);
   await page.getByRole("checkbox", { name: /dev@atlas/ }).check();
-  await page.getByRole("button", { name: "Save tool" }).click();
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await save.click();
   await expect(page.getByRole("switch", { name: "Enable docs" })).toBeVisible();
   expect(items[0].sessions).toEqual(["session-1"]);
   await add.click();

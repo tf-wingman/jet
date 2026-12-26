@@ -113,6 +113,7 @@ export function Editor({
         </>
       ) : (
         <form
+          id="tool-definition"
           className="tool-editor"
           onSubmit={(event) => {
             event.preventDefault();
@@ -284,6 +285,10 @@ export function Editor({
               </small>
             )}
           </fieldset>
+        </form>
+      )}
+      {!remove && (
+        <footer>
           {problem && <p role="alert">{problem}</p>}
           {error && <p role="alert">{error.message}</p>}
           <div className="dialog-actions">
@@ -301,12 +306,13 @@ export function Editor({
             </button>
             <button
               className="primary"
+              form="tool-definition"
               disabled={busy || conflict || !targets.data}
             >
               Save tool
             </button>
           </div>
-        </form>
+        </footer>
       )}
     </Dialog>
   );
