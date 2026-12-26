@@ -115,6 +115,8 @@ class Library(BaseModel):
     def unique_names(self):
         names = [item.tool.name for item in self.items]
         for item in self.items:
+            if len(set(item.sessions)) != len(item.sessions):
+                raise ValueError("Select each session only once.")
             if isinstance(item.tool, Plugin):
                 names.extend(tool.name for tool in item.definitions())
         if len(names) != len(set(names)):
@@ -152,17 +154,21 @@ class Store:
         if draft.revision != current.revision:
             raise Conflict("Tools changed elsewhere. Reload before saving.")
         available = {
-            (target.session_id or target.id): target.provider
+            target.session_id: target.provider
             for target in self.state.active_targets.values()
-            if target.transport != "paired"
+            if target.direct and target.provider in {"codex", "opencode"}
         }
+        previous = {item.tool.name: item for item in current.items}
         for item in draft.items:
-            if not set(item.sessions) <= available.keys():
-                raise ValueError("Assign tools to active, directly connected sessions only.")
-            if isinstance(item.tool, ProviderPlugin) and any(
-                available[key] != item.tool.provider for key in item.sessions
-            ):
-                raise ValueError("Select a session for the plugin's provider.")
+            original = previous.get(item.tool.name)
+            for key in item.sessions:
+                if key not in available:
+                    # Keep a disabled account's assignment when editing other entries.
+                    if original and original.tool == item.tool and key in original.sessions:
+                        continue
+                    raise ValueError("Assign tools to active, directly connected sessions only.")
+                if isinstance(item.tool, ProviderPlugin) and available[key] != item.tool.provider:
+                    raise ValueError("Select a session for the plugin's provider.")
         saved = draft.model_copy(update={"revision": current.revision + 1})
         State.save(self.path, saved.model_dump(mode="json"))
         return saved

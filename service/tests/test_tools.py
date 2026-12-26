@@ -117,3 +117,22 @@ def test_native_plugins_are_provider_scoped(tmp_path):
     assert saved.for_session(local.session_id)[0].active is False
     with pytest.raises(ValidationError, match="one override"):
         Library(items=[override, Assignment(tool={**codex, "name": "other"})])
+
+
+def test_disabled_accounts_keep_their_previous_assignments_only(tmp_path):
+    state = State(tmp_path, tmp_path)
+    session = state.add(target())
+    store = Store(state)
+    saved = store.save(Library(items=[Assignment(tool=MCP, sessions=[session.session_id])]))
+    state.save_target(session.model_copy(update={"registration": "disabled"}))
+    saved.items.append(Assignment(tool={**MCP, "name": "other"}))
+    saved = store.save(saved)
+    assert saved.items[0].sessions == [session.session_id]
+    saved.items[1].sessions = [session.session_id]
+    with pytest.raises(ValueError, match="directly connected"):
+        store.save(saved)
+    saved.items[1].sessions.clear()
+    saved.items[0].sessions.clear()
+    assert not store.save(saved).for_session(session.session_id)
+    with pytest.raises(ValidationError, match="only once"):
+        Library(items=[Assignment(tool=MCP, sessions=[session.session_id] * 2)])
