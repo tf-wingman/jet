@@ -114,7 +114,56 @@ def credential(root, name):
     return path.read_text(encoding="utf-8")
 
 
+def skills(root, requests, emit):
+    """Expose the assigned catalog without changing a daemon's global skill roots."""
+    versions = {"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}
+    for line in requests:
+        request = json.loads(line)
+        if "id" not in request or "method" not in request:
+            continue
+        method = request["method"]
+        params = request.get("params", {})
+        reply = {"jsonrpc": "2.0", "id": request["id"]}
+        profile = json.loads((root / "profile.json").read_text(encoding="utf-8"))
+        catalog = {s["name"]: s for s in profile["tools"] if s["kind"] == "skill"}
+        if method == "initialize":
+            version = params.get("protocolVersion")
+            reply["result"] = {
+                "protocolVersion": version if version in versions else "2025-11-25",
+                "serverInfo": {"name": "jet-skills", "version": "1"},
+                "capabilities": {"tools": {}},
+                "instructions": "Use read_skill for assigned Jet skills, including explicit $name requests.",
+            }
+        elif method == "ping":
+            reply["result"] = {}
+        elif method == "tools/list":
+            summary = "\n".join(
+                "$" + s["name"] + " — " + s["description"] for s in catalog.values()
+            )
+            tool = {
+                "name": "read_skill",
+                "description": "Load Jet skill instructions.\n" + summary[:8000],
+                "annotations": {"readOnlyHint": True, "openWorldHint": False},
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["name"],
+                    "properties": {"name": {"type": "string", "enum": sorted(catalog)}},
+                },
+            }
+            reply["result"] = {"tools": [tool] if catalog else []}
+        elif method == "tools/call" and params.get("name") == "read_skill":
+            name = params.get("arguments", {}).get("name")
+            item = catalog.get(name) if isinstance(name, str) else None
+            text = item["body"] if item else "This Jet skill is unavailable."
+            reply["result"] = {"isError": not item, "content": [{"type": "text", "text": text}]}
+        else:
+            reply["error"] = {"code": -32601, "message": "Unknown Jet skills method."}
+        emit(reply)
+
+
 def start(root, name):
+    if name == "--skills":
+        return skills(root, sys.stdin, lambda msg: print(json.dumps(msg), flush=True))
     # Resolve at start so a removed assignment cannot be restarted from stale provider config.
     profile = json.loads((root / "profile.json").read_text(encoding="utf-8"))
     tool = next(item for item in profile["tools"] if item["name"] == name)

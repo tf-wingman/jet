@@ -108,3 +108,28 @@ def test_streamable_http_authentication_session_and_events(tmp_path):
     assert all(headers["authorization"] == "Bearer private" for _, headers in calls)
     assert all(headers["mcp-session-id"] == "session" for _, headers in calls[1:])
     assert calls[2][1]["mcp-protocol-version"] == "2025-11-25"
+
+
+def test_skill_catalog_is_scoped_and_rechecks_removals(tmp_path):
+    path = tmp_path / "profile.json"
+    tool = {"kind": "skill", "name": "review", "description": "Review", "body": "Read the diff."}
+    path.write_text(json.dumps({"tools": [tool]}))
+    results = []
+
+    def requests():
+        yield '{"id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}'
+        yield '{"method":"notifications/initialized"}'
+        yield '{"id":2,"method":"tools/list"}'
+        call = {
+            "method": "tools/call",
+            "params": {"name": "read_skill", "arguments": {"name": "review"}},
+        }
+        yield json.dumps({"id": 3, **call})
+        path.write_text('{"tools":[]}')
+        yield json.dumps({"id": 4, **call})
+
+    gateway.skills(tmp_path, requests(), results.append)
+    assert results[0]["result"]["protocolVersion"] == "2025-06-18"
+    assert "$review" in results[1]["result"]["tools"][0]["description"]
+    assert results[2]["result"]["content"][0]["text"] == "Read the diff."
+    assert results[3]["result"]["isError"]
