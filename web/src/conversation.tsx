@@ -10,6 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Reply } from "./reply";
 import { useDirectory } from "./sessions";
 import { FilePreview } from "./file-preview";
+import { useTerminal } from "./dock";
 import { ArrowUp, GitBranch, PanelRightOpen, SlidersHorizontal, SquareSlash } from "lucide-react";
 import { GitReview } from "./git-review";
 import { ContextMeter, useThreadCommands } from "./thread-commands";
@@ -75,6 +76,7 @@ function useThreadRecovery(
 
 export default function Conversation({ target, id, preferences }: { target: Target; id: string; preferences: () => void }) {
   const path = threadPath(target.id, id);
+  const terminal = useTerminal(path, target.transport !== "paired" && !!target.session_id);
   const navigate = useNavigate();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [file, setFile] = useState<string>();
@@ -218,6 +220,7 @@ export default function Conversation({ target, id, preferences }: { target: Targ
     .reverse()
     .flatMap((page) => page.items);
   return (
+    <>
     <div className="conversation-split">
       <div className="coding-thread">
       <header className="coding-thread-heading">
@@ -227,6 +230,7 @@ export default function Conversation({ target, id, preferences }: { target: Targ
           </span>
           <h2>{thread?.title ?? "Conversation"}</h2>
         </div>
+        {thread && terminal.button}
         {thread && (
           <button type="button" aria-label="Review changes" title="Review changes" aria-pressed={review}
             onClick={() => {
@@ -399,6 +403,8 @@ export default function Conversation({ target, id, preferences }: { target: Targ
         <FilePreview key={file} thread={path} path={file} openFile={openFile} collapse={collapse} collapsed={collapsed} />
       )}
     </div>
+    {terminal.tray}
+    </>
   );
 }
 

@@ -1,0 +1,35 @@
+.terminal-tray:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  min-height: min(146px, 46%);
+  flex-shrink: 0;
+}
+.terminal-tray .jet-terminal {
+  flex: 1;
+}
+.pane-divider {
+  position: relative;
+  cursor: row-resize;
+  height: 5px;
+  background: var(--line);
+  flex: none;
+  touch-action: none;
+  user-select: none;
+}
+.pane-divider:is(:focus-visible, :hover, :active) {
+  background: var(--accent);
+  outline-offset: 0;
+}
+.ssh-workspace .coding-thread-heading button[aria-pressed="true"] {
+  background: var(--selection);
+  color: var(--accent);
+  border-color: transparent;
+}
+@container (max-width:560px) {
+  .ssh-workspace .coding-thread-heading button {
+    padding-inline: 7px;
+  }
+  .ssh-workspace .coding-thread-heading {
+    gap: 5px;
+  }
+}
