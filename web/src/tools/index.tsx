@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Blocks, BookOpen, Cable, Globe, Package, Search } from "lucide-react";
 import { ErrorNotice } from "@jet/ui";
 import { sshApi } from "../ssh-api";
+import { Editor } from "./editor";
 import { kinds, type Assignment, type Library } from "./types";
 import "./tools.css";
 
@@ -25,6 +26,7 @@ function scope(item: Assignment) {
 
 export default function Tools() {
   const [filter, setFilter] = useState("");
+  const [editing, edit] = useState<Assignment>();
   const cache = useQueryClient();
   const library = useQuery({
     queryKey: libraryKey,
@@ -39,7 +41,10 @@ export default function Tools() {
           body: JSON.stringify({ ...library.data, items }),
         })
       ).data,
-    onSuccess: (value) => cache.setQueryData(libraryKey, value),
+    onSuccess: (value) => {
+      cache.setQueryData(libraryKey, value);
+      edit(undefined);
+    },
   });
   const items = library.data?.items ?? [];
   const shown = items.filter(({ tool }) =>
@@ -53,7 +58,29 @@ export default function Tools() {
         <h1>Tools</h1>
       </header>
       <ErrorNotice error={library.error} retry={() => library.refetch()} />
-      {save.error && (
+      {editing && (
+        <Editor
+          item={editing}
+          error={save.error}
+          busy={save.isPending}
+          close={() => {
+            save.reset();
+            edit(undefined);
+          }}
+          save={(value) =>
+            save.mutate(
+              items.flatMap((row) =>
+                row.tool.name !== editing.tool.name
+                  ? [row]
+                  : value
+                    ? [value]
+                    : [],
+              ),
+            )
+          }
+        />
+      )}
+      {!editing && save.error && (
         <div role="alert">
           {save.error.message}{" "}
           <button
@@ -97,10 +124,17 @@ export default function Tools() {
             return (
               <div className="tool-row" key={tool.name}>
                 <Icon size={19} />
-                <span>
+                <button
+                  className="tool-link"
+                  aria-label={"Edit " + tool.name}
+                  onClick={() => {
+                    save.reset();
+                    edit(item);
+                  }}
+                >
                   <strong>{tool.name}</strong>
                   <small>{kinds[tool.kind]}</small>
-                </span>
+                </button>
                 <small>{scope(item)}</small>
                 <button
                   role="switch"

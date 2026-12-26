@@ -66,13 +66,65 @@
   color: var(--muted);
   flex: none;
 }
-.tool-row > span {
+.jet-tools .tool-link {
+  display: grid;
+  gap: 1px;
+  text-align: start;
+  padding: 0;
+  background: none;
+  border: 0;
+  justify-content: stretch;
+  white-space: normal;
+  font-size: 14px;
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 .tool-row strong {
   font-weight: 580;
+}
+.tool-link:hover strong {
+  color: var(--accent);
+}
+.tool-editor {
+  display: grid;
+  gap: 16px;
+}
+.tool-editor fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.tool-editor legend {
+  padding: 0;
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+.tool-editor fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.tool-editor input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.jet-tools .dialog-actions {
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.tool-remove {
+  color: var(--bad);
+}
+.tool-editor .tool-remove {
+  margin-right: auto;
+  border-color: transparent;
 }
 .jet-tools small {
   display: block;
