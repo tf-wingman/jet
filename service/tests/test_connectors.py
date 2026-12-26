@@ -173,6 +173,7 @@ async def test_native_clients_create_threads_from_the_shared_target_catalog(tmp_
         targets = (await client.get("/api/v1/targets")).raise_for_status().json()
         target = targets["items"][0]
         assert target["connector"] == tool
+        assert target["direct"] is True
 
         async def empty(self, remote, cursor, archived):
             return [], None
@@ -191,6 +192,7 @@ async def test_native_clients_create_threads_from_the_shared_target_catalog(tmp_
                         "label": "Test",
                         "address": "dev@host",
                         "transport": "ssh",
+                        "direct": True,
                         "tool": tool["name"],
                         "offline": unavailable,
                     }

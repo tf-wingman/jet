@@ -187,9 +187,7 @@ def application(
         def authorized():
             return (
                 record is not None
-                and record.session_id
-                and not record.peer
-                and record.transport != "paired"
+                and record.direct
                 and record == state.active_targets.get(target_id)
                 and sessions.get(ticket, 0) > time.monotonic()
             )
@@ -245,7 +243,7 @@ def application(
                 if not thread:
                     raise HTTPException(404, "Open a workspace thread first.")
                 source = target(UUID(thread["target"]))
-                if source.peer or source.transport == "paired" or not source.session_id:
+                if not source.direct:
                     raise HTTPException(403, "Open the terminal directly on the session host.")
                 destination = f"/panels/terminal/{source.id}/{quote(thread['id'], safe='')}"
         now = time.monotonic()

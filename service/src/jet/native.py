@@ -213,6 +213,7 @@ def router(runtime):
                 "label": target.label,
                 "address": f"{target.account}@{target.hostname}",
                 "transport": runtime.public(target)["active_route"] or "offline",
+                "direct": target.direct,
                 "tool": target.connector.name,
                 "offline": str(target.id) in offline,
             }

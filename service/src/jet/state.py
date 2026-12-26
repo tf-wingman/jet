@@ -92,6 +92,11 @@ class Target(SshSettings):
     version: str
     registration: Registration = "enabled"
 
+    @property
+    def direct(self) -> bool:
+        """A paired device can use an SSH route without owning a host login."""
+        return self.session_id is not None and self.peer is None and self.transport != "paired"
+
     def public(self, active=None):
         servers = self.peer.servers if self.peer else self.share.servers if self.share else []
         alias = self.peer.ssh_alias if self.peer else self.ssh_host or self.ssh_alias
@@ -101,6 +106,7 @@ class Target(SshSettings):
         return {
             **self.model_dump(mode="json", exclude={"password_file", "peer", "share"}),
             "session_id": str(self.session_id or self.id),
+            "direct": self.direct,
             "routes": routes + servers,
             "servers": servers,
             "ssh_host": alias,

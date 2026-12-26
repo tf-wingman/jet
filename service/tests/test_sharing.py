@@ -167,9 +167,11 @@ async def test_saved_devices_and_thread_references_survive_both_services_restart
                     saved = (await client.get("targets")).json()["items"]
                     assert [t["session_id"] for t in saved] == [session["session_id"]]
                     assert saved[0]["active_route"] == server
+                    assert saved[0]["direct"] is False
                     after = (await client.get(directory)).raise_for_status().json()
                     assert [i["id"] for i in after["items"]] == [before["id"]]
                     assert after["hosts"][0]["transport"] == server
+                    assert after["hosts"][0]["direct"] is False
                     assert len((await host.get(base + "/access")).json()["devices"]) == 1
 
 
