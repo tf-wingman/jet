@@ -232,6 +232,7 @@ mod tests {
                 transport: "ssh".into(),
                 tool: "Codex".into(),
                 offline: false,
+                direct: true,
             }],
             items: vec![thread.clone()],
         });

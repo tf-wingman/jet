@@ -74,7 +74,7 @@ impl Desktop {
                 .hosts
                 .iter()
                 .find(|host| host.id == thread.target.id)?;
-            if host.offline || !matches!(host.transport.as_str(), "local" | "ssh") {
+            if host.offline || !host.direct {
                 return None;
             }
             thread.id.parse().ok()

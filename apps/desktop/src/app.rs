@@ -1235,6 +1235,7 @@ mod tests {
                 transport: "local".into(),
                 tool: "Codex".into(),
                 offline: false,
+                direct: true,
             }],
             items: ids
                 .iter()
@@ -1268,6 +1269,14 @@ mod tests {
         app.apply_fleet(page(&[]), false);
         assert!(app.thread_id().is_none());
         assert_eq!(app.instance_title.text(), "Jet");
+        let id = uuid::Uuid::new_v4().to_string();
+        let mut paired = page(&[&id]);
+        app.open_instance(paired.items[0].clone());
+        assert!(app.terminal.button.get_visible());
+        paired.hosts[0].direct = false;
+        paired.hosts[0].transport = "ssh".into();
+        app.apply_fleet(paired, true);
+        assert!(!app.terminal.button.get_visible());
         app.window.close();
     }
 

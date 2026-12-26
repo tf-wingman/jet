@@ -14,6 +14,8 @@ pub struct Host {
     pub label: String,
     pub address: String,
     pub transport: String,
+    #[serde(default)]
+    pub direct: bool,
     pub tool: String,
     pub offline: bool,
 }
@@ -127,6 +129,7 @@ impl Directory {
         for host in hosts {
             if let Some(saved) = self.hosts.iter_mut().find(|h| h.id == host.id) {
                 saved.offline |= host.offline;
+                saved.direct &= host.direct;
             } else {
                 self.hosts.push(host);
             }
@@ -144,6 +147,7 @@ impl Directory {
                     address: label.clone(),
                     label,
                     transport: "ssh".into(),
+                    direct: false,
                     tool: item.tool_name.clone(),
                     offline: item.reachability == "offline",
                 });

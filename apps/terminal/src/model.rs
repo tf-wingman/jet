@@ -109,6 +109,7 @@ mod tests {
             address: name.into(),
             transport: "local".into(),
             offline: false,
+            direct: true,
             tool: "Test".into(),
         };
         let item = Instance {
