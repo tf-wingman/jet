@@ -114,6 +114,43 @@ pub struct Versioned<T> {
     pub etag: Option<String>,
 }
 
+#[derive(Clone, Copy)]
+pub enum Panel {
+    Tools,
+    Terminal(Uuid),
+}
+
+impl Panel {
+    fn path(self) -> String {
+        match self {
+            Self::Tools => "login?panel=tools".to_owned(),
+            Self::Terminal(id) => format!("login?panel=terminal&instance_id={id}"),
+        }
+    }
+}
+
+fn validate_login(value: &str) -> Result<Url> {
+    let url = Url::parse(value).context("Invalid panel login address")?;
+    let key = url.query().and_then(|query| query.strip_prefix("key="));
+    if url.scheme() != "http"
+        || url.host_str() != Some("127.0.0.1")
+        || url.port() == Some(0)
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/login"
+        || url.fragment().is_some()
+        || !key.is_some_and(|key| {
+            !key.is_empty()
+                && key
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        })
+    {
+        bail!("Expected a single-use login on the local Jet service");
+    }
+    Ok(url)
+}
+
 #[derive(Clone)]
 pub struct ServiceClient {
     pub base: Url,
@@ -156,6 +193,21 @@ impl ServiceClient {
             base: self.base.join("/api/v1/")?,
             http: self.http.clone(),
         })
+    }
+
+    /// Obtain a single-use address over the private socket. Never log or persist it.
+    pub async fn panel_login(&self, panel: Panel) -> Result<Url> {
+        #[derive(Deserialize)]
+        struct Login {
+            url: String,
+        }
+        let endpoint = self.workspace_api()?.endpoint(&panel.path())?;
+        let response = Self::check(self.http.post(endpoint).send().await?).await?;
+        let login: Login = response
+            .json()
+            .await
+            .context("Invalid panel login response")?;
+        validate_login(&login.url)
     }
 
     pub fn endpoint(&self, path: &str) -> Result<Url> {
@@ -277,6 +329,28 @@ pub fn local_socket() -> Result<std::path::PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_login_is_bound_to_a_fixed_panel_and_loopback() {
+        let id = Uuid::new_v4();
+        assert_eq!(Panel::Tools.path(), "login?panel=tools");
+        assert_eq!(
+            Panel::Terminal(id).path(),
+            format!("login?panel=terminal&instance_id={id}")
+        );
+        assert!(validate_login("http://127.0.0.1:7777/login?key=a-1_B").is_ok());
+        for value in [
+            "http://127.0.0.1@other.example/login?key=x",
+            "http://other.example@127.0.0.1/login?key=x",
+            "http://127.0.0.1:7777/login?key=x&next=/",
+            "http://127.0.0.1:7777/login?key=",
+            "http://127.0.0.1:7777/login?key=x#secret",
+            "file:///login?key=x",
+            "http://127.0.0.1:7777/other?key=x",
+        ] {
+            assert!(validate_login(value).is_err());
+        }
+    }
 
     #[test]
     fn thread_references_encode_opaque_tool_ids() {
