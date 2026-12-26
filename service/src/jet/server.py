@@ -13,6 +13,7 @@ import time
 from contextlib import ExitStack, asynccontextmanager, contextmanager, suppress
 from pathlib import Path
 from typing import Literal
+from urllib.parse import quote
 from uuid import UUID
 
 import httpx
@@ -227,19 +228,36 @@ def application(
             await socket.close(code=code)
 
     @app.post("/api/v1/login")
-    async def issue_login(request: Request):
+    async def issue_login(
+        request: Request,
+        panel: Literal["tools", "terminal"] | None = None,
+        instance_id: UUID | None = None,
+    ):
         if not native(request):
             raise HTTPException(403, "A local session is required.")
+        destination = "/"
+        if panel:
+            if not assets or not (assets / "index.html").is_file():
+                raise HTTPException(503, "Build the web app and start Jet with its web assets.")
+            destination = "/panels/tools"
+            if panel == "terminal":
+                thread = state.threads.get(str(instance_id))
+                if not thread:
+                    raise HTTPException(404, "Open a workspace thread first.")
+                source = target(UUID(thread["target"]))
+                if source.peer or source.transport == "paired" or not source.session_id:
+                    raise HTTPException(403, "Open the terminal directly on the session host.")
+                destination = f"/panels/terminal/{source.id}/{quote(thread['id'], safe='')}"
         now = time.monotonic()
-        for token in [token for token, expires in pending_login.items() if expires <= now]:
+        for token in [token for token, (expires, _) in pending_login.items() if expires <= now]:
             pending_login.pop(token)
         key = secrets.token_urlsafe(32)
-        pending_login[key] = now + 120
+        pending_login[key] = (now + 120, destination)
         return {"url": f"{origin}/login?key={key}"}
 
     @app.get("/login")
     async def login(key: str):
-        deadline = pending_login.pop(key, 0)
+        deadline, destination = pending_login.pop(key, (0, "/"))
         if deadline <= time.monotonic():
             raise HTTPException(403, "Generate a fresh Jet login from the terminal.")
         session = secrets.token_urlsafe(32)
@@ -247,7 +265,7 @@ def application(
         for token in [token for token, expires in sessions.items() if expires <= now]:
             sessions.pop(token)
         sessions[session] = now + 86400
-        response = RedirectResponse("/", 303)
+        response = RedirectResponse(destination, 303)
         response.set_cookie(cookie, session, httponly=True, samesite="strict", max_age=86400)
         return response
 

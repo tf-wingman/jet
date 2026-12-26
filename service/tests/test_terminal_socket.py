@@ -18,6 +18,34 @@ from jet.state import State
 
 
 @pytest.mark.asyncio
+async def test_one_use_desktop_login_routes_to_fixed_panel_and_resolves_native_reference(tmp_path):
+    state = State(tmp_path / "config", tmp_path / "state")
+    local = state.add(target())
+    (ref,) = state.remember_threads([{"target": str(local.id), "id": "native?x=1"}])
+    path = tmp_path / "jet.sock"
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("Jet")
+    app = application(state, tmp_path, 3355, path)
+    async with (
+        local_client(app, path) as desktop,
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as web,
+    ):
+        for query, location in [
+            ("", "/"),
+            ("?panel=tools", "/panels/tools"),
+            (f"?panel=terminal&instance_id={ref}", f"/panels/terminal/{local.id}/native%3Fx%3D1"),
+        ]:
+            ticket = (await desktop.post("login" + query)).raise_for_status().json()["url"]
+            opened = await web.get(ticket)
+            assert opened.status_code == 303 and opened.headers["location"] == location
+            assert (await web.get(ticket)).status_code == 403
+        assert (await desktop.post("login?panel=https://example.org")).status_code == 422
+        assert (await desktop.post("login?panel=terminal")).status_code == 404
+        state.save_target(local.model_copy(update={"transport": "paired"}))
+        assert (await desktop.post(f"login?panel=terminal&instance_id={ref}")).status_code == 403
+
+
+@pytest.mark.asyncio
 async def test_terminal_websocket_checks_owner_origin_and_session(tmp_path, monkeypatch):
     monkeypatch.setenv("SHELL", "/bin/sh")
     monkeypatch.setenv("HOME", str(tmp_path))
