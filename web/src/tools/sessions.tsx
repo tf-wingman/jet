@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { ErrorNotice } from "@jet/ui";
 import { sessionName, sshApi, write, type Target } from "../ssh-api";
-import { eligible } from "./types";
+import { eligible, type Assignment, type Library } from "./types";
+import { BrowserLanes } from "./lanes";
 import { Credentials } from "./credentials";
 import { Inventory } from "./inventory";
 
@@ -15,7 +16,13 @@ type Status = {
   launcher: string | null;
 };
 
-function Profile({ target }: { target: Target }) {
+type Props = {
+  library: Library;
+  save: (items: Assignment[]) => void;
+  busy: boolean;
+};
+
+function Profile({ target, library, busy, save }: Props & { target: Target }) {
   const base = "tools/" + encodeURIComponent(target.id);
   const cache = useQueryClient();
   const key = ["tools", "status", target.id];
@@ -90,12 +97,22 @@ function Profile({ target }: { target: Target }) {
           />
         </>
       )}
+      <details className="tool-lanes">
+        <summary>Browser lanes</summary>
+        <BrowserLanes
+          key={library.revision}
+          items={library.items}
+          target={target}
+          save={save}
+          busy={busy}
+        />
+      </details>
       <Inventory base={base} />
     </>
   );
 }
 
-export function ToolSessions() {
+export function ToolSessions(props: Props) {
   const [selected, select] = useState("");
   const targets = useQuery({
     queryKey: ["ssh", "targets"],
@@ -127,7 +144,7 @@ export function ToolSessions() {
               ))}
             </select>
           </label>
-          <Profile key={target.id} target={target} />
+          <Profile key={target.id} target={target} {...props} />
         </>
       )}
     </section>

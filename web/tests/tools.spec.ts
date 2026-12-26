@@ -14,6 +14,7 @@ const target = {
 
 async function tools(page: import("@playwright/test").Page) {
   const items: Assignment[] = [];
+  let revision = 2;
   await page.route("**/api/v1/**", (route) => {
     const request = route.request();
     if (request.url().endsWith("/targets"))
@@ -31,9 +32,11 @@ async function tools(page: import("@playwright/test").Page) {
           ],
         },
       });
-    if (request.method() === "PUT")
+    if (request.method() === "PUT") {
+      revision++;
       items.splice(0, items.length, ...request.postDataJSON().items);
-    return route.fulfill({ json: { items, version: 1, revision: 2 } });
+    }
+    return route.fulfill({ json: { items, version: 1, revision } });
   });
   await page.goto("./panels/tools");
   return items;
@@ -158,6 +161,45 @@ test("saves and deletes a write-only credential for the current host", async ({
   await page.getByRole("button", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Delete credential" }).click();
   await expect(page.getByText(/No credentials/)).toBeVisible();
+});
+
+test("manages shared lanes per session and checks claims on demand", async ({
+  page,
+}) => {
+  const items = await tools(page);
+  let checks = 0;
+  await page.route("**/api/v1/tools/one/status", (route) =>
+    route.fulfill({
+      json: { current: true, assigned: [], missing: [], credentials: [] },
+    }),
+  );
+  await page.route("**/api/v1/tools/one/lanes", (route) => {
+    checks++;
+    return route.fulfill({
+      json: {
+        helper: true,
+        chromium: true,
+        npx: true,
+        claims: { chrome_04: { sessions: 2, tabs: 3, exclusive: false } },
+      },
+    });
+  });
+  await page.getByRole("button", { name: "Sessions", exact: true }).click();
+  await page.getByText("Browser lanes", { exact: true }).click();
+  const lane = (name: string) => page.getByRole("checkbox", { name });
+  await expect(lane("Vault")).not.toBeChecked();
+  await expect(lane("Isolated")).not.toBeChecked();
+  await lane("Chrome 04").check();
+  await lane("Chrome 09").check();
+  expect(checks).toBe(0);
+  await page.getByRole("button", { name: "Save lanes" }).click();
+  await expect
+    .poll(() => items.map((i) => i.tool.name))
+    .toEqual(["chrome_04", "chrome_09"]);
+  expect(items[0].sessions).toEqual(["session-1"]);
+  await page.getByRole("button", { name: "Check lanes" }).click();
+  await expect(page.getByText("2 registered · 3 tabs claimed")).toBeVisible();
+  expect(checks).toBe(1);
 });
 
 test("reads inventory only when requested", async ({ page }) => {

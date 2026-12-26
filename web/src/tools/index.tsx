@@ -154,7 +154,13 @@ export default function Tools() {
               </label>
             )}
           </div>
-          {sessions && <ToolSessions />}
+          {sessions && (
+            <ToolSessions
+              library={library.data}
+              busy={save.isPending}
+              save={(items) => save.mutate(items)}
+            />
+          )}
           {!sessions && (
             <Publish
               key={library.data.revision}

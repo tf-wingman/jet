@@ -71,6 +71,33 @@
 .tool-profiles .tool-toolbar {
   margin-top: 28px;
 }
+.tool-lanes {
+  margin-top: 28px;
+  border-block: 1px solid var(--line);
+  padding: 14px 0;
+}
+.tool-lanes summary {
+  cursor: pointer;
+  font-weight: 580;
+}
+.lane-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.lane-list label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.lane-list input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
 .tool-profiles .tool-row > span {
   flex: 1;
   min-width: 0;
