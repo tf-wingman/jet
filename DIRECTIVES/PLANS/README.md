@@ -31,8 +31,11 @@ See [multiple Jet Servers](agent-sessions.md#multiple-jet-servers) and the
   a shorter route when available.
 - **Jet Server.** Support both public and independently self-hosted servers.
   Localhost and SSH must work even if every relay is offline.
-- **Everyday coding.** Include `/btw` for a side question and `/fork` for
-  a separate conversation. Keep MCP and plugin management in Codex and OpenCode.
+- **Everyday coding.** Include `/btw` for a side question, `/fork` for a
+  separate conversation and an integrated terminal and browser.
+- **Jet Tools.** Manage MCP servers, skills, browser lanes and plugin
+  assignments centrally. Keep native sessions independent and leave existing
+  Codex and OpenCode settings intact.
 
 Leave mobile clients and Jet-managed agent coordination outside this phase.
 
@@ -47,6 +50,13 @@ Leave mobile clients and Jet-managed agent coordination outside this phase.
 | Automatic routing | Paired sessions prefer localhost, then SSH, then configured relays in order |
 | Jet Server | Self-hostable relay available. No public relay is configured by default. |
 | Everyday coding | `/btw`, `/fork`, `/compact`, context usage and read-only Git review are available in all three clients |
+| [Tools library](../../README.md#manage-tools-across-sessions) | Available on desktop and web. Assign MCP servers and skills to selected sessions and sync over local or direct SSH connections. |
+| Browser lanes | Shared Chrome lanes with tab claims, usage checks and an isolated Chromium option are available on supported hosts. |
+| MCP gateway and credentials | Command and Streamable HTTP servers support per-session credential bindings and provider approval settings. |
+| Provider configuration | Read-only discovery and plugin activation overrides are available. OpenCode plugin changes require the Jet launcher. |
+| Jet plugins | Version 1 manifests can bundle MCP servers, skills and lanes. |
+| [Integrated terminal](../../README.md#terminal-and-browser) | Available in desktop and web conversations with local or direct SSH access. |
+| Integrated browser | Desktop has a private WebKit session. Web has an isolated preview and an external link for sites that block embedding. |
 | Mobile clients for iOS and Android | Deferred |
 
 See the [setup guide](../../README.md#reach-one-session-over-several-connections)
@@ -84,12 +94,12 @@ follow the same session across all three connector types.
 | Connections | Check the three connector types per session, show the active path and recover pending sends and approvals after a switch. | Third-party adapter SDKs and new coding tools. |
 | Jet Server | Provide a runnable self-hosted relay, streaming, client pairing, authorization, revocation and setup instructions. Test with multiple independent relays. | Large-scale fleet administration and deployment automation. |
 | Clients | Share the service API, test both adapters and show native threads, current activity and pending decisions. | Mobile, push notifications, independent release pipelines and automatic updates. |
-| Coding | Show context usage, offer `/btw`, `/fork` and native `/compact`, and review Git changes alongside file previews. | A full IDE, embedded browser and worktree automation. |
-| Agent configuration | Expose the selected agent's supported models and reasoning settings. | Jet-managed MCP servers, plugin installation, agent memory and provider account administration. |
+| Coding | Show context usage, offer `/btw`, `/fork` and native `/compact`, review Git changes, run a shell and preview sites. | A full IDE and worktree automation. |
+| Agent configuration | Expose model and reasoning settings. Support Jet-managed tools and optional native CLI profiles. | Agent memory and provider account administration. |
 | Orchestration | Let users choose a thread and interact with its owning agent directly. | Job queues, schedules, worker assignment, task dependencies, inter-agent messages, conflict detection, automated verification and workload distribution. |
 
 **Secondary work for this phase** includes an approval inbox, thread search,
-file browsing, a terminal, artifact previews, usage displays, diagnostics
+file browsing, artifact previews, usage displays, diagnostics
 and continuous integration. None of these is a prerequisite for connecting
 to the same session through all three routes.
 
