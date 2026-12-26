@@ -1,13 +1,17 @@
 """Synchronize only a verified session's explicit slice of the Jet library."""
 
+import asyncio
 import hashlib
 import json
 from pathlib import Path
 from uuid import uuid4
+from weakref import WeakValueDictionary
 
 from ..state import Conflict, State, Target
 from . import host, launch
 from .library import Server, Store
+
+_locks = WeakValueDictionary()
 
 
 async def configure(state: State, target: Target, remote, thread=None):
@@ -16,12 +20,8 @@ async def configure(state: State, target: Target, remote, thread=None):
         return
     if target.provider == "opencode" and not thread:
         return
-    store = Store(state)
-    tools = store.load().for_session(target.session_id)
     remote.jet_tools = {}
-    if not tools and str(target.session_id) not in store.installed():
-        return
-    result = await synchronize(store, target)
+    tools, result = await prepare(Store(state), target, for_turn=True)
     if not tools:
         return
     if result["missing"]:
@@ -36,15 +36,42 @@ async def configure(state: State, target: Target, remote, thread=None):
 
 
 async def synchronize(store: Store, target: Target, *, inspect=False):
-    tools = store.load().for_session(target.session_id)
+    _, result = await prepare(store, target, inspect=inspect)
+    return result
+
+
+async def prepare(store: Store, target: Target, *, inspect=False, for_turn=False):
+    # Manual sync and concurrent turns must not race over one host profile.
+    async with _locks.setdefault(target.session_id, asyncio.Lock()):
+        for _ in range(2):
+            if store.state.active_targets.get(target.id) != target:
+                break
+            tools = store.load().for_session(target.session_id)
+            if for_turn and not tools and str(target.session_id) not in store.installed():
+                return tools, None
+            result = await transfer(store, target, tools, inspect)
+            if (
+                store.state.active_targets.get(target.id) == target
+                and store.load().for_session(target.session_id) == tools
+            ):
+                return tools, result
+        raise Conflict("Tools or the connection changed during sync. Try again.")
+
+
+def render(provider, tools):
     scripts = {
         name: Path(__file__).with_name(name).read_text()
         for name in ("gateway.py", "lane.py", "launch.py")
     }
-    profile = {"provider": target.provider, "tools": [tool.model_dump() for tool in tools]}
+    profile = {"provider": provider, "tools": [tool.model_dump() for tool in tools]}
     version = json.dumps([profile, scripts], sort_keys=True).encode()
-    digest = hashlib.sha256(version).hexdigest()
-    profile["digest"] = digest
+    profile["digest"] = hashlib.sha256(version).hexdigest()
+    return profile, scripts
+
+
+async def transfer(store, target, tools, inspect):
+    profile, scripts = render(target.provider, tools)
+    digest = profile["digest"]
     if inspect:
         result = await host.request(target, "status")
     else:

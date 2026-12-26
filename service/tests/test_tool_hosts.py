@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import pwd
@@ -48,6 +49,47 @@ async def test_codex_injects_per_connection_overrides_and_checks_credentials(ses
         assert "mcp_servers.jet-docs" in call.args[1]["config"]
         assert "private" not in str(call)
     assert Codex(None).jet_tools == {}
+
+
+@pytest.mark.asyncio
+async def test_concurrent_turns_cannot_publish_a_stale_assignment(session, tmp_path, monkeypatch):
+    state = State(tmp_path / "config", tmp_path / "state")
+    state.add(session)
+    store = Store(state)
+    draft = store.save(
+        Library(
+            items=[
+                Assignment(
+                    tool={"kind": "lane", "name": "chrome_01"}, sessions=[session.session_id]
+                )
+            ]
+        )
+    )
+    requests = []
+    first = asyncio.Event()
+    resume = asyncio.Event()
+    original = host.request
+
+    async def pause(target, action, **fields):
+        requests.append(fields["profile"]["tools"])
+        if len(requests) == 1:
+            first.set()
+            await resume.wait()
+        return await original(target, action, **fields)
+
+    monkeypatch.setattr(host, "request", pause)
+    a, b = Codex(None), Codex(None)
+    pending = asyncio.create_task(configure(state, session, a))
+    await asyncio.wait_for(first.wait(), timeout=2)
+    draft.items.clear()
+    store.save(draft)
+    second = asyncio.create_task(configure(state, session, b))
+    await asyncio.sleep(0)
+    resume.set()
+    await asyncio.gather(pending, second)
+    assert requests == [[{"kind": "lane", "name": "chrome_01"}], []]
+    assert not store.installed()
+    assert not a.jet_tools and not b.jet_tools
 
 
 @pytest.mark.asyncio
