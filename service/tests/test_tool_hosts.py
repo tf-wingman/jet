@@ -352,3 +352,27 @@ enabled = true
     assert "secret" not in str(inventory)
     assert path.read_text() == data
     assert not (tmp_path / ".local/state/jet/tools").exists()
+
+
+@pytest.mark.asyncio
+async def test_inventory_distinguishes_local_code_and_disabled_packages(
+    tmp_path, session, monkeypatch
+):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    root = tmp_path / "opencode"
+    (root / "plugins").mkdir(parents=True)
+    (root / "plugins/browser-env.js").write_text("secret script")
+    config = {
+        "plugins": ["test", "-test"],
+        "mcp": {"old": {"command": ["old"]}, "servers": {"new": {"command": ["new"]}}},
+    }
+    (root / "opencode.json").write_text(json.dumps(config))
+    session = session.model_copy(update={"provider": "opencode"})
+    (tmp_path / ".local/state/jet/session-ids/opencode").write_text(str(session.session_id))
+    inventory = await host.request(session, "inventory")
+    assert inventory["items"] == [
+        {"kind": "mcp", "name": "new", "enabled": True},
+        {"kind": "mcp", "name": "old", "enabled": True},
+        {"kind": "provider", "name": "browser-env.js", "enabled": True, "local": True},
+        {"kind": "provider", "name": "test", "enabled": False},
+    ]

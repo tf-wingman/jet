@@ -88,30 +88,39 @@ def inventory(provider):
     warning = None
     try:
         config = native_config(provider, base)
-    except (ValueError, OSError, ImportError):
+        if not isinstance(config, dict):
+            raise TypeError("Unexpected settings format.")
+    except (ValueError, TypeError, OSError, ImportError):
         config = {}
         warning = "Could not read provider settings. Codex discovery needs Python 3.11+."
-    items = []
+    items = {}
 
-    def add(kind, name, enabled=True):
+    def add(kind, name, enabled=True, **details):
         if isinstance(name, str) and re.fullmatch(r"[@A-Za-z0-9_.-]+(?:/[\w.@-]+)?", name):
-            items.append({"kind": kind, "name": name, "enabled": bool(enabled)})
+            items[kind, name] = {"kind": kind, "name": name, "enabled": bool(enabled), **details}
+
+    def mapping(value):
+        return value if isinstance(value, dict) else {}
 
     if provider == "codex":
-        servers = config.get("mcp_servers", {})
-        for name, options in config.get("plugins", {}).items():
+        servers = mapping(config.get("mcp_servers"))
+        for name, options in mapping(config.get("plugins")).items():
             if name != "_default" and isinstance(options, dict):
                 add("provider", name, options.get("enabled", True))
     else:
-        mcp = config.get("mcp", {})
-        servers = mcp.get("servers", mcp)
-        for spec in config.get("plugin", []) + config.get("plugins", []):
-            if isinstance(spec, list) and spec:
-                spec = spec[0]
-            add("provider", spec.get("package") if isinstance(spec, dict) else spec)
-        for script in (base / "plugins").glob("*"):
-            if script.suffix in (".ts", ".js", ".mjs"):
-                add("provider", script.name)
+        servers = dict(mapping(config.get("mcp")))
+        servers.update(mapping(servers.pop("servers", {})))
+        for key in ("plugin", "plugins"):
+            specs = config.get(key)
+            for spec in specs if isinstance(specs, list) else []:
+                if isinstance(spec, list) and spec:
+                    spec = spec[0]
+                name = spec.get("package") if isinstance(spec, dict) else spec
+                if isinstance(name, str):
+                    add("provider", name.removeprefix("-"), not name.startswith("-"))
+            for script in (base / key).glob("*"):
+                if script.suffix in (".ts", ".js", ".mjs") and script.is_file():
+                    add("provider", script.name, local=True)
     for name, spec in servers.items():
         if isinstance(spec, dict):
             enabled = spec.get("enabled", True) and not spec.get("disabled", False)
@@ -125,7 +134,7 @@ def inventory(provider):
             if not skill.parent.name.startswith(".") and skill.is_file():
                 add("skill", skill.parent.name)
     return {
-        "items": sorted(items, key=lambda item: (item["kind"], item["name"])),
+        "items": [items[key] for key in sorted(items)],
         "warning": warning,
         "lane_helper": os.access(LANE_HELPER, os.X_OK),
     }
