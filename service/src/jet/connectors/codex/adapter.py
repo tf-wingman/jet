@@ -159,9 +159,13 @@ class CodexConnector(SshConnector[Codex]):
         return {"answer": await remote.ask_side(branch["id"], text, str(key))}
 
     async def answer(self, remote, thread, turn_id, decision, choice):
-        await remote.send(
-            {"id": decision["native_id"], "result": selected_choice(decision, choice)}
-        )
+        result = selected_choice(decision, choice)
+        if decision.get("mcp_form"):
+            result = {"action": choice, "content": {} if choice == "accept" else None}
+        elif question := decision.get("mcp_question"):
+            label = "Allow" if choice == "accept" else "Cancel"
+            result = {"answers": {question: {"answers": [label]}}}
+        await remote.send({"id": decision["native_id"], "result": result})
         return True
 
     async def control(self, remote, thread, turn_id, key, action, text):
@@ -323,6 +327,42 @@ async def follow_external(remote, thread, turn, record):
         await asyncio.sleep(1)
 
 
+def mcp_approval(method, params):
+    """Offer one-shot decisions only. Persistent grants can edit native policy."""
+    if method == "mcpServer/elicitation/request":
+        meta = params.get("_meta") or {}
+        if meta.get("codex_approval_kind") != "mcp_tool_call" or params.get("mode") != "form":
+            return
+        name = params.get("serverName", "MCP")
+        detail = params.get("message") or "Review this tool call."
+        if meta.get("tool_params") is not None:
+            detail += "\n" + json.dumps(meta["tool_params"], ensure_ascii=False)
+        reply = {"mcp_form": True}
+    elif method == "item/tool/requestUserInput":
+        questions = params.get("questions", [])
+        if len(questions) != 1 or not questions[0]["id"].startswith("mcp_tool_call_approval"):
+            return
+        question = questions[0]
+        labels = {item["label"] for item in question.get("options") or []}
+        if not {"Allow", "Cancel"} <= labels:
+            return
+        name, detail = "MCP", question["question"]
+        reply = {"mcp_question": question["id"]}
+    else:
+        return
+    return {
+        **reply,
+        "prompt": {
+            "title": f"{name} approval",
+            "detail": detail,
+            "choices": [
+                {"id": "accept", "label": "Approve once"},
+                {"id": "cancel", "label": "Cancel"},
+            ],
+        },
+    }
+
+
 async def follow_codex(remote: Codex, native_id: str, turn: dict):
     while True:
         if remote.closed.is_set() and remote.notifications.empty():
@@ -353,6 +393,13 @@ async def follow_codex(remote: Codex, native_id: str, turn: dict):
         elif method == "serverRequest/resolved":
             decision_id = str(uuid5(turn["key"], str(params["requestId"])))
             turn["decisions"].pop(decision_id, None)
+        elif "id" in frame and (approval := mcp_approval(method, params)):
+            decision_id = str(uuid5(turn["key"], str(frame["id"])))
+            turn["decisions"][decision_id] = {
+                **approval,
+                "id": decision_id,
+                "native_id": frame["id"],
+            }
         elif "id" in frame and method in (
             "item/commandExecution/requestApproval",
             "item/fileChange/requestApproval",

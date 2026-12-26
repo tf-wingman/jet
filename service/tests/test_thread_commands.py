@@ -9,10 +9,60 @@ from test_connectors import FixtureTool
 
 from jet.connectors import CONNECTORS, connector
 from jet.connectors.base import Disconnected
+from jet.connectors.codex.adapter import follow_codex
 from jet.connectors.codex.client import Codex
 from jet.connectors.opencode.client import OpenCode
 from jet.runtime import Runtime
 from jet.state import Conflict, SshSettings, State, Target
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("form", [True, False])
+async def test_codex_mcp_approvals_never_offer_persistent_grants(form):
+    remote = Codex(None)
+    remote.send = AsyncMock()
+    turn = {"key": uuid4(), "turn_id": "turn", "decisions": {}}
+    question = "mcp_tool_call_approval_1"
+    if form:
+        method = "mcpServer/elicitation/request"
+        details = {
+            "mode": "form",
+            "serverName": "jet-docs",
+            "message": "Allow read?",
+            "_meta": {"codex_approval_kind": "mcp_tool_call", "persist": "always"},
+        }
+    else:
+        method = "item/tool/requestUserInput"
+        details = {
+            "questions": [
+                {
+                    "id": question,
+                    "question": "Allow read?",
+                    "options": [{"label": "Allow"}, {"label": "Cancel"}],
+                }
+            ]
+        }
+    remote.notifications.put_nowait(
+        {"method": method, "id": 7, "params": {"threadId": "t", "turnId": "turn", **details}}
+    )
+    remote.notifications.put_nowait(
+        {
+            "method": "turn/completed",
+            "params": {"threadId": "t", "turn": {"id": "turn", "status": "completed"}},
+        }
+    )
+    await follow_codex(remote, "t", turn)
+    (decision,) = turn["decisions"].values()
+    adapter = connector("codex")
+    with pytest.raises(ValueError):
+        await adapter.answer(remote, "t", "turn", decision, "always")
+    await adapter.answer(remote, "t", "turn", decision, "accept")
+    expected = (
+        {"action": "accept", "content": {}}
+        if form
+        else {"answers": {question: {"answers": ["Allow"]}}}
+    )
+    remote.send.assert_awaited_once_with({"id": 7, "result": expected})
 
 
 @pytest.mark.asyncio
