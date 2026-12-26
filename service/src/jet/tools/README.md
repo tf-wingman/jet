@@ -24,7 +24,9 @@ across the library, including tools inside Jet plugins.
   literal argument per line. A command runs with the account's privileges
   when the provider starts the server. **Ask for approval** controls tool
   calls after startup. Only add trusted commands. Use HTTPS or loopback HTTP
-  with no query, fragment or embedded login.
+  with no query, fragment or embedded login. **Discover tools → Set up**
+  suggests a name for a new entry. Enter the connection details yourself
+  to avoid copying secrets from provider commands and URLs.
 - **Skill** stores instructions and a short description. Import a `SKILL.md`
   from this device or choose **Sessions → Discover tools → Review** to read
   one skill on a verified host. Review the text before saving a Jet copy.

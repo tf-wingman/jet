@@ -136,6 +136,13 @@ export function Editor({
               </select>
             </label>
           )}
+          {adding && kind === "mcp" && item.tool.kind === "mcp" && (
+            <small>
+              Only the server name comes from discovery. Enter the command or
+              endpoint here and bind credentials separately. Native settings
+              stay active.
+            </small>
+          )}
           {kind === "mcp" && <ServerFields tool={item.tool} />}
           {kind === "plugin" && <PluginManifest tool={item.tool} />}
           {kind === "provider" && (

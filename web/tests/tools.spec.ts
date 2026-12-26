@@ -314,6 +314,48 @@ test("reads inventory only when requested", async ({ page }) => {
     });
 });
 
+test("uses discovered server names and lanes without copying provider secrets", async ({
+  page,
+}) => {
+  const items = await tools(page);
+  await page.route("**/api/v1/tools/one/*", (route) =>
+    route.fulfill({
+      json: route.request().url().endsWith("/inventory")
+        ? {
+            items: [
+              { kind: "lane", name: "chrome_01", enabled: true },
+              { kind: "mcp", name: "devDocs", enabled: true },
+            ],
+          }
+        : { current: true, assigned: [], missing: [], credentials: [] },
+    }),
+  );
+  await page.getByRole("button", { name: "Sessions" }).click();
+  await page.getByRole("button", { name: "Discover tools" }).click();
+  await page.getByRole("button", { name: "Set up devDocs in Jet" }).click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue(
+    "dev-docs",
+  );
+  await expect(page.getByLabel(/Executable/)).toHaveValue("");
+  await expect(page.getByLabel(/Credential bindings/)).toHaveValue("");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  const lane = page.getByRole("button", { name: "Set up chrome_01 in Jet" });
+  await lane.click();
+  await expect(
+    page.getByRole("combobox", { name: /^Browser lane/ }),
+  ).toHaveValue("chrome_01");
+  expect(items).toHaveLength(0);
+  await page.getByRole("button", { name: "Save tool" }).click();
+  await expect
+    .poll(() => items[0])
+    .toMatchObject({
+      tool: { kind: "lane", name: "chrome_01" },
+      sessions: ["session-1"],
+    });
+  await lane.click();
+  await expect(page.getByRole("dialog")).toContainText("Edit chrome_01");
+});
+
 test("reads only the selected host skill and asks before saving a Jet copy", async ({
   page,
 }) => {
