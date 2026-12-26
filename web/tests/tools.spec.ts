@@ -247,6 +247,41 @@ test("reads inventory only when requested", async ({ page }) => {
     });
 });
 
+test("reviews a portable SKILL.md in the editor before assigning it", async ({
+  page,
+}) => {
+  const items = await tools(page);
+  await page.getByRole("button", { name: "Add tool" }).click();
+  const upload = (source: string) =>
+    page.getByLabel(/Load SKILL.md/).setInputFiles({
+      name: "SKILL.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from(source),
+    });
+  await upload("missing header");
+  await expect(page.getByRole("alert")).toContainText("YAML");
+  await upload(
+    "---\nname: release\ndescription: >-\n  Review a\n  release\nextra: ignored\n---\n\n# Review",
+  );
+  await expect(page.getByRole("textbox", { name: "Instructions" })).toHaveValue(
+    "# Review",
+  );
+  expect(items).toHaveLength(0);
+  await page.getByRole("button", { name: "Save tool" }).click();
+  await expect
+    .poll(() => items[0])
+    .toEqual({
+      tool: {
+        kind: "skill",
+        name: "release",
+        description: "Review a release",
+        body: "# Review",
+      },
+      enabled: true,
+      sessions: [],
+    });
+});
+
 test("reviews a Jet plugin manifest before installation", async ({ page }) => {
   const items = await tools(page);
   await page.getByRole("button", { name: "Add tool" }).click();

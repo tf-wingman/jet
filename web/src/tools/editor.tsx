@@ -5,6 +5,7 @@ import { sessionName, sshApi, type Target } from "../ssh-api";
 import { eligible, type Assignment, type Tool } from "./types";
 import { readServer, ServerFields } from "./mcp";
 import { PluginManifest, readPlugin } from "./plugin";
+import { SkillFields } from "./skill";
 
 type Props = {
   item: Assignment;
@@ -195,40 +196,7 @@ export function Editor({ item, busy, error, close, save }: Props) {
               </label>
             </>
           )}
-          {kind === "skill" && (
-            <>
-              <label>
-                Name
-                <input
-                  name="name"
-                  defaultValue={skill?.name}
-                  placeholder="review"
-                  maxLength={48}
-                  required
-                />
-              </label>
-              <label>
-                Description
-                <input
-                  name="description"
-                  defaultValue={skill?.description}
-                  placeholder="When to use this skill"
-                  maxLength={512}
-                  required
-                />
-              </label>
-              <label>
-                Instructions
-                <textarea
-                  name="body"
-                  defaultValue={skill?.body}
-                  rows={6}
-                  maxLength={65536}
-                  required
-                />
-              </label>
-            </>
-          )}
+          {kind === "skill" && <SkillFields skill={skill} />}
           {kind === "lane" && (
             <label>
               Browser lane
