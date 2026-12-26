@@ -95,3 +95,25 @@ def test_plugin_contributions_use_one_switch_and_cannot_shadow_tools():
     for invalid in [{"version": 2}, {"contributes": [manifest]}, {"on_install": "run"}]:
         with pytest.raises(ValidationError):
             Assignment(tool={**manifest, **invalid})
+
+
+def test_native_plugins_are_provider_scoped(tmp_path):
+    state = State(tmp_path, tmp_path)
+    local = state.add(target())
+    tool = {
+        "name": "review",
+        "kind": "provider",
+        "provider": "opencode",
+        "identifier": "@example/test@1.2.3",
+        "active": True,
+    }
+    with pytest.raises(ValueError, match="provider"):
+        Store(state).save(Library(items=[Assignment(tool=tool, sessions=[local.session_id])]))
+    with pytest.raises(ValidationError):
+        Assignment(tool={**tool, "identifier": "file:///untrusted"})
+    codex = {**tool, "provider": "codex", "identifier": "review@local", "active": False}
+    override = Assignment(tool=codex, sessions=[local.session_id])
+    saved = Store(state).save(Library(items=[override]))
+    assert saved.for_session(local.session_id)[0].active is False
+    with pytest.raises(ValidationError, match="one override"):
+        Library(items=[override, Assignment(tool={**codex, "name": "other"})])

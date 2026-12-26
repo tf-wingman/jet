@@ -1,5 +1,6 @@
 """Private, versioned tool definitions with explicit native session assignments."""
 
+import re
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -76,13 +77,31 @@ class Plugin(Definition):
     contributes: list[Tool] = Field(min_length=1, max_length=32)
 
 
+class ProviderPlugin(Definition):
+    """A native plugin activation override, separate from a Jet manifest."""
+
+    kind: Literal["provider"]
+    provider: Literal["codex", "opencode"]
+    identifier: str = Field(min_length=1, max_length=160)
+    active: bool
+
+    @model_validator(mode="after")
+    def valid_identifier(self):
+        if self.provider == "codex":
+            if not re.fullmatch(r"[\w-]+@[\w-]+", self.identifier, re.ASCII):
+                raise ValueError("Enter an installed Codex plugin ID such as name@marketplace.")
+        elif not re.fullmatch(r"(?:@[\w.-]+/)?[\w][\w.-]*(?:@[\w.-]+)?", self.identifier, re.ASCII):
+            raise ValueError("Enter an OpenCode plugin ID or package name.")
+        return self
+
+
 class Assignment(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    tool: Tool | Plugin = Field(discriminator="kind")
+    tool: Tool | Plugin | ProviderPlugin = Field(discriminator="kind")
     enabled: bool = True
     sessions: list[UUID] = Field(default_factory=list, max_length=128)
 
-    def definitions(self) -> list[Tool]:
+    def definitions(self) -> list[Tool | ProviderPlugin]:
         return self.tool.contributes if isinstance(self.tool, Plugin) else [self.tool]
 
 
@@ -102,9 +121,16 @@ class Library(BaseModel):
             raise ValueError("Tool names must be unique.")
         if len(names) > 256:
             raise ValueError("The library supports up to 256 definitions.")
+        overrides = [
+            (item.tool.provider, item.tool.identifier)
+            for item in self.items
+            if isinstance(item.tool, ProviderPlugin)
+        ]
+        if len(overrides) != len(set(overrides)):
+            raise ValueError("Only one override is allowed for each native plugin.")
         return self
 
-    def for_session(self, session: UUID) -> list[Tool]:
+    def for_session(self, session: UUID) -> list[Tool | ProviderPlugin]:
         return [
             tool
             for item in self.items
@@ -126,13 +152,17 @@ class Store:
         if draft.revision != current.revision:
             raise Conflict("Tools changed elsewhere. Reload before saving.")
         available = {
-            target.session_id or target.id
+            (target.session_id or target.id): target.provider
             for target in self.state.active_targets.values()
             if target.transport != "paired"
         }
         for item in draft.items:
-            if not set(item.sessions) <= available:
+            if not set(item.sessions) <= available.keys():
                 raise ValueError("Assign tools to active, directly connected sessions only.")
+            if isinstance(item.tool, ProviderPlugin) and any(
+                available[key] != item.tool.provider for key in item.sessions
+            ):
+                raise ValueError("Select a session for the plugin's provider.")
         saved = draft.model_copy(update={"revision": current.revision + 1})
         State.save(self.path, saved.model_dump(mode="json"))
         return saved
