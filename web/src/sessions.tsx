@@ -1,5 +1,6 @@
 import {
   Archive,
+  Blocks,
   ChevronDown,
   CircleDot,
   Ellipsis,
@@ -135,6 +136,9 @@ export function SessionRail({
         <button aria-label="Add session" title="Add session" onClick={add}>
           <Plus size={17} />
         </button>
+        <NavLink to="/tools">
+          <Blocks size={16} /> Tools
+        </NavLink>
       </nav>
       <div className="host-filter">
         <label>

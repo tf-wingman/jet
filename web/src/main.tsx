@@ -4,6 +4,9 @@ import { Link, createBrowserRouter, RouterProvider } from "react-router-dom";
 import "@jet/ui/style.css";
 import "./coding.css";
 import { Workspace } from "./workspace";
+import { lazy, Suspense } from "react";
+
+const Tools = lazy(() => import("./tools"));
 
 const client = new QueryClient({
   defaultOptions: {
@@ -16,6 +19,17 @@ const router = createBrowserRouter(
     { path: "/", element: <Workspace restoreSelection /> },
     { path: "/threads/:targetId/:nativeId", element: <Workspace /> },
     { path: "/connections", element: <Workspace /> },
+    { path: "/tools", element: <Workspace tools /> },
+    {
+      path: "/panels/tools",
+      element: (
+        <main className="coding-app">
+          <Suspense>
+            <Tools />
+          </Suspense>
+        </main>
+      ),
+    },
     { path: "*", element: <Link to="/">Open Jet</Link> },
   ],
   { basename: import.meta.env.BASE_URL },

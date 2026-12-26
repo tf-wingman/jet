@@ -1,0 +1,114 @@
+.jet-tools {
+  width: 100%;
+  background: var(--coding-canvas);
+  padding: clamp(30px, 5vw, 64px) max(24px, calc(50% - 400px));
+  overflow: auto;
+  line-height: 1.5;
+  color: var(--text);
+  font-size: 14px;
+}
+.jet-tools header,
+.tool-toolbar,
+.tool-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.jet-tools header,
+.tool-toolbar {
+  justify-content: space-between;
+}
+.jet-tools header {
+  margin-bottom: 32px;
+}
+.jet-tools h1 {
+  font-weight: 660;
+  letter-spacing: -0.045em;
+}
+.jet-tools h2 {
+  margin: 0;
+}
+.jet-tools button {
+  font-size: 13px;
+  font-weight: 540;
+  min-height: 34px;
+  padding: 7px 12px;
+}
+.jet-tools [role="alert"] {
+  color: var(--bad);
+  margin: 12px 0;
+}
+.tool-toolbar {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.tool-toolbar label {
+  position: relative;
+  width: min(205px, 56%);
+}
+.tool-toolbar label svg {
+  position: absolute;
+  left: 10px;
+  align-self: center;
+  color: var(--muted);
+}
+.tool-toolbar input {
+  font-size: 13px;
+  padding: 6px 8px 6px 32px;
+  min-height: 32px;
+  border-radius: 8px;
+}
+.tool-row {
+  padding: 15px 2px;
+  border-bottom: 1px solid var(--line);
+}
+.tool-row > svg {
+  color: var(--muted);
+  flex: none;
+}
+.tool-row > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tool-row strong {
+  font-weight: 580;
+}
+.jet-tools small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.jet-tools [role="switch"] {
+  width: 34px;
+  min-height: 20px;
+  padding: 3px;
+  background: var(--muted);
+  border-radius: 12px;
+  border: none;
+  justify-content: flex-start;
+  flex: none;
+}
+.jet-tools [role="switch"]::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--coding-canvas);
+}
+.jet-tools [role="switch"][aria-checked="true"] {
+  background: var(--accent);
+  justify-content: flex-end;
+}
+@media (max-width: 700px) {
+  .jet-tools {
+    padding: 18px 16px;
+  }
+  .ssh-workspace .jet-tools header {
+    padding-left: 36px;
+  }
+  .tool-row {
+    gap: 10px;
+  }
+}

@@ -13,9 +13,10 @@ import "./transcript.css";
 import "./ssh-workspace.css";
 
 const Conversation = lazy(() => import("./conversation"));
+const Tools = lazy(() => import("./tools"));
 const targetsKey = ["ssh", "targets"];
 
-export function Workspace({ restoreSelection = false }: { restoreSelection?: boolean }) {
+export function Workspace({ restoreSelection = false, tools = false }: { restoreSelection?: boolean; tools?: boolean }) {
   const { targetId, nativeId } = useParams();
   const navigate = useNavigate();
   const cache = useQueryClient();
@@ -58,10 +59,14 @@ export function Workspace({ restoreSelection = false }: { restoreSelection?: boo
           <SessionRail targets={items} add={add} create={create} settings={preferences} />
         </div>
         {drawer && <button className="coding-drawer-scrim" aria-label="Close sidebar" onClick={() => setDrawer(false)}/>}
-        <section className="coding-detail coding-thread" aria-label="Conversation">
+        <section className="coding-detail coding-thread" aria-label={tools ? "Tool settings" : "Conversation"}>
           <button className="quiet mobile-menu" aria-label="Open sidebar" onClick={() => setDrawer(true)}><PanelLeft size={18}/></button>
           <ErrorNotice error={targets.error} retry={() => targets.refetch()}/>
-          {current && nativeId ? (
+          {tools ? (
+            <Suspense fallback={<p className="coding-note">Opening tools…</p>}>
+              <Tools />
+            </Suspense>
+          ) : current && nativeId ? (
             <Suspense fallback={<p className="coding-note">Opening thread…</p>}>
               <Conversation key={threadPath(current.id, nativeId)} target={current} id={nativeId} preferences={preferences}/>
             </Suspense>
