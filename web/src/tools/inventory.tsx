@@ -1,15 +1,44 @@
 import { useQuery } from "@tanstack/react-query";
 import { ErrorNotice } from "@jet/ui";
-import { sshApi } from "../ssh-api";
-import { kinds, type Tool } from "./types";
+import { sshApi, type Target } from "../ssh-api";
+import { kinds, type Assignment, type Tool } from "./types";
 
 type Inventory = {
-  items: { kind: Tool["kind"]; name: string; enabled: boolean }[];
+  items: {
+    kind: Tool["kind"];
+    name: string;
+    enabled: boolean;
+    local?: boolean;
+  }[];
   warning: string | null;
   lane_helper: boolean;
 };
 
-export function Inventory({ base }: { base: string }) {
+type Props = {
+  base: string;
+  target: Target;
+  items: Assignment[];
+  edit: (item: Assignment) => void;
+};
+
+export function Inventory({ base, target, items, edit }: Props) {
+  const { provider } = target;
+  function manage(identifier: string, active: boolean) {
+    if (provider !== "codex" && provider !== "opencode") return;
+    const existing = items.find(
+      ({ tool }) =>
+        tool.kind === "provider" &&
+        tool.provider === provider &&
+        tool.identifier === identifier,
+    );
+    edit(
+      existing ?? {
+        sessions: [target.session_id],
+        enabled: true,
+        tool: { kind: "provider", name: "", provider, identifier, active },
+      },
+    );
+  }
   const inventory = useQuery({
     queryKey: ["tools", "inventory", base],
     enabled: false,
@@ -50,9 +79,19 @@ export function Inventory({ base }: { base: string }) {
             <div key={index} className="tool-row">
               <span>
                 <strong>{item.name}</strong>
-                <small>{kinds[item.kind]}</small>
+                <small>
+                  {item.local ? "Local plugin script" : kinds[item.kind]}
+                </small>
               </span>
               <small>{item.enabled ? "Configured" : "Disabled"}</small>
+              {item.kind === "provider" && !item.local && (
+                <button
+                  aria-label={"Manage " + item.name + " in Jet"}
+                  onClick={() => manage(item.name, item.enabled)}
+                >
+                  Manage
+                </button>
+              )}
             </div>
           ))}
         </>

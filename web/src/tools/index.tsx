@@ -159,6 +159,10 @@ export default function Tools() {
               library={library.data}
               busy={save.isPending}
               save={(items) => save.mutate(items)}
+              edit={(item) => {
+                save.reset();
+                edit(item);
+              }}
             />
           )}
           {!sessions && (

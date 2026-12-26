@@ -131,7 +131,17 @@ export function Editor({ item, busy, error, close, save }: Props) {
                   Name
                   <input
                     name="name"
-                    defaultValue={plugin?.name}
+                    defaultValue={
+                      plugin?.name ||
+                      (plugin?.identifier
+                        ? (
+                            "plugin-" +
+                            plugin.identifier
+                              .toLowerCase()
+                              .replace(/[^a-z0-9_-]+/g, "-")
+                          ).slice(0, 48)
+                        : "")
+                    }
                     required
                     placeholder="review-tools"
                     maxLength={48}

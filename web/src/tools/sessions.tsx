@@ -19,10 +19,17 @@ type Status = {
 type Props = {
   library: Library;
   save: (items: Assignment[]) => void;
+  edit: (item: Assignment) => void;
   busy: boolean;
 };
 
-function Profile({ target, library, busy, save }: Props & { target: Target }) {
+function Profile({
+  target,
+  library,
+  busy,
+  save,
+  edit,
+}: Props & { target: Target }) {
   const base = "tools/" + encodeURIComponent(target.id);
   const cache = useQueryClient();
   const key = ["tools", "status", target.id];
@@ -107,7 +114,12 @@ function Profile({ target, library, busy, save }: Props & { target: Target }) {
           busy={busy}
         />
       </details>
-      <Inventory base={base} />
+      <Inventory
+        base={base}
+        target={target}
+        edit={edit}
+        items={library.items}
+      />
     </>
   );
 }

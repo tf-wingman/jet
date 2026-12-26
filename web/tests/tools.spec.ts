@@ -203,14 +203,18 @@ test("manages shared lanes per session and checks claims on demand", async ({
 });
 
 test("reads inventory only when requested", async ({ page }) => {
-  await tools(page);
+  const items = await tools(page);
   let reads = 0;
   await page.route("**/api/v1/tools/one/*", (route) => {
     if (route.request().url().endsWith("/inventory")) {
       reads++;
       return route.fulfill({
         json: {
-          items: [{ kind: "lane", name: "chrome_02", enabled: true }],
+          items: [
+            { kind: "lane", name: "chrome_02", enabled: true },
+            { kind: "provider", name: "docs@personal", enabled: true },
+            { kind: "provider", name: "local.js", enabled: true, local: true },
+          ],
           lane_helper: true,
         },
       });
@@ -225,6 +229,22 @@ test("reads inventory only when requested", async ({ page }) => {
   await page.getByRole("button", { name: "Discover tools" }).click();
   await expect(page.getByText("chrome_02")).toBeVisible();
   expect(reads).toBe(1);
+  await expect(page.getByText("Local plugin script")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Manage local.js in Jet" }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Manage docs@personal in Jet" })
+    .click();
+  expect(items).toHaveLength(0);
+  await page.getByLabel("Activation").selectOption("off");
+  await page.getByRole("button", { name: "Save tool" }).click();
+  await expect
+    .poll(() => items[0])
+    .toMatchObject({
+      tool: { provider: "codex", identifier: "docs@personal", active: false },
+      sessions: ["session-1"],
+    });
 });
 
 test("reviews a Jet plugin manifest before installation", async ({ page }) => {
