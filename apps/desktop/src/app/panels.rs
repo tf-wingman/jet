@@ -78,11 +78,16 @@ fn panel_view(login: &Url) -> webkit6::WebView {
         .vexpand(true)
         .build();
     view.connect_context_menu(|_, _, _| true);
+    let login = login.clone();
+    restrict_navigation(&view, move |target| allowed(&login, target));
+    view
+}
+
+pub(super) fn restrict_navigation(view: &webkit6::WebView, allow: impl Fn(&Url) -> bool + 'static) {
     view.connect_permission_request(|_, request| {
         request.deny();
         true
     });
-    let login = login.clone();
     view.connect_decide_policy(move |_, decision, kind| {
         use webkit6::PolicyDecisionType::*;
         let request = match kind {
@@ -99,13 +104,12 @@ fn panel_view(login: &Url) -> webkit6::WebView {
         let permit = request
             .and_then(|request| request.uri())
             .and_then(|uri| Url::parse(&uri).ok())
-            .is_some_and(|target| allowed(&login, &target));
+            .is_some_and(|target| allow(&target));
         if !permit {
             decision.ignore();
         }
         !permit
     });
-    view
 }
 
 #[cfg(test)]
@@ -132,6 +136,60 @@ mod tests {
         ] {
             assert!(!allowed(&login, &login.join(path).unwrap()));
         }
+    }
+
+    #[gtk::test]
+    #[ignore = "requires GTK and WebKit"]
+    fn follows_the_login_redirect_but_rejects_other_navigations() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let login = Url::parse(&format!(
+            "http://{}/login?key=single",
+            listener.local_addr().unwrap()
+        ))
+        .unwrap();
+        let server = std::thread::spawn(move || {
+            for (path, reply) in [
+                (
+                    "/login?key=single",
+                    "303 See Other\r\nLocation: /panels/tools\r\nSet-Cookie: jet=test; HttpOnly; SameSite=Strict\r\n\r\n",
+                ),
+                (
+                    "/panels/tools",
+                    "200 OK\r\nContent-Type: text/html\r\n\r\n<script>document.title='Tools';location.href='/other'</script>",
+                ),
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let lines: Vec<_> = BufReader::new(&stream)
+                    .lines()
+                    .map_while(std::io::Result::ok)
+                    .take_while(|s| !s.is_empty())
+                    .collect();
+                assert!(lines[0].starts_with(&format!("GET {path} ")));
+                if path == "/panels/tools" {
+                    assert!(
+                        lines
+                            .iter()
+                            .any(|s| s.eq_ignore_ascii_case("Cookie: jet=test"))
+                    );
+                }
+                write!(stream, "HTTP/1.1 {reply}").unwrap();
+            }
+        });
+        let view = panel_view(&login);
+        view.load_uri(login.as_str());
+        let context = gtk::glib::MainContext::default();
+        let start = std::time::Instant::now();
+        while (view.is_loading() || view.title().is_none()) && start.elapsed().as_secs() < 8 {
+            context.iteration(false);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(view.title().as_deref(), Some("Tools"));
+        assert_eq!(
+            view.uri().unwrap(),
+            login.join("/panels/tools").unwrap().as_str()
+        );
+        server.join().unwrap();
     }
 
     #[gtk::test]
