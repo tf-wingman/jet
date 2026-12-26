@@ -67,11 +67,23 @@ class Lane(Definition):
 Tool = Annotated[Server | Skill | Lane, Field(discriminator="kind")]
 
 
+class Plugin(Definition):
+    """A portable Jet manifest. Contributions inherit their plugin's scope and switch."""
+
+    kind: Literal["plugin"]
+    version: Literal[1]
+    description: str = Field(min_length=1, max_length=512)
+    contributes: list[Tool] = Field(min_length=1, max_length=32)
+
+
 class Assignment(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    tool: Tool
+    tool: Tool | Plugin = Field(discriminator="kind")
     enabled: bool = True
     sessions: list[UUID] = Field(default_factory=list, max_length=128)
+
+    def definitions(self) -> list[Tool]:
+        return self.tool.contributes if isinstance(self.tool, Plugin) else [self.tool]
 
 
 class Library(BaseModel):
@@ -82,12 +94,23 @@ class Library(BaseModel):
 
     @model_validator(mode="after")
     def unique_names(self):
-        if len({item.tool.name for item in self.items}) != len(self.items):
+        names = [item.tool.name for item in self.items]
+        for item in self.items:
+            if isinstance(item.tool, Plugin):
+                names.extend(tool.name for tool in item.definitions())
+        if len(names) != len(set(names)):
             raise ValueError("Tool names must be unique.")
+        if len(names) > 256:
+            raise ValueError("The library supports up to 256 definitions.")
         return self
 
     def for_session(self, session: UUID) -> list[Tool]:
-        return [item.tool for item in self.items if item.enabled and session in item.sessions]
+        return [
+            tool
+            for item in self.items
+            if item.enabled and session in item.sessions
+            for tool in item.definitions()
+        ]
 
 
 class Store:

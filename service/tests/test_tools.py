@@ -74,3 +74,24 @@ def test_lane_and_name_validation():
         Assignment(tool={"kind": "lane", "name": "chrome_10"})
     with pytest.raises(ValidationError):
         Library(items=[Assignment(tool=MCP)] * 2)
+
+
+def test_plugin_contributions_use_one_switch_and_cannot_shadow_tools():
+    session = uuid4()
+    manifest = {
+        "kind": "plugin",
+        "version": 1,
+        "name": "research",
+        "description": "Research",
+        "contributes": [MCP, {"kind": "lane", "name": "chrome_01"}],
+    }
+    bundle = Assignment(tool=manifest, sessions=[session])
+    library = Library(items=[bundle])
+    assert [tool.name for tool in library.for_session(session)] == ["docs", "chrome_01"]
+    bundle.enabled = False
+    assert library.for_session(session) == []
+    with pytest.raises(ValidationError, match="unique"):
+        Library(items=[bundle, Assignment(tool=MCP)])
+    for invalid in [{"version": 2}, {"contributes": [manifest]}, {"on_install": "run"}]:
+        with pytest.raises(ValidationError):
+            Assignment(tool={**manifest, **invalid})
