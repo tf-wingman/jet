@@ -7,6 +7,9 @@ import { Workspace } from "./workspace";
 import { lazy, Suspense } from "react";
 
 const Tools = lazy(() => import("./tools"));
+const TerminalRoute = lazy(async () => ({
+  default: (await import("./terminal")).TerminalRoute,
+}));
 
 const client = new QueryClient({
   defaultOptions: {
@@ -20,6 +23,16 @@ const router = createBrowserRouter(
     { path: "/threads/:targetId/:nativeId", element: <Workspace /> },
     { path: "/connections", element: <Workspace /> },
     { path: "/tools", element: <Workspace tools /> },
+    {
+      path: "/panels/terminal/:targetId/:nativeId",
+      element: (
+        <main className="coding-app">
+          <Suspense>
+            <TerminalRoute />
+          </Suspense>
+        </main>
+      ),
+    },
     {
       path: "/panels/tools",
       element: (

@@ -1,0 +1,48 @@
+.jet-terminal {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: #171b24;
+  color: #e7ecf6;
+}
+.terminal-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 9px 4px 14px;
+  background: #202632;
+  color: #c5cfdf;
+  font-size: 12px;
+}
+.terminal-toolbar strong {
+  font-weight: 560;
+}
+.terminal-toolbar span {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.jet-terminal .terminal-toolbar button {
+  padding: 5px;
+  min-height: 28px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+.jet-terminal .terminal-toolbar button:is(:hover, :focus-visible) {
+  background: #343e50;
+  outline-color: #c3d5ff;
+}
+.terminal-screen {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: 9px 6px 6px 12px;
+}
+.terminal-screen .xterm {
+  height: 100%;
+}
+.terminal-screen .xterm textarea {
+  min-height: 0;
+}
