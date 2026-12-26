@@ -3,15 +3,18 @@
 import hashlib
 import json
 from pathlib import Path
+from uuid import uuid4
 
 from ..state import Conflict, State, Target
 from . import host, launch
 from .library import Library, Server, Store
 
 
-async def configure(state: State, target: Target, remote):
+async def configure(state: State, target: Target, remote, thread=None):
     """Prepare only the connection that will create or run a native thread."""
-    if target.provider != "codex" or target.peer:
+    if target.provider not in ("codex", "opencode") or target.peer:
+        return
+    if target.provider == "opencode" and not thread:
         return
     library = Store(state).load()
     tools = library.for_session(target.session_id or target.id)
@@ -22,9 +25,11 @@ async def configure(state: State, target: Target, remote):
         raise Conflict(
             "Add credentials in Jet Tools for this session: " + ", ".join(result["missing"])
         )
-    remote.jet_tools = launch.codex(
-        [tool.model_dump() for tool in tools], result["root"], result["python"]
-    )
+    args = ([tool.model_dump() for tool in tools], result["root"], result["python"])
+    if target.provider == "codex":
+        remote.jet_tools = launch.codex(*args)
+    else:
+        remote.jet_tools = launch.opencode(*args, scope=uuid4().hex[:12], session=thread)
 
 
 async def synchronize(library: Library, target: Target, *, inspect=False):

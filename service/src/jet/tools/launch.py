@@ -58,12 +58,14 @@ def command(profile, root, python, env):
     return ["opencode", "--standalone"]
 
 
-def opencode(tools, root, python, scope="cli"):
+def opencode(tools, root, python, scope="cli", session=None):
     servers = {}
     rules = []
     for name, argv, approval in gateways(tools, root, python):
         server = f"jet-{scope}-{name}"
-        servers[server] = {"type": "local", "command": argv}
+        if session:
+            argv.append(session)
+        servers[server] = {"type": "local", "command": argv, "protocol": "legacy"}
         rules.append({"action": server + "_*", "resource": "*", "effect": approval})
     config = {}
     if servers:

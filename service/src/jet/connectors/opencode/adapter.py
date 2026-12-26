@@ -19,6 +19,7 @@ from ..base import (
     summary,
 )
 from .client import OpenCode, OpenCodeError, model_reference
+from .tools import registered
 
 
 def thread_summary(native):
@@ -171,6 +172,10 @@ class OpenCodeConnector(SshConnector[OpenCode]):
         return message_id
 
     async def run(self, remote, thread, turn, model, effort, stage, record):
+        async with registered(remote, thread, getattr(remote, "jet_tools", {})):
+            await self.prompt(remote, thread, turn, model, effort, stage, record)
+
+    async def prompt(self, remote, thread, turn, model, effort, stage, record):
         key = turn["key"]
         events = None
         try:

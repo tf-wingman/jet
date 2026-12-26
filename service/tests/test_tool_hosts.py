@@ -8,6 +8,7 @@ from test_sharing import local_client
 from test_tools import target
 
 from jet.connectors.codex.client import Codex
+from jet.connectors.opencode.client import OpenCode
 from jet.server import application
 from jet.state import Conflict, State
 from jet.tools import host
@@ -46,6 +47,29 @@ async def test_codex_injects_per_connection_overrides_and_checks_credentials(ses
         assert "mcp_servers.jet-docs" in call.args[1]["config"]
         assert "private" not in str(call)
     assert Codex(None).jet_tools == {}
+
+
+@pytest.mark.asyncio
+async def test_opencode_tools_are_unique_and_bound_to_the_calling_thread(session, tmp_path):
+    state = State(tmp_path / "config", tmp_path / "state")
+    session = state.add(session.model_copy(update={"provider": "opencode"}))
+    (tmp_path / ".local/state/jet/session-ids/opencode").write_text(str(session.session_id))
+    tool = {"name": "docs", "kind": "mcp", "argv": ["docs"]}
+    Store(state).save(Library(items=[Assignment(tool=tool, sessions=[session.session_id])]))
+    names = set()
+    for thread in ["ses_a", "ses_b"]:
+        remote = OpenCode(None, "2.6.7")
+        await configure(state, session, remote, thread)
+        servers = remote.jet_tools["mcp"]["servers"]
+        (name,) = servers
+        assert name not in names
+        names.add(name)
+        assert servers[name]["command"][-2:] == ["docs", thread]
+        assert remote.jet_tools["permissions"][-1] == {
+            "action": name + "_*",
+            "effect": "ask",
+            "resource": "*",
+        }
 
 
 @pytest.mark.asyncio

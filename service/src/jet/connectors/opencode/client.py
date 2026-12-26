@@ -21,6 +21,7 @@ class OpenCodeError(ConnectorError):
 class OpenCode:
     def __init__(self, client: httpx.AsyncClient, version: str):
         self.client = client
+        self.jet_tools = {}
         self.version = version
 
     @classmethod

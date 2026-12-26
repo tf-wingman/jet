@@ -538,7 +538,7 @@ class Runtime:
 
         try:
             async with self.remote(target) as remote:
-                await configure_tools(self.state, target, remote)
+                await configure_tools(self.state, target, remote, thread)
                 turn["remote"] = remote
                 try:
                     await target.connector.run(remote, thread, turn, model, effort, stage, record)
