@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Dialog, ErrorNotice } from "@jet/ui";
 import { sessionName, sshApi, type Target } from "../ssh-api";
-import { eligible, type Assignment, type Tool } from "./types";
+import { eligible, nameProblem, type Assignment, type Tool } from "./types";
 import { readServer, ServerFields } from "./mcp";
 import { PluginManifest, readPlugin } from "./plugin";
 import { SkillFields } from "./skill";
@@ -67,6 +67,8 @@ export function Editor({ item, busy, error, close, save }: Props) {
         identifier: String(data.get("identifier")).trim(),
         active: data.get("active") === "on",
       };
+    const invalid = nameProblem(tool.name, "Tool name");
+    if (invalid) return report(invalid);
     save({ ...item, tool, sessions: data.getAll("session").map(String) });
   }
   return (

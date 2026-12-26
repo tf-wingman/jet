@@ -42,6 +42,32 @@ async function tools(page: import("@playwright/test").Page) {
   return items;
 }
 
+test("corrects invalid tool and credential names before sending a definition", async ({
+  page,
+}) => {
+  const items = await tools(page);
+  await page.getByRole("button", { name: "Add tool" }).click();
+  await page.getByLabel("Tool type").selectOption("mcp");
+  const save = page.getByRole("button", { name: "Save tool" });
+  const name = page.getByLabel("Name", { exact: true });
+  await name.fill("Needs Lowercase");
+  await page.getByLabel(/Executable/).fill("docs");
+  await save.click();
+  await expect(page.getByRole("alert")).toContainText("Tool name must start");
+  await name.fill("docs");
+  const bindings = page.getByLabel(/Credential bindings/);
+  await bindings.fill("TOKEN=Private!");
+  await save.click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Credential name must start",
+  );
+  expect(items).toHaveLength(0);
+  await bindings.fill("TOKEN=docs-key");
+  await save.click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(items).toHaveLength(1);
+});
+
 test("edits command arguments and switches MCP transport without leaking stale fields", async ({
   page,
 }) => {

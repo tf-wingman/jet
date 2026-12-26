@@ -30,6 +30,15 @@ export type Tool =
 export type Assignment = { tool: Tool; enabled: boolean; sessions: string[] };
 export type Library = { version: 1; revision: number; items: Assignment[] };
 
+export function nameProblem(value: string, label: string) {
+  if (typeof value === "string" && /^[a-z][a-z0-9_-]{0,47}$/.test(value))
+    return "";
+  return (
+    label +
+    " must start with a lowercase letter. Use up to 48 lowercase letters, digits, hyphens or underscores."
+  );
+}
+
 export const kinds = {
   mcp: "MCP server",
   skill: "Skill",

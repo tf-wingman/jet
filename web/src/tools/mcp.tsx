@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Tool } from "./types";
+import { nameProblem, type Tool } from "./types";
 
 type Server = Extract<Tool, { kind: "mcp" }>;
 
@@ -14,19 +14,29 @@ export function readServer(data: FormData, name: string): Server {
     const [key, credential, extra] = line
       .split("=")
       .map((value) => value.trim());
-    if (!key || !credential || extra !== undefined || key in env)
+    if (
+      !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) ||
+      !credential ||
+      extra !== undefined ||
+      key in env
+    )
       throw new Error(
         "Use one VARIABLE=credential binding per line with a unique variable.",
       );
+    const invalid = nameProblem(credential, "Credential name");
+    if (invalid) throw new Error(invalid);
     env[key] = credential;
   }
+  const token = String(data.get("token") ?? "").trim() || null;
+  const invalid = token && nameProblem(token, "Credential name");
+  if (invalid) throw new Error(invalid);
   return {
     kind: "mcp",
     name,
     argv: local ? [String(data.get("command")).trim(), ...lines("args")] : [],
     url: local ? "" : String(data.get("url")).trim(),
     env,
-    token: String(data.get("token") ?? "").trim() || null,
+    token,
     approval: data.get("approval") === "allow" ? "allow" : "ask",
   };
 }

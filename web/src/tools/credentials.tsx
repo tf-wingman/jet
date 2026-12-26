@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Plus } from "lucide-react";
 import { Dialog } from "@jet/ui";
 import { sshApi } from "../ssh-api";
+import { nameProblem } from "./types";
 
 type Change = { name: string; remove?: boolean };
 
@@ -27,6 +28,8 @@ export function Credentials({
     if (!change || busy) return;
     const data = new FormData(form);
     const name = change.name || String(data.get("name")).trim();
+    const invalid = nameProblem(name, "Credential name");
+    if (invalid) return report(invalid);
     if (!change.name && names.includes(name)) {
       report("Choose Replace to update an existing credential.");
       return;
