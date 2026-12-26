@@ -4,7 +4,104 @@ import json
 import os
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
+from threading import BoundedSemaphore, Lock
+from urllib.parse import urlsplit
+
+LIMIT = 16 * 1024 * 1024
+
+
+def messages(response):
+    if response.status == 202:
+        return
+    if response.status != 200:
+        raise ValueError("MCP request failed.")
+    if response.headers.get_content_type() == "application/json":
+        data = response.read(LIMIT + 1)
+        if len(data) > LIMIT:
+            raise ValueError("Response too large.")
+        yield json.loads(data)
+        return
+    if response.headers.get_content_type() != "text/event-stream":
+        raise ValueError("Invalid MCP transport.")
+    data = bytearray()
+    while True:
+        line = response.readline(LIMIT + 1)
+        if not line:
+            break
+        if len(line) + len(data) > LIMIT:
+            raise ValueError("Event too large.")
+        if line.startswith(b"data:"):
+            data.extend(line[5:])
+        elif not line.strip() and data:
+            if data.strip():
+                yield json.loads(data)
+            data.clear()
+
+
+def streamable_http(url, token):
+    """Bridge request streams to stdio without forwarding credentials on redirects."""
+    endpoint = urlsplit(url)
+    transport = HTTPSConnection if endpoint.scheme == "https" else HTTPConnection
+    headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    output = Lock()
+    capacity = BoundedSemaphore(16)
+
+    def emit(message):
+        with output:
+            print(json.dumps(message), flush=True)
+
+    def send(message):
+        connection = transport(endpoint.hostname, endpoint.port, timeout=120)
+        try:
+            connection.request("POST", endpoint.path or "/", json.dumps(message), headers)
+            response = connection.getresponse()
+            initialize = message.get("method") == "initialize"
+            if initialize and response.getheader("Mcp-Session-Id"):
+                headers["Mcp-Session-Id"] = response.getheader("Mcp-Session-Id")
+            for reply in messages(response):
+                complete = "method" not in reply and reply.get("id") == message.get("id")
+                if initialize and complete and "result" in reply:
+                    headers["MCP-Protocol-Version"] = reply["result"]["protocolVersion"]
+                emit(reply)
+                if complete:
+                    return
+            if "method" in message and "id" in message:
+                raise ValueError("MCP stream ended early.")
+        except (HTTPException, OSError, ValueError, KeyError, TypeError):
+            if "method" in message and "id" in message:
+                emit(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": message["id"],
+                        "error": {"code": -32000, "message": "Jet MCP request failed."},
+                    }
+                )
+        finally:
+            connection.close()
+            capacity.release()
+
+    with ThreadPoolExecutor(max_workers=8) as workers:
+        for line in sys.stdin:
+            message = json.loads(line)
+            capacity.acquire()
+            if message.get("method") in ("initialize", "notifications/initialized"):
+                send(message)
+            else:
+                workers.submit(send, message)
+    if "Mcp-Session-Id" in headers:
+        connection = transport(endpoint.hostname, endpoint.port, timeout=3)
+        try:
+            connection.request("DELETE", endpoint.path or "/", headers=headers)
+            connection.getresponse()
+        except (OSError, HTTPException):
+            pass
+        finally:
+            connection.close()
 
 
 def credential(root, name):
@@ -23,6 +120,9 @@ def start(root, name):
     tool = next(item for item in profile["tools"] if item["name"] == name)
     if tool["kind"] != "mcp":
         raise ValueError("Unknown tool.")
+    if tool["url"]:
+        token = credential(root, tool["token"]) if tool["token"] else None
+        return streamable_http(tool["url"], token)
     argv = tool["argv"]
     environment = dict(os.environ)
     for key, binding in tool["env"].items():

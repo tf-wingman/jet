@@ -2,6 +2,8 @@ import json
 import shutil
 import subprocess
 import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
 
 from jet.tools import gateway
 from jet.tools.library import Server
@@ -48,3 +50,61 @@ print(sys.stdin.readline().strip())
     value.unlink()
     assert invoke(tmp_path, tool).returncode != 0
     assert invoke(tmp_path, None).returncode != 0
+
+
+def test_streamable_http_authentication_session_and_events(tmp_path):
+    calls = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            calls.append((self.command, self.headers))
+            message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if message["method"] == "initialize":
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Mcp-Session-Id", "session")
+                self.end_headers()
+                self.wfile.write(b'{"id":1,"result":{"protocolVersion":"2025-11-25"}}')
+            elif "id" not in message:
+                self.send_response(202)
+                self.end_headers()
+            else:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(b': ping\n\ndata: {"id":2,"result":{"tools":[]}}\n\n')
+
+        def do_DELETE(self):
+            calls.append((self.command, self.headers))
+            self.send_response(204)
+            self.end_headers()
+
+    key = tmp_path / "credentials/key"
+    key.parent.mkdir()
+    key.write_text("private")
+    key.chmod(0o600)
+    with HTTPServer(("127.0.0.1", 0), Handler) as api:
+        thread = Thread(target=api.serve_forever, daemon=True)
+        thread.start()
+        try:
+            result = invoke(
+                tmp_path,
+                {
+                    "kind": "mcp",
+                    "name": "docs",
+                    "token": "key",
+                    "url": f"http://127.0.0.1:{api.server_port}/mcp",
+                },
+                '{"id":1,"method":"initialize"}\n{"method":"notifications/initialized"}\n'
+                '{"id":2,"method":"tools/list"}\n',
+            )
+        finally:
+            api.shutdown()
+            thread.join()
+    assert result.returncode == 0
+    assert "private" not in result.stdout + result.stderr
+    assert [json.loads(line)["id"] for line in result.stdout.splitlines()] == [1, 2]
+    assert [call for call, _ in calls] == ["POST", "POST", "POST", "DELETE"]
+    assert all(headers["authorization"] == "Bearer private" for _, headers in calls)
+    assert all(headers["mcp-session-id"] == "session" for _, headers in calls[1:])
+    assert calls[2][1]["mcp-protocol-version"] == "2025-11-25"
