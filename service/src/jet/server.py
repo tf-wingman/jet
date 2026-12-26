@@ -31,6 +31,7 @@ from .connectors.base import ConnectorError, Disconnected
 from .runtime import Runtime
 from .sharing import Sharing
 from .state import Conflict, ConnectionUpdate, SshSettings, State, data_directory
+from .tools import routes as tool_routes
 
 DEFAULT_PORT = 58426
 
@@ -410,6 +411,7 @@ def application(
     sharing = runtime.sharing = Sharing(runtime, port, host_request)
     app.state.sharing = sharing
     app.include_router(sharing.router())
+    app.include_router(tool_routes.router(state))
     app.include_router(native_routes.router(runtime))
     if assets is not None:
         app.mount("/assets", StaticFiles(directory=assets / "assets"), name="assets")
