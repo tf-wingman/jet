@@ -14,6 +14,8 @@ pub(super) struct Preview {
     pub split: adw::OverlaySplitView,
     pub reopen: gtk::Button,
     pub changes: gtk::Button,
+    pub browse: gtk::Button,
+    views: gtk::Stack,
     request: Request,
     source: RefCell<Option<Source>>,
     title: gtk::Label,
@@ -27,13 +29,17 @@ impl Preview {
         let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
         sidebar.add_css_class("file-preview");
         sidebar.add_css_class("timeline");
+        let views = gtk::Stack::new();
+        views.set_hhomogeneous(false);
+        views.set_vhomogeneous(false);
+        views.add_named(&sidebar, Some("preview"));
         let split = adw::OverlaySplitView::builder()
             .sidebar_position(gtk::PackType::End)
             .min_sidebar_width(340.)
             .max_sidebar_width(850.)
             .sidebar_width_fraction(0.44)
             .sidebar_width_unit(adw::LengthUnit::Px)
-            .sidebar(&sidebar)
+            .sidebar(&views)
             .show_sidebar(false)
             .enable_show_gesture(false)
             .build();
@@ -87,6 +93,8 @@ impl Preview {
         sidebar.append(&body);
         Self {
             split,
+            views,
+            browse: inbox::icon_button("web-browser-symbolic", "Toggle browser"),
             reopen,
             changes,
             request: Request::default(),
@@ -100,10 +108,20 @@ impl Preview {
 
     pub fn reset(&self) {
         self.request.cancel();
+        self.close_browser();
         self.split.set_show_sidebar(false);
         self.reopen.set_visible(false);
         self.source.take();
         clear(&self.body);
+    }
+
+    fn close_browser(&self) {
+        if let Some(browser) = self.views.child_by_name("browser") {
+            self.views.set_visible_child_name("preview");
+            self.views.remove(&browser);
+            self.split.set_show_sidebar(false);
+            self.reopen.set_visible(self.body.first_child().is_some());
+        }
     }
 
     fn name(&self, path: &str) {
@@ -116,6 +134,7 @@ impl Preview {
 
 impl Desktop {
     pub(super) fn wire_preview(self: &Rc<Self>) {
+        self.on_click(&self.preview.browse, Self::toggle_browser);
         self.on_click(&self.preview.changes, |app| app.load_preview(Source::Git));
         self.on_click(&self.preview.reload, |app| {
             let source = app.preview.source.borrow().clone();
@@ -138,6 +157,27 @@ impl Desktop {
         self.preview.split.add_controller(keys);
     }
 
+    fn toggle_browser(self: &Rc<Self>) {
+        let preview = &self.preview;
+        if preview.split.shows_sidebar()
+            && preview.views.visible_child_name().as_deref() == Some("browser")
+        {
+            preview.split.set_show_sidebar(false);
+            return;
+        }
+        if preview.views.child_by_name("browser").is_none() {
+            let browser = browser::Browser::new();
+            self.on_click(&browser.close, |app| app.preview.close_browser());
+            preview.views.add_named(&browser.widget, Some("browser"));
+            preview.views.set_visible_child(&browser.widget);
+            preview.split.set_show_sidebar(true);
+            browser.entry.grab_focus();
+        } else {
+            preview.views.set_visible_child_name("browser");
+            preview.split.set_show_sidebar(true);
+        }
+    }
+
     pub(super) fn opener(self: &Rc<Self>, base: Option<PathBuf>) -> OpenFile {
         let weak = Rc::downgrade(self);
         Rc::new(move |path| {
@@ -157,6 +197,7 @@ impl Desktop {
 
     pub(super) fn show_side_answer(self: &Rc<Self>, answer: String) {
         let preview = &self.preview;
+        preview.views.set_visible_child_name("preview");
         preview.request.cancel();
         preview.source.take();
         preview.reload.set_visible(false);
@@ -178,6 +219,7 @@ impl Desktop {
             return;
         };
         let preview = &self.preview;
+        preview.views.set_visible_child_name("preview");
         preview.name(match &source {
             Source::File(path) => path,
             Source::Git => "Git changes",

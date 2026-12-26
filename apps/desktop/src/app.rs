@@ -1,4 +1,5 @@
 mod appearance;
+mod browser;
 mod coding;
 mod creation;
 mod inbox;
@@ -244,6 +245,7 @@ impl Desktop {
         spacer.set_hexpand(true);
         header.append(&spacer);
         header.append(&terminal.button);
+        header.append(&preview.browse);
         header.append(&preview.changes);
         header.append(&preview.reopen);
         header.append(&gtk::WindowControls::new(gtk::PackType::End));
