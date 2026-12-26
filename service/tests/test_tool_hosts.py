@@ -2,9 +2,11 @@ import os
 import pwd
 
 import pytest
+from test_sharing import local_client
 from test_tools import target
 
-from jet.state import Conflict
+from jet.server import application
+from jet.state import Conflict, State
 from jet.tools import host
 
 
@@ -43,3 +45,21 @@ async def test_refuse_wrong_account_or_paired_target(session, tmp_path):
                 session.model_copy(update=changes), "credentials", name="x", value="x"
             )
     assert not (tmp_path / ".local/state/jet/tools").exists()
+
+
+@pytest.mark.asyncio
+async def test_credential_routes_never_return_values(session, tmp_path):
+    state = State(tmp_path / "config", tmp_path / "state")
+    state.add(session)
+    path = tmp_path / "jet.sock"
+    route = f"tools/{session.id}/credentials"
+    async with local_client(application(state, None, 3456, path), path) as client:
+        invalid = await client.put(route + "/key", json={"value": "secret\nline"})
+        assert invalid.status_code == 422 and "secret" not in invalid.text
+        saved = await client.put(route + "/key", json={"value": "secret"})
+        assert saved.raise_for_status().json() == {"credentials": ["key"]}
+        assert (await client.get(route)).json() == saved.json()
+        assert "secret" not in (await client.get("tools")).text
+        assert (await client.delete(route + "/key")).json() == {"credentials": []}
+        state.save_target(session.model_copy(update={"registration": "disabled"}))
+        assert (await client.get(route)).status_code == 404
