@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -39,6 +39,10 @@ export function BrowserPane({
   const [history, setHistory] = useState<string[]>([]);
   const [index, setIndex] = useState(-1);
   const [text, setText] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!hidden) field.current?.focus();
+  }, [hidden]);
   const [issue, report] = useState("");
   const [version, reload] = useState(0);
   const { size, handle } = usePaneSize("browser", 48, true);
@@ -100,6 +104,7 @@ export function BrowserPane({
             }}
           >
             <input
+              ref={field}
               value={text}
               aria-label="Web address"
               autoComplete="off"

@@ -54,6 +54,7 @@ test("browser preview rejects unsafe URLs and isolates embedded sites", async ({
   await page.goto("./threads/one/native");
   await page.getByRole("button", { name: "Toggle browser" }).click();
   const address = page.getByLabel("Web address");
+  await expect(address).toBeFocused();
   await address.fill("javascript:alert(1)");
   await address.press("Enter");
   await expect(page.getByRole("alert")).toContainText("HTTP");
@@ -66,6 +67,12 @@ test("browser preview rejects unsafe URLs and isolates embedded sites", async ({
     "sandbox",
     "allow-scripts allow-forms",
   );
+  const toggle = page.getByRole("button", { name: "Toggle browser" });
+  await toggle.click();
+  await expect(address).toBeHidden();
+  await toggle.click();
+  await expect(address).toBeFocused();
+  await expect(address).toHaveValue(url);
   await page.getByRole("button", { name: "Close browser" }).click();
   await expect(page.locator("iframe")).toHaveCount(0);
 });
