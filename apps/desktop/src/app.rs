@@ -2,6 +2,7 @@ mod appearance;
 mod coding;
 mod creation;
 mod inbox;
+mod panels;
 mod preview;
 mod reply;
 mod sessions;
@@ -92,6 +93,7 @@ struct Desktop {
     connection: Connection,
     client: RefCell<Option<ServiceClient>>,
     connect_request: Request,
+    tools_request: Request,
     add_host_request: Request,
     fleet_request: Request,
     transcript_request: Request,
@@ -319,6 +321,7 @@ impl Desktop {
             connection,
             client: RefCell::default(),
             connect_request: Request::default(),
+            tools_request: Request::default(),
             add_host_request: Request::default(),
             fleet_request: Request::default(),
             transcript_request: Request::default(),
@@ -572,6 +575,7 @@ impl Desktop {
         self.save_reading_position();
         self.startup.set(true);
         self.new_instance.set_sensitive(false);
+        self.inbox.tools.set_sensitive(false);
         self.client.take();
         self.meta.take();
         self.reset_selection();
@@ -596,6 +600,7 @@ impl Desktop {
                             .unwrap_or(client.base.as_str());
                         set_status(&app.connection_label, label, false);
                         app.inbox.close_settings();
+                        app.inbox.tools.set_sensitive(true);
                         app.new_instance.set_sensitive(
                             meta.capabilities
                                 .iter()

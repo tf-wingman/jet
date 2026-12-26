@@ -10,6 +10,7 @@ pub(super) struct Inbox {
     search: gtk::SearchEntry,
     find: gtk::Button,
     threads: gtk::Button,
+    pub tools: gtk::Button,
     history: gtk::Button,
     connection: gtk::Popover,
     menu: gtk::Popover,
@@ -86,6 +87,7 @@ impl Inbox {
         sidebar.append(&handle);
 
         let threads = navigation("network-server-symbolic", "Sessions");
+        let tools = navigation("applications-engineering-symbolic", "Tools");
         let find = navigation("system-search-symbolic", "Find thread");
         let search = gtk::SearchEntry::builder()
             .placeholder_text("Find thread")
@@ -96,6 +98,7 @@ impl Inbox {
         sidebar.append(new);
         sidebar.append(add_host);
         sidebar.append(&threads);
+        sidebar.append(&tools);
         sidebar.append(&find);
         sidebar.append(&search);
 
@@ -122,6 +125,7 @@ impl Inbox {
             search,
             find,
             threads,
+            tools,
             history,
             connection,
             menu,
@@ -144,6 +148,7 @@ impl Inbox {
 
 impl Desktop {
     pub(super) fn wire_inbox(self: &Rc<Self>) {
+        self.on_click(&self.inbox.tools, Self::open_tools);
         self.on_click(&self.inbox.find, |app| {
             app.inbox.search.set_visible(true);
             app.inbox.search.grab_focus();
