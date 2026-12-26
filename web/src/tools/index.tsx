@@ -9,7 +9,7 @@ import {
   Plus,
   Search,
 } from "lucide-react";
-import { ErrorNotice } from "@jet/ui";
+import { ApiError, ErrorNotice } from "@jet/ui";
 import { sshApi } from "../ssh-api";
 import { Editor } from "./editor";
 import { ToolSessions } from "./sessions";
@@ -37,19 +37,25 @@ function scope(item: Assignment) {
 export default function Tools() {
   const [filter, setFilter] = useState("");
   const [sessions, showSessions] = useState(false);
-  const [editing, edit] = useState<Assignment>();
+  const [draft, setDraft] = useState<{ item: Assignment; base: Library }>();
   const cache = useQueryClient();
   const library = useQuery({
     queryKey: libraryKey,
     queryFn: ({ signal }) => sshApi.get<Library>("tools", signal),
   });
+  function edit(item?: Assignment) {
+    setDraft(item && library.data ? { item, base: library.data } : undefined);
+  }
+  // A background refresh must never attach a newer revision to a stale edit.
+  const editing = draft?.item;
+  const base = draft?.base ?? library.data;
   const save = useMutation({
     mutationFn: async (items: Assignment[]) =>
       (
         await sshApi.request<Library>("tools", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...library.data, items }),
+          body: JSON.stringify({ ...base, items }),
         })
       ).data,
     onSuccess: (value) => {
@@ -58,7 +64,8 @@ export default function Tools() {
       edit(undefined);
     },
   });
-  const items = library.data?.items ?? [];
+  const items = base?.items ?? [];
+  const conflict = save.error instanceof ApiError && save.error.status === 409;
   const shown = items.filter(({ tool }) =>
     (tool.name + " " + kinds[tool.kind])
       .toLowerCase()
@@ -88,8 +95,10 @@ export default function Tools() {
         <Editor
           item={editing}
           error={save.error}
+          conflict={conflict}
           busy={save.isPending}
           close={() => {
+            if (conflict) void library.refetch();
             save.reset();
             edit(undefined);
           }}

@@ -98,6 +98,47 @@ test("edits command arguments and switches MCP transport without leaking stale f
   });
 });
 
+test("keeps the draft for review after a concurrent library change and reloads on cancel", async ({
+  page,
+}) => {
+  let revision = 2;
+  await page.route("**/api/v1/**", (route) => {
+    const request = route.request();
+    if (!request.url().endsWith("/tools"))
+      return route.fulfill({ json: { items: [] } });
+    if (request.method() === "PUT") {
+      expect(request.postDataJSON().revision).toBe(2);
+      revision++;
+      return route.fulfill({
+        status: 409,
+        json: { message: "Tools changed elsewhere." },
+      });
+    }
+    const name = revision === 2 ? "chrome_01" : "chrome_03";
+    return route.fulfill({
+      json: {
+        version: 1,
+        revision,
+        items: [{ enabled: true, sessions: [], tool: { kind: "lane", name } }],
+      },
+    });
+  });
+  await page.goto("./panels/tools");
+  await page.getByRole("button", { name: "Edit chrome_01" }).click();
+  await page.getByLabel("Browser lane").selectOption("chrome_02");
+  const save = page.getByRole("button", { name: "Save tool" });
+  await save.click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Tools changed elsewhere.",
+  );
+  await expect(page.getByLabel("Browser lane")).toHaveValue("chrome_02");
+  await expect(save).toBeDisabled();
+  await page.getByRole("button", { name: "Cancel and reload" }).click();
+  await expect(
+    page.getByRole("button", { name: "Edit chrome_03" }),
+  ).toBeVisible();
+});
+
 test("syncs changed accounts together and retries the failed host", async ({
   page,
 }) => {

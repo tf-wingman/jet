@@ -10,12 +10,13 @@ import { SkillFields } from "./skill";
 type Props = {
   item: Assignment;
   busy: boolean;
+  conflict: boolean;
   error: Error | null;
   close: () => void;
   save: (value?: Assignment) => void;
 };
 
-export function Editor({ item, busy, error, close, save }: Props) {
+export function Editor({ item, busy, error, conflict, close, save }: Props) {
   const [remove, confirm] = useState(false);
   const [kind, setKind] = useState(item.tool.kind);
   const [problem, report] = useState("");
@@ -90,10 +91,12 @@ export function Editor({ item, busy, error, close, save }: Props) {
           </p>
           {error && <p role="alert">{error.message}</p>}
           <div className="dialog-actions">
-            <button onClick={() => confirm(false)}>Back</button>
+            <button onClick={() => (conflict ? close() : confirm(false))}>
+              {conflict ? "Cancel and reload" : "Back"}
+            </button>
             <button
               className="tool-remove"
-              disabled={busy}
+              disabled={busy || conflict}
               onClick={() => save()}
             >
               Confirm removal
@@ -279,9 +282,12 @@ export function Editor({ item, busy, error, close, save }: Props) {
               </button>
             )}
             <button type="button" onClick={close}>
-              Cancel
+              {conflict ? "Cancel and reload" : "Cancel"}
             </button>
-            <button className="primary" disabled={busy || !targets.data}>
+            <button
+              className="primary"
+              disabled={busy || conflict || !targets.data}
+            >
               Save tool
             </button>
           </div>
