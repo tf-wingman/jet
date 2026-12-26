@@ -134,7 +134,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[gtk::test]
     #[ignore = "requires GTK and WebKit"]
     fn panels_have_ephemeral_storage() {
         adw::init().unwrap();
