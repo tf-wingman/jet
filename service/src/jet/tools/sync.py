@@ -40,6 +40,21 @@ async def synchronize(store: Store, target: Target, *, inspect=False):
     return result
 
 
+def pending(store: Store):
+    """Compare the current library with local receipts without opening SSH connections."""
+    library = store.load()
+    published = store.installed()
+    changes = []
+    for target in store.state.active_targets.values():
+        if not target.direct or target.provider not in ("codex", "opencode"):
+            continue
+        tools = library.for_session(target.session_id)
+        expected = render(target.provider, tools)[0]["digest"] if tools else None
+        if published.get(str(target.session_id)) != expected:
+            changes.append(target)
+    return changes
+
+
 async def prepare(store: Store, target: Target, *, inspect=False, for_turn=False):
     # Manual sync and concurrent turns must not race over one host profile.
     async with _locks.setdefault(target.session_id, asyncio.Lock()):

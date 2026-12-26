@@ -119,6 +119,45 @@ async def test_concurrent_turns_cannot_publish_a_stale_assignment(session, tmp_p
 
 
 @pytest.mark.asyncio
+async def test_bulk_sync_is_scoped_and_retries_only_pending_hosts(session, tmp_path, monkeypatch):
+    state = State(tmp_path / "config", tmp_path / "state")
+    local = state.add(session)
+    other = state.add(target(hostname="other"))
+    state.add(target(hostname="unchosen"))
+    path = tmp_path / "jet.sock"
+    original = host.request
+    calls = []
+
+    async def request(target, action, **fields):
+        calls.append(target.id)
+        if target.id == other.id:
+            raise Conflict("Host unavailable")
+        return await original(target, action, **fields)
+
+    monkeypatch.setattr(host, "request", request)
+    async with local_client(application(state, None, 3456, path), path) as client:
+        item = {
+            "tool": {"kind": "lane", "name": "chrome_01"},
+            "sessions": [str(local.session_id), str(other.session_id)],
+        }
+        saved = (await client.put("tools", json={"items": [item]})).raise_for_status().json()
+        changes = (await client.get("tools/pending")).json()["profiles"]
+        assert changes == [str(local.id), str(other.id)] and not calls
+        profiles = (await client.post("tools/sync")).raise_for_status().json()["profiles"]
+        assert [row["synced"] for row in profiles] == [True, False]
+        assert calls == [local.id, other.id]
+        assert (await client.get("tools/pending")).json()["profiles"] == [str(other.id)]
+        calls.clear()
+        (await client.post("tools/sync")).raise_for_status()
+        assert calls == [other.id]
+        saved["items"].clear()
+        (await client.put("tools", json=saved)).raise_for_status()
+        assert (await client.get("tools/pending")).json()["profiles"] == [str(local.id)]
+        (await client.post("tools/sync")).raise_for_status()
+        assert (await client.get("tools/pending")).json()["profiles"] == []
+
+
+@pytest.mark.asyncio
 async def test_last_removal_is_published_once_even_after_a_restart(session, tmp_path):
     state = State(tmp_path / "config", tmp_path / "state")
     state.add(session)

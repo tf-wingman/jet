@@ -1,14 +1,16 @@
 """Owner-only tool management. Never forwarded over paired session links."""
 
+import asyncio
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..state import State
+from ..ssh import SshError
+from ..state import Conflict, State
 from . import host
 from .library import Library, Name, Store
-from .sync import synchronize
+from .sync import pending, synchronize
 
 
 class Credential(BaseModel):
@@ -33,6 +35,30 @@ def router(state: State):
     @api.put("")
     async def replace(draft: Library):
         return store.save(draft)
+
+    @api.get("/pending")
+    async def changes():
+        return {"profiles": [target.id for target in pending(store)]}
+
+    @api.post("/sync")
+    async def publish():
+        capacity = asyncio.Semaphore(4)
+
+        async def update(target):
+            async with capacity:
+                label = f"{target.account}@{target.hostname} · {target.connector.name}"
+                try:
+                    result = await synchronize(store, target)
+                except Conflict, SshError, OSError, ValueError:
+                    return {"id": target.id, "label": label, "synced": False}
+                return {
+                    "id": target.id,
+                    "label": label,
+                    "synced": True,
+                    "missing": result["missing"],
+                }
+
+        return {"profiles": await asyncio.gather(*(update(target) for target in pending(store)))}
 
     @api.get("/{target_id}/credentials")
     async def credentials(target_id: UUID):
