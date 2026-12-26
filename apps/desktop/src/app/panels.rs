@@ -29,18 +29,28 @@ impl Desktop {
             body.append(&text("Connect to Jet to open this panel."));
             return;
         };
-        body.append(&gtk::Spinner::builder().spinning(true).vexpand(true).build());
+        let spinner = gtk::Spinner::builder()
+            .spinning(true)
+            .vexpand(true)
+            .focusable(true)
+            .build();
+        body.append(&spinner);
+        spinner.grab_focus();
         let body = body.downgrade();
         self.start(
             request,
             async move { client.panel_login(panel).await },
             move |_, result| {
                 let Some(body) = body.upgrade() else { return };
+                let focus = body.is_visible() && spinner.is_focus();
                 clear(&body);
                 match result {
                     Ok(login) => {
                         let view = panel_view(&login);
                         body.append(&view);
+                        if focus {
+                            view.grab_focus();
+                        }
                         view.load_uri(login.as_str());
                     }
                     Err(error) => {

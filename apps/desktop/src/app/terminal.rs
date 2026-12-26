@@ -97,9 +97,14 @@ impl Desktop {
         }
         dock.body.set_visible(true);
         pane_button(&dock.button, true);
-        if let Some(view) = dock.body.first_child() {
+        if let Some(view) = dock
+            .body
+            .first_child()
+            .filter(|child| !child.is::<gtk::Label>())
+        {
             view.grab_focus();
         } else {
+            clear(&dock.body);
             self.load_panel(&dock.body, Panel::Terminal(thread), |app| {
                 &app.terminal.request
             });
