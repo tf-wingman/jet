@@ -1,4 +1,64 @@
 import { expect, test } from "@playwright/test";
+import type { Assignment } from "../src/tools/types";
+
+const target = {
+  id: "one",
+  session_id: "session-1",
+  provider: "codex",
+  connector: { name: "Codex" },
+  account: "dev",
+  hostname: "atlas",
+  transport: "local",
+};
+
+async function tools(page: import("@playwright/test").Page) {
+  const items: Assignment[] = [];
+  await page.route("**/api/v1/**", (route) => {
+    const request = route.request();
+    if (request.url().endsWith("/targets"))
+      return route.fulfill({
+        json: {
+          items: [
+            target,
+            { ...target, id: "other", account: "visitor", transport: "paired" },
+          ],
+        },
+      });
+    if (request.method() === "PUT")
+      items.splice(0, items.length, ...request.postDataJSON().items);
+    return route.fulfill({ json: { items, version: 1, revision: 2 } });
+  });
+  await page.goto("./panels/tools");
+  return items;
+}
+
+test("adds a scoped skill and requires an explicit browser lane", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  const items = await tools(page);
+  const add = page.getByRole("button", { name: "Add tool" });
+  await add.click();
+  await page.getByLabel("Name", { exact: true }).fill("docs");
+  await page.getByLabel("Description").fill("Review docs");
+  await page.getByLabel("Instructions").fill("Check headings");
+  await expect(page.getByText(/visitor/)).toHaveCount(0);
+  await page.getByRole("checkbox", { name: /dev@atlas/ }).check();
+  await page.getByRole("button", { name: "Save tool" }).click();
+  await expect(page.getByRole("switch", { name: "Enable docs" })).toBeVisible();
+  expect(items[0].sessions).toEqual(["session-1"]);
+  await add.click();
+  await page.getByLabel("Tool type").selectOption("lane");
+  const lane = page.getByRole("combobox", { name: /Browser lane/ });
+  await expect(lane).toHaveValue("");
+  await lane.selectOption("chrome_07");
+  await page.getByRole("button", { name: "Save tool" }).click();
+  await expect(
+    page.getByRole("switch", { name: "Enable chrome_07" }),
+  ).toBeVisible();
+  expect(items[1].sessions).toEqual([]);
+  expect(await page.evaluate(() => document.body.scrollWidth)).toBe(390);
+});
 
 test("filters and disables an assignment without losing its session scope", async ({
   page,

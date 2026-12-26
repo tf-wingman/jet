@@ -1,6 +1,14 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Blocks, BookOpen, Cable, Globe, Package, Search } from "lucide-react";
+import {
+  Blocks,
+  BookOpen,
+  Cable,
+  Globe,
+  Package,
+  Plus,
+  Search,
+} from "lucide-react";
 import { ErrorNotice } from "@jet/ui";
 import { sshApi } from "../ssh-api";
 import { Editor } from "./editor";
@@ -56,6 +64,20 @@ export default function Tools() {
     <section className="jet-tools" aria-label="Jet tools">
       <header>
         <h1>Tools</h1>
+        <button
+          className="primary"
+          disabled={!library.data || save.isPending}
+          onClick={() => {
+            save.reset();
+            edit({
+              enabled: true,
+              sessions: [],
+              tool: { kind: "skill", name: "", description: "", body: "" },
+            });
+          }}
+        >
+          <Plus size={16} /> Add tool
+        </button>
       </header>
       <ErrorNotice error={library.error} retry={() => library.refetch()} />
       {editing && (
@@ -67,17 +89,21 @@ export default function Tools() {
             save.reset();
             edit(undefined);
           }}
-          save={(value) =>
-            save.mutate(
-              items.flatMap((row) =>
-                row.tool.name !== editing.tool.name
-                  ? [row]
-                  : value
-                    ? [value]
-                    : [],
-              ),
-            )
-          }
+          save={(value) => {
+            if (!editing.tool.name && value) {
+              setFilter("");
+              save.mutate([...items, value]);
+            } else
+              save.mutate(
+                items.flatMap((row) =>
+                  row.tool.name !== editing.tool.name
+                    ? [row]
+                    : value
+                      ? [value]
+                      : [],
+                ),
+              );
+          }}
         />
       )}
       {!editing && save.error && (

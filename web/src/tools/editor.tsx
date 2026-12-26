@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Dialog, ErrorNotice } from "@jet/ui";
 import { sessionName, sshApi, type Target } from "../ssh-api";
-import { eligible, type Assignment } from "./types";
+import { eligible, type Assignment, type Tool } from "./types";
 
 type Props = {
   item: Assignment;
@@ -14,6 +14,9 @@ type Props = {
 
 export function Editor({ item, busy, error, close, save }: Props) {
   const [remove, confirm] = useState(false);
+  const [kind, setKind] = useState(item.tool.kind);
+  const adding = !item.tool.name;
+  const skill = item.tool.kind === "skill" ? item.tool : undefined;
   const targets = useQuery({
     queryKey: ["ssh", "targets"],
     queryFn: ({ signal }) => sshApi.get<{ items: Target[] }>("targets", signal),
@@ -28,12 +31,26 @@ export function Editor({ item, busy, error, close, save }: Props) {
       ) ?? [];
   function submit(form: HTMLFormElement) {
     const data = new FormData(form);
-    save({ ...item, sessions: data.getAll("session").map(String) });
+    const name = String(data.get("name") || "").trim();
+    let tool: Tool = item.tool;
+    if (kind === "skill")
+      tool = {
+        kind,
+        name,
+        description: String(data.get("description")).trim(),
+        body: String(data.get("body")),
+      };
+    if (kind === "lane") tool = { kind, name };
+    save({ ...item, tool, sessions: data.getAll("session").map(String) });
   }
   return (
     <Dialog
       title={
-        remove ? "Remove " + item.tool.name + "?" : "Edit " + item.tool.name
+        adding
+          ? "Add tool"
+          : remove
+            ? "Remove " + item.tool.name + "?"
+            : "Edit " + item.tool.name
       }
       close={close}
     >
@@ -63,6 +80,79 @@ export function Editor({ item, busy, error, close, save }: Props) {
             submit(event.currentTarget);
           }}
         >
+          {adding && (
+            <label>
+              Tool type
+              <select
+                value={kind}
+                onChange={(event) =>
+                  setKind(event.target.value as Tool["kind"])
+                }
+              >
+                <option value="skill">Skill</option>
+                <option value="lane">Browser lane</option>
+              </select>
+            </label>
+          )}
+          {kind === "skill" && (
+            <>
+              <label>
+                Name
+                <input
+                  name="name"
+                  defaultValue={skill?.name}
+                  placeholder="review"
+                  maxLength={48}
+                  required
+                />
+              </label>
+              <label>
+                Description
+                <input
+                  name="description"
+                  defaultValue={skill?.description}
+                  placeholder="When to use this skill"
+                  maxLength={512}
+                  required
+                />
+              </label>
+              <label>
+                Instructions
+                <textarea
+                  name="body"
+                  defaultValue={skill?.body}
+                  rows={6}
+                  maxLength={65536}
+                  required
+                />
+              </label>
+            </>
+          )}
+          {kind === "lane" && (
+            <label>
+              Browser lane
+              <select name="name" defaultValue={item.tool.name} required>
+                <option value="" disabled>
+                  Choose a lane
+                </option>
+                {Array.from({ length: 9 }, (_, i) => (
+                  <option key={i} value={"chrome_0" + (i + 1)}>
+                    Chrome 0{i + 1} · {9222 + i}
+                  </option>
+                ))}
+                <option value="chrome_vault">
+                  Vault · signed-in profile · 9221
+                </option>
+                <option value="chrome_isolated">
+                  Isolated · temporary profile
+                </option>
+              </select>
+              <small>
+                Numbered lanes and Vault use chrome-lane on the session host.
+                Only select Vault or Isolated for explicit use.
+              </small>
+            </label>
+          )}
           <fieldset>
             <legend>Assigned sessions</legend>
             <ErrorNotice
@@ -90,13 +180,15 @@ export function Editor({ item, busy, error, close, save }: Props) {
           </fieldset>
           {error && <p role="alert">{error.message}</p>}
           <div className="dialog-actions">
-            <button
-              type="button"
-              className="tool-remove"
-              onClick={() => confirm(true)}
-            >
-              Remove
-            </button>
+            {!adding && (
+              <button
+                type="button"
+                className="tool-remove"
+                onClick={() => confirm(true)}
+              >
+                Remove
+              </button>
+            )}
             <button type="button" onClick={close}>
               Cancel
             </button>
