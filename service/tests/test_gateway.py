@@ -133,3 +133,36 @@ def test_skill_catalog_is_scoped_and_rechecks_removals(tmp_path):
     assert "$review" in results[1]["result"]["tools"][0]["description"]
     assert results[2]["result"]["content"][0]["text"] == "Read the diff."
     assert results[3]["result"]["isError"]
+
+
+def test_opencode_gateway_filters_other_sessions_and_unscoped_methods(tmp_path):
+    script = tmp_path / "gateway.py"
+    shutil.copyfile(gateway.__file__, script)
+    tool = {"kind": "skill", "name": "review", "description": "Review", "body": "private"}
+    (tmp_path / "profile.json").write_text(json.dumps({"tools": [tool]}))
+    requests = [
+        {"id": 1, "method": "resources/read"},
+        *[
+            {
+                "id": i,
+                "method": "tools/call",
+                "params": {
+                    "name": "read_skill",
+                    "arguments": {"name": "review"},
+                    "_meta": {"ai.opencode/sessionID": session} if session else {},
+                },
+            }
+            for i, session in enumerate(["ses_other", None, "ses_own"], start=2)
+        ],
+    ]
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", str(script), "--skills", "ses_own"],
+        input="\n".join(map(json.dumps, requests)),
+        check=True,
+        text=True,
+        capture_output=True,
+        timeout=5,
+    )
+    replies = sorted(map(json.loads, result.stdout.splitlines()), key=lambda item: item["id"])
+    assert [reply["error"]["code"] for reply in replies[:3]] == [-32601, -32000, -32000]
+    assert replies[3]["result"]["content"][0]["text"] == "private"

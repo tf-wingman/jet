@@ -3,11 +3,12 @@
 import json
 import os
 import re
+import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
-from threading import BoundedSemaphore, Lock
+from threading import BoundedSemaphore, Lock, Thread
 from urllib.parse import urlsplit
 
 LIMIT = 16 * 1024 * 1024
@@ -161,6 +162,83 @@ def skills(root, requests, emit):
         emit(reply)
 
 
+def scoped(root, name, session):
+    """OpenCode registers by directory. Limit the advertised surface and bind calls to one session."""
+    child = subprocess.Popen(
+        [sys.executable, "-I", "-S", str(root / "gateway.py"), name],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+    )
+    output = Lock()
+    initialize = None
+
+    def emit(message):
+        with output:
+            print(json.dumps(message), flush=True)
+
+    def responses():
+        for line in child.stdout:
+            message = json.loads(line)
+            if initialize is not None and message.get("id") == initialize and "result" in message:
+                caps = message["result"].get("capabilities", {})
+                message["result"]["capabilities"] = {"tools": caps.get("tools", {})}
+            emit(message)
+
+    reader = Thread(target=responses, daemon=True)
+    reader.start()
+    try:
+        for line in sys.stdin:
+            request = json.loads(line)
+            method = request.get("method")
+            if method == "initialize":
+                initialize = request.get("id")
+            elif method == "tools/call":
+                params = request.get("params", {})
+                caller = params.get("_meta", {}).pop("ai.opencode/sessionID", None)
+                if caller != session:
+                    emit(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": request.get("id"),
+                            "error": {
+                                "code": -32000,
+                                "message": "Tool belongs to another Jet thread.",
+                            },
+                        }
+                    )
+                    continue
+            elif method and method not in (
+                "ping",
+                "notifications/initialized",
+                "notifications/cancelled",
+                "tools/list",
+            ):
+                if "id" in request:
+                    emit(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": request["id"],
+                            "error": {"code": -32601, "message": "Only tools are available."},
+                        }
+                    )
+                continue
+            print(json.dumps(request), file=child.stdin, flush=True)
+    finally:
+        child.stdin.close()
+        try:
+            child.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            child.terminate()
+            try:
+                child.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+        reader.join(timeout=1)
+
+
 def start(root, name):
     if name == "--skills":
         return skills(root, sys.stdin, lambda msg: print(json.dumps(msg), flush=True))
@@ -186,6 +264,10 @@ def start(root, name):
 
 if __name__ == "__main__":
     try:
-        start(Path(__file__).resolve().parent, sys.argv[1])
+        directory = Path(__file__).resolve().parent
+        if len(sys.argv) == 3:
+            scoped(directory, sys.argv[1], sys.argv[2])
+        else:
+            start(directory, sys.argv[1])
     except (OSError, ValueError, KeyError, IndexError, StopIteration):
         sys.exit("Jet could not start the MCP server. Check its configuration and credentials.")
