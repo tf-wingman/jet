@@ -97,6 +97,23 @@ Use `enabled` to reconnect. Detaching a shared local session revokes access
 for its paired devices. Adding the same verified session again preserves
 the original thread references.
 
+## Manage tools across sessions
+
+Open **Tools** on desktop or web and choose **Add tool**. Define an MCP
+server, import a `SKILL.md`, select a browser lane or review a plugin.
+Choose the accounts and coding tools that should receive it. An unassigned
+tool stays in the library. **Sync changes** publishes to changed profiles
+over local or direct SSH connections. Jet also syncs on the next Jet turn.
+
+Under **Tools → Sessions**, select an account to check its profile, set
+credentials, check shared lane usage or **Discover tools** in the native
+settings. Jet keeps its own files. Your existing Codex and OpenCode
+settings and sessions stay in place. Start a new Codex thread to pick up
+new tools. OpenCode connects MCP servers for the duration of a Jet turn.
+
+See the [tool guide](service/src/jet/tools/README.md) for host requirements,
+credential storage, plugin manifests and the optional native CLI launcher.
+
 ## Reach one session over several connections
 
 Jet stores the session ID under `~/.local/state/jet/session-ids/` on the
