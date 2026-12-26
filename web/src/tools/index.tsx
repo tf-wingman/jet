@@ -13,6 +13,7 @@ import { ErrorNotice } from "@jet/ui";
 import { sshApi } from "../ssh-api";
 import { Editor } from "./editor";
 import { ToolSessions } from "./sessions";
+import { Publish } from "./publish";
 import { kinds, type Assignment, type Library } from "./types";
 import "./tools.css";
 
@@ -154,6 +155,12 @@ export default function Tools() {
             )}
           </div>
           {sessions && <ToolSessions />}
+          {!sessions && (
+            <Publish
+              key={library.data.revision}
+              revision={library.data.revision}
+            />
+          )}
           {!sessions && !shown.length && (
             <p className="muted">
               {items.length

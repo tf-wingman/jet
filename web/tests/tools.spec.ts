@@ -69,6 +69,38 @@ test("edits command arguments and switches MCP transport without leaking stale f
   });
 });
 
+test("syncs changed accounts together and retries the failed host", async ({
+  page,
+}) => {
+  let attempts = 0;
+  await page.route("**/api/v1/tools", (route) =>
+    route.fulfill({ json: { items: [], version: 1, revision: 3 } }),
+  );
+  await page.route("**/api/v1/tools/pending", (route) =>
+    route.fulfill({
+      json: { profiles: ["local", "ssh"].slice(attempts) },
+    }),
+  );
+  await page.route("**/api/v1/tools/sync", (route) => {
+    expect(route.request().method()).toBe("POST");
+    attempts++;
+    return route.fulfill({
+      json: {
+        profiles: [{ id: "ssh", label: "dev@remote", synced: attempts === 2 }],
+      },
+    });
+  });
+  await page.goto("./panels/tools");
+  await expect(page.getByText("2 profiles changed")).toBeVisible();
+  const sync = page.getByRole("button", { name: "Sync changes" });
+  await sync.click();
+  await expect(page.getByRole("alert")).toContainText("dev@remote");
+  await expect(page.getByText("1 profile changed")).toBeVisible();
+  await sync.click();
+  await expect(page.getByText("Changes synced.")).toBeVisible();
+  await expect(sync).toHaveCount(0);
+});
+
 test("checks the selected profile and displays its opt-in launcher after sync", async ({
   page,
 }) => {

@@ -59,6 +59,12 @@
 .tool-profiles {
   padding-top: 22px;
 }
+.tool-sync {
+  justify-content: space-between;
+}
+.tool-sync span {
+  flex: 1;
+}
 .tool-profiles > label {
   margin-bottom: 14px;
 }

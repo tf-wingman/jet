@@ -25,7 +25,10 @@ function Profile({ target }: { target: Target }) {
   });
   const sync = useMutation({
     mutationFn: () => write<Status>(base + "/sync", {}),
-    onSuccess: (value) => cache.setQueryData(key, value),
+    onSuccess: (value) => {
+      cache.setQueryData(key, value);
+      void cache.invalidateQueries({ queryKey: ["tools", "pending"] });
+    },
   });
   const data = status.data;
   return (
