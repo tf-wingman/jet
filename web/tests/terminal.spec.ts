@@ -109,11 +109,35 @@ test("a thread can hide and resize its shell without reconnecting", async ({
   await expect(handle).toHaveAttribute("aria-valuenow", "40");
   await page.getByRole("button", { name: "Hide terminal" }).click();
   await expect(page.locator(".xterm")).toBeHidden();
-  await toggle.click();
+  await expect(page.getByLabel("Message", { exact: true })).toBeFocused();
+  await page.keyboard.press("Control+Backquote");
   await expect(page.locator(".xterm")).toBeVisible();
+  await expect(page.locator(".xterm-helper-textarea")).toBeFocused();
   expect(opened).toBe(1);
   await page.getByRole("button", { name: "End shell" }).click();
+  await expect(page.getByLabel("Message", { exact: true })).toBeFocused();
   await expect.poll(() => closed).toBe(1);
+});
+
+test("a slow terminal connection leaves the composer focused", async ({
+  page,
+}) => {
+  await workspace(page);
+  let ready: (() => void) | undefined;
+  await page.routeWebSocket(
+    "**/api/v1/targets/one/threads/native/terminal",
+    (socket) => {
+      ready = () => socket.send(JSON.stringify({ type: "ready" }));
+    },
+  );
+  await page.goto("./threads/one/native");
+  await page.getByRole("button", { name: "Toggle terminal" }).click();
+  await expect.poll(() => !!ready).toBe(true);
+  const message = page.getByLabel("Message", { exact: true });
+  await message.focus();
+  ready!();
+  await expect(page.getByText("Connecting…")).toHaveCount(0);
+  await expect(message).toBeFocused();
 });
 
 test("terminal exchanges binary input, streams output and resizes", async ({

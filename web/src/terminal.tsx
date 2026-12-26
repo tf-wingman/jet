@@ -10,9 +10,11 @@ import "./terminal.css";
 export default function TerminalPane({
   path,
   controls,
+  visible = true,
 }: {
   path: string;
   controls?: React.ReactNode;
+  visible?: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<Terminal | null>(null);
@@ -21,6 +23,7 @@ export default function TerminalPane({
   const [status, setStatus] = useState("Connecting…");
   useEffect(() => {
     const element = container.current!;
+    const previousFocus = document.activeElement;
     const terminal = new Terminal({
       fontFamily: '"IBM Plex Mono", monospace',
       fontSize: 13,
@@ -76,7 +79,8 @@ export default function TerminalPane({
           ready = true;
           resize(terminal);
           setStatus("");
-          terminal.focus();
+          if (element.clientWidth && document.activeElement === previousFocus)
+            terminal.focus();
         }
       } else terminal.write(new Uint8Array(data));
     };
@@ -98,6 +102,10 @@ export default function TerminalPane({
       instance.current = null;
     };
   }, [path, attempt]);
+  useEffect(() => {
+    if (visible && socket.current?.readyState === WebSocket.OPEN)
+      instance.current?.focus();
+  }, [visible]);
   return (
     <section className="jet-terminal" aria-label="Terminal">
       <div className="terminal-toolbar">

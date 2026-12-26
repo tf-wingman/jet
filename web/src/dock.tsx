@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState, type RefObject } from "react";
 import { ChevronDown, SquareTerminal, X } from "lucide-react";
 import "./dock.css";
 
@@ -47,11 +47,18 @@ export function usePaneSize(name: string, initial: number, horizontal = false) {
   return { size: size + "%", handle };
 }
 
-export function useTerminal(path: string, allowed: boolean) {
+export function useTerminal(
+  path: string,
+  allowed: boolean,
+  editor: RefObject<HTMLTextAreaElement | null>,
+) {
   const [mode, setMode] = useState<"closed" | "hidden" | "open">("closed");
   const { size, handle } = usePaneSize("terminal", 35);
   const toggle = () =>
     setMode((value) => (value === "open" ? "hidden" : "open"));
+  useEffect(() => {
+    if (mode === "hidden") editor.current?.focus();
+  }, [mode, editor]);
   useEffect(() => {
     if (!allowed) return;
     function shortcut(event: KeyboardEvent) {
@@ -89,6 +96,7 @@ export function useTerminal(path: string, allowed: boolean) {
         <Suspense fallback={<p>Opening terminal…</p>}>
           <TerminalPane
             path={path}
+            visible={mode === "open"}
             controls={
               <>
                 <button
@@ -101,7 +109,10 @@ export function useTerminal(path: string, allowed: boolean) {
                 <button
                   aria-label="End shell"
                   title="End shell"
-                  onClick={() => setMode("closed")}
+                  onClick={() => {
+                    setMode("closed");
+                    editor.current?.focus();
+                  }}
                 >
                   <X size={16} />
                 </button>
