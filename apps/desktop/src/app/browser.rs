@@ -58,7 +58,7 @@ impl Browser {
         toolbar.append(&close);
         widget.append(&toolbar);
         let note = text(
-            "Enter a web address or a local server such as localhost:3000. Closing the browser clears this session.",
+            "Enter a web address such as http://localhost:3000. Closing the browser clears this session.",
         );
         note.set_margin_top(12);
         note.set_margin_bottom(12);

@@ -233,8 +233,8 @@ in its header. Drag a divider to resize a pane.
   local or direct SSH session. Press **Ctrl + grave accent** to hide or show
   it without losing the shell. **End shell**, switching threads or losing the
   connection ends that terminal. Pairing a device grants no shell access.
-- **Browser** opens beside the conversation. Try `localhost:3000` for a
-  development server running on the client machine. On desktop, press
+- **Browser** opens beside the conversation. Try http://localhost:3000 for
+  a development server running on the client machine. On desktop, press
   **Ctrl+L** in the browser to focus its address bar. Closing the browser
   clears its temporary WebKit session. Browser data stays separate from
   Jet's login and Chrome automation lanes. The web app uses an isolated
