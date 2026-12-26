@@ -4,6 +4,7 @@ import { RefreshCw } from "lucide-react";
 import { ErrorNotice } from "@jet/ui";
 import { sessionName, sshApi, write, type Target } from "../ssh-api";
 import { eligible } from "./types";
+import { Credentials } from "./credentials";
 
 type Status = {
   current: boolean;
@@ -78,6 +79,11 @@ function Profile({ target }: { target: Target }) {
               </small>
             </label>
           )}
+          <Credentials
+            base={base}
+            names={data.credentials}
+            refresh={() => void status.refetch()}
+          />
         </>
       )}
     </>

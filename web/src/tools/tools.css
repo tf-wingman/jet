@@ -62,6 +62,14 @@
 .tool-profiles > label {
   margin-bottom: 14px;
 }
+.tool-profiles .tool-toolbar {
+  margin-top: 28px;
+}
+.tool-profiles .tool-row > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .tool-profiles .muted {
   font-size: 13px;
   margin-block: 16px;

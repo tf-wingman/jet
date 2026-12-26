@@ -89,6 +89,38 @@ test("checks the selected profile and displays its opt-in launcher after sync", 
   );
 });
 
+test("saves and deletes a write-only credential for the current host", async ({
+  page,
+}) => {
+  await tools(page);
+  let credentials: string[] = [];
+  await page.route("**/api/v1/tools/one/**", (route) => {
+    const request = route.request();
+    if (request.method() === "PUT") {
+      expect(request.url()).toMatch(/credentials\/key$/);
+      expect(request.postDataJSON()).toEqual({ value: "private value" });
+      credentials = ["key"];
+    } else if (request.method() === "DELETE") credentials = [];
+    return route.fulfill({
+      json: { current: true, assigned: [], missing: [], credentials },
+    });
+  });
+  await page.getByRole("button", { name: "Sessions" }).click();
+  await page.getByRole("button", { name: "Add credential" }).click();
+  await page.getByLabel("Credential name").fill("key");
+  await page.getByLabel("Secret value").fill("private value");
+  await page.getByRole("button", { name: "Save credential" }).click();
+  await expect(page.getByText("key", { exact: true })).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => JSON.stringify(localStorage) + JSON.stringify(sessionStorage),
+    ),
+  ).not.toContain("private value");
+  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete credential" }).click();
+  await expect(page.getByText(/No credentials/)).toBeVisible();
+});
+
 test("reviews a Jet plugin manifest before installation", async ({ page }) => {
   const items = await tools(page);
   await page.getByRole("button", { name: "Add tool" }).click();
