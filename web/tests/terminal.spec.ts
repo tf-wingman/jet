@@ -115,8 +115,9 @@ test("terminal exchanges binary input, streams output and resizes", async ({
         if (typeof data === "string") sizes.push(JSON.parse(data));
         else received.push(data);
       });
-      socket.onClose(() => {
+      socket.onClose((code, reason) => {
         disconnected = true;
+        if (code === 1000) void socket.close({ code, reason });
       });
       socket.send(JSON.stringify({ type: "ready" }));
       socket.send(Buffer.from("hello\r\n"));
@@ -131,6 +132,12 @@ test("terminal exchanges binary input, streams output and resizes", async ({
   await page.setViewportSize({ width: 660, height: 390 });
   await expect.poll(() => sizes.length).toBeGreaterThan(1);
   expect(sizes.at(-1)!.cols).toBeLessThan(sizes[0].cols);
+  await page.getByRole("button", { name: "End shell" }).click();
+  await expect.poll(() => disconnected).toBe(true);
+  await expect(page.getByRole("status")).toHaveText("Shell closed");
+  disconnected = false;
+  await page.getByRole("button", { name: "New shell" }).click();
+  await expect(page.locator(".xterm-rows")).toContainText("hello");
   await page.goto("about:blank");
   await expect.poll(() => disconnected).toBe(true);
 });

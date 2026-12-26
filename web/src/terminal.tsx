@@ -16,6 +16,7 @@ export default function TerminalPane({
 }) {
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<Terminal | null>(null);
+  const socket = useRef<WebSocket | null>(null);
   const [attempt, restart] = useState(0);
   const [status, setStatus] = useState("Connecting…");
   useEffect(() => {
@@ -40,6 +41,7 @@ export default function TerminalPane({
     const url = new URL("/api/v1/" + path + "/terminal", location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const channel = new WebSocket(url);
+    socket.current = channel;
     channel.binaryType = "arraybuffer";
     let ready = false;
     const resize = ({ cols, rows }: { cols: number; rows: number }) => {
@@ -91,6 +93,7 @@ export default function TerminalPane({
       channel.onmessage = null;
       channel.onclose = null;
       channel.close();
+      socket.current = null;
       terminal.dispose();
       instance.current = null;
     };
@@ -121,7 +124,12 @@ export default function TerminalPane({
             <Eraser size={15} />
           </button>
         )}
-        {controls}
+        {controls ??
+          (!status && (
+            <button onClick={() => socket.current?.close(1000)}>
+              End shell
+            </button>
+          ))}
       </div>
       <div className="terminal-screen" ref={container} />
     </section>
