@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Dialog, ErrorNotice } from "@jet/ui";
 import { sessionName, sshApi, type Target } from "../ssh-api";
 import { eligible, type Assignment, type Tool } from "./types";
+import { readServer, ServerFields } from "./mcp";
 
 type Props = {
   item: Assignment;
@@ -15,6 +16,7 @@ type Props = {
 export function Editor({ item, busy, error, close, save }: Props) {
   const [remove, confirm] = useState(false);
   const [kind, setKind] = useState(item.tool.kind);
+  const [problem, report] = useState("");
   const adding = !item.tool.name;
   const skill = item.tool.kind === "skill" ? item.tool : undefined;
   const targets = useQuery({
@@ -33,6 +35,13 @@ export function Editor({ item, busy, error, close, save }: Props) {
     const data = new FormData(form);
     const name = String(data.get("name") || "").trim();
     let tool: Tool = item.tool;
+    report("");
+    try {
+      if (kind === "mcp") tool = readServer(data, name);
+    } catch (error) {
+      report((error as Error).message);
+      return;
+    }
     if (kind === "skill")
       tool = {
         kind,
@@ -89,11 +98,13 @@ export function Editor({ item, busy, error, close, save }: Props) {
                   setKind(event.target.value as Tool["kind"])
                 }
               >
+                <option value="mcp">MCP server</option>
                 <option value="skill">Skill</option>
                 <option value="lane">Browser lane</option>
               </select>
             </label>
           )}
+          {kind === "mcp" && <ServerFields tool={item.tool} />}
           {kind === "skill" && (
             <>
               <label>
@@ -178,6 +189,7 @@ export function Editor({ item, busy, error, close, save }: Props) {
               </label>
             ))}
           </fieldset>
+          {problem && <p role="alert">{problem}</p>}
           {error && <p role="alert">{error.message}</p>}
           <div className="dialog-actions">
             {!adding && (

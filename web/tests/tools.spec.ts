@@ -32,6 +32,36 @@ async function tools(page: import("@playwright/test").Page) {
   return items;
 }
 
+test("edits command arguments and switches MCP transport without leaking stale fields", async ({
+  page,
+}) => {
+  const items = await tools(page);
+  await page.getByRole("button", { name: "Add tool" }).click();
+  await page.getByLabel("Tool type").selectOption("mcp");
+  await page.getByLabel("Name", { exact: true }).fill("docs");
+  await page.getByLabel(/Executable/).fill("npx");
+  await page.getByLabel("Arguments").fill("-y\nserver\ntwo words");
+  await page.getByLabel(/Credential bindings/).fill("KEY=docs-key");
+  await page.getByRole("button", { name: "Save tool" }).click();
+  await page.getByRole("button", { name: "Edit docs" }).click();
+  expect(items[0].tool).toMatchObject({
+    argv: ["npx", "-y", "server", "two words"],
+    env: { KEY: "docs-key" },
+    approval: "ask",
+  });
+  await page.getByLabel("Transport").selectOption("http");
+  await page.getByLabel("Endpoint").fill("https://example.org/mcp");
+  await page.getByLabel(/Bearer credential/).fill("docs-key");
+  await page.getByRole("button", { name: "Save tool" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(items[0].tool).toMatchObject({
+    argv: [],
+    env: {},
+    token: "docs-key",
+    url: "https://example.org/mcp",
+  });
+});
+
 test("adds a scoped skill and requires an explicit browser lane", async ({
   page,
 }) => {

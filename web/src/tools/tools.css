@@ -90,6 +90,20 @@
   display: grid;
   gap: 16px;
 }
+.tool-editor label {
+  min-width: 0;
+}
+.tool-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 14px;
+}
+.tool-editor textarea {
+  min-height: 60px;
+  font:
+    13px/1.5 "IBM Plex Mono",
+    monospace;
+}
 .tool-editor fieldset {
   padding: 0;
   margin: 0;
