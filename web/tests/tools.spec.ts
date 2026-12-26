@@ -62,6 +62,28 @@ test("edits command arguments and switches MCP transport without leaking stale f
   });
 });
 
+test("plugin overrides apply only to sessions of the matching provider", async ({
+  page,
+}) => {
+  const items = await tools(page);
+  await page.getByRole("button", { name: "Add tool" }).click();
+  await page.getByLabel("Tool type").selectOption("provider");
+  const provider = page.getByRole("combobox", { name: "Provider" });
+  await provider.selectOption("opencode");
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await provider.selectOption("codex");
+  await page.getByLabel("Name", { exact: true }).fill("review");
+  await page.getByLabel("Plugin identifier").fill("review@local");
+  await page.getByRole("checkbox", { name: /dev@atlas/ }).check();
+  await page.getByRole("button", { name: "Save tool" }).click();
+  await expect(page.getByRole("button", { name: "Edit review" })).toBeVisible();
+  expect(items[0].tool).toMatchObject({
+    provider: "codex",
+    identifier: "review@local",
+    active: false,
+  });
+});
+
 test("adds a scoped skill and requires an explicit browser lane", async ({
   page,
 }) => {

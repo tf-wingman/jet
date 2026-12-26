@@ -159,7 +159,13 @@ export default function Tools() {
                   }}
                 >
                   <strong>{tool.name}</strong>
-                  <small>{kinds[tool.kind]}</small>
+                  <small>
+                    {kinds[tool.kind]}
+                    {tool.kind === "provider" &&
+                      " · " +
+                        tool.provider +
+                        (tool.active ? " · enable" : " · disable")}
+                  </small>
                 </button>
                 <small>{scope(item)}</small>
                 <button

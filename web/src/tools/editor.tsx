@@ -19,6 +19,8 @@ export function Editor({ item, busy, error, close, save }: Props) {
   const [problem, report] = useState("");
   const adding = !item.tool.name;
   const skill = item.tool.kind === "skill" ? item.tool : undefined;
+  const plugin = item.tool.kind === "provider" ? item.tool : undefined;
+  const [provider, setProvider] = useState(plugin?.provider ?? "codex");
   const targets = useQuery({
     queryKey: ["ssh", "targets"],
     queryFn: ({ signal }) => sshApi.get<{ items: Target[] }>("targets", signal),
@@ -27,9 +29,7 @@ export function Editor({ item, busy, error, close, save }: Props) {
     targets.data?.items
       .filter(eligible)
       .filter(
-        (target) =>
-          item.tool.kind !== "provider" ||
-          target.provider === item.tool.provider,
+        (target) => kind !== "provider" || target.provider === provider,
       ) ?? [];
   function submit(form: HTMLFormElement) {
     const data = new FormData(form);
@@ -50,6 +50,14 @@ export function Editor({ item, busy, error, close, save }: Props) {
         body: String(data.get("body")),
       };
     if (kind === "lane") tool = { kind, name };
+    if (kind === "provider")
+      tool = {
+        kind,
+        name,
+        provider,
+        identifier: String(data.get("identifier")).trim(),
+        active: data.get("active") === "on",
+      };
     save({ ...item, tool, sessions: data.getAll("session").map(String) });
   }
   return (
@@ -101,10 +109,72 @@ export function Editor({ item, busy, error, close, save }: Props) {
                 <option value="mcp">MCP server</option>
                 <option value="skill">Skill</option>
                 <option value="lane">Browser lane</option>
+                <option value="provider">Provider plugin</option>
               </select>
             </label>
           )}
           {kind === "mcp" && <ServerFields tool={item.tool} />}
+          {kind === "provider" && (
+            <>
+              <div className="tool-pair">
+                <label>
+                  Name
+                  <input
+                    name="name"
+                    defaultValue={plugin?.name}
+                    required
+                    placeholder="review-tools"
+                    maxLength={48}
+                  />
+                </label>
+                <label>
+                  Provider
+                  <select
+                    value={provider}
+                    onChange={(event) =>
+                      setProvider(
+                        event.target.value === "codex" ? "codex" : "opencode",
+                      )
+                    }
+                  >
+                    <option value="codex">Codex</option>
+                    <option value="opencode">OpenCode</option>
+                  </select>
+                </label>
+              </div>
+              <label>
+                Plugin identifier
+                <input
+                  name="identifier"
+                  key={provider}
+                  defaultValue={
+                    plugin?.provider === provider ? plugin.identifier : ""
+                  }
+                  placeholder={
+                    provider === "codex"
+                      ? "name@marketplace"
+                      : "Plugin ID or package"
+                  }
+                  required
+                />
+              </label>
+              <label>
+                Activation
+                <select
+                  name="active"
+                  defaultValue={plugin?.active ? "on" : "off"}
+                >
+                  <option value="off">Disable in Jet profile</option>
+                  <option value="on">Enable in Jet profile</option>
+                </select>
+                <small>
+                  {provider === "codex"
+                    ? "Applies to installed plugins when a new Codex thread or a Jet CLI profile starts."
+                    : "Applies at startup with the Jet launcher. Use a plugin ID to disable it. Only enable trusted packages, which can run code."}
+                </small>
+              </label>
+            </>
+          )}
           {kind === "skill" && (
             <>
               <label>
