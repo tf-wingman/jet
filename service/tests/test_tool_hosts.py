@@ -1,0 +1,45 @@
+import os
+import pwd
+
+import pytest
+from test_tools import target
+
+from jet.state import Conflict
+from jet.tools import host
+
+
+@pytest.fixture
+def session(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    local = target(account=pwd.getpwuid(os.getuid()).pw_name, hostname=os.uname().nodename)
+    directory = tmp_path / ".local/state/jet/session-ids"
+    directory.mkdir(parents=True)
+    (directory / local.provider).write_text(str(local.session_id) + "\n")
+    return local
+
+
+@pytest.mark.asyncio
+async def test_credentials_stay_on_the_verified_account(session, tmp_path):
+    assert await host.request(session, "credentials") == {"credentials": []}
+    result = await host.request(session, "credentials", name="docs", value="test secret")
+    assert result == {"credentials": ["docs"]}
+    path = tmp_path / ".local/state/jet/tools" / str(session.session_id) / "credentials/docs"
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert path.read_text() == "test secret"
+    assert "test secret" not in str(await host.request(session, "credentials"))
+    await host.request(session, "credentials", name="docs", value="new")
+    assert path.read_text() == "new"
+    await host.request(session, "credentials", name="docs")
+    assert not path.exists()
+    assert not (tmp_path / ".codex").exists()
+    assert not (tmp_path / ".config").exists()
+
+
+@pytest.mark.asyncio
+async def test_refuse_wrong_account_or_paired_target(session, tmp_path):
+    for changes in [{"account": "another"}, {"transport": "paired"}, {"session_id": None}]:
+        with pytest.raises(Conflict):
+            await host.request(
+                session.model_copy(update=changes), "credentials", name="x", value="x"
+            )
+    assert not (tmp_path / ".local/state/jet/tools").exists()
