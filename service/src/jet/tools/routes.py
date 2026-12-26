@@ -37,6 +37,10 @@ def router(state: State):
     async def credentials(target_id: UUID):
         return await host.request(active(target_id), "credentials")
 
+    @api.get("/{target_id}/inventory")
+    async def inventory(target_id: UUID):
+        return await host.request(active(target_id), "inventory")
+
     @api.put("/{target_id}/credentials/{name}")
     async def write(target_id: UUID, name: Name, secret: Credential):
         return await host.request(active(target_id), "credentials", name=name, value=secret.value)

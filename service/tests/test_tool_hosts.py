@@ -63,3 +63,46 @@ async def test_credential_routes_never_return_values(session, tmp_path):
         assert (await client.delete(route + "/key")).json() == {"credentials": []}
         state.save_target(session.model_copy(update={"registration": "disabled"}))
         assert (await client.get(route)).status_code == 404
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["opencode", "codex"])
+async def test_inventory_is_read_only_and_reports_names_only(
+    session, tmp_path, monkeypatch, provider
+):
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    session = session.model_copy(update={"provider": provider})
+    (tmp_path / ".local/state/jet/session-ids" / provider).write_text(str(session.session_id))
+    if provider == "codex":
+        path = tmp_path / ".codex/config.toml"
+        data = """
+[mcp_servers.chrome_01]
+command = "secret"
+[mcp_servers.docs]
+url = "https://secret"
+enabled = false
+[plugins."sample@local"]
+enabled = true
+"""
+    else:
+        path = tmp_path / ".config/opencode/opencode.jsonc"
+        data = """{ // support comments
+          "mcp": {"servers": {"chrome_01": {"command": ["secret"]},
+                  "docs": {"url": "https://secret", "disabled": true},}},
+          "plugins": [{"package": "sample@local", "options": {"key":"secret"}}],
+        }"""
+    skill = path.parent / "skills/test/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("secret skill text")
+    path.write_text(data)
+    inventory = await host.request(session, "inventory")
+    assert inventory["items"] == [
+        {"kind": "lane", "name": "chrome_01", "enabled": True},
+        {"kind": "mcp", "name": "docs", "enabled": False},
+        {"kind": "provider", "name": "sample@local", "enabled": True},
+        {"kind": "skill", "name": "test", "enabled": True},
+    ]
+    assert "secret" not in str(inventory)
+    assert path.read_text() == data
+    assert not (tmp_path / ".local/state/jet/tools").exists()
