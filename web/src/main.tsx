@@ -1,3 +1,4 @@
+import "./bootstrap";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Link, createBrowserRouter, RouterProvider } from "react-router-dom";

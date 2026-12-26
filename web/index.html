@@ -5,28 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>Jet</title>
-    <script>
-      // Copy existing preferences and drafts without replacing Jet state.
-      for (const storage of [localStorage, sessionStorage]) {
-        if (storage.getItem("jet-migrated-air-command") === "1") continue;
-        for (const key of Object.keys(storage)) {
-          if (!/^air-command-(coding-theme$|zoom$|inbox-thread$|ssh-(draft|send):|reading:)/.test(key)) continue;
-          const renamed = "jet-" + key.slice("air-command-".length);
-          if (storage.getItem(renamed) === null) {
-            storage.setItem(renamed, storage.getItem(key));
-          }
-        }
-        storage.setItem("jet-migrated-air-command", "1");
-      }
-      const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-      const saved = localStorage.getItem("jet-coding-theme");
-      document.documentElement.dataset.theme =
-        /^(material|monokai|solarized)-(light|dark)$/.test(saved)
-          ? saved
-          : dark
-            ? "material-dark"
-            : "material-light";
-    </script>
   </head>
   <body>
     <div id="root"></div>

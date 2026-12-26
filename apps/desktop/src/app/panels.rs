@@ -81,7 +81,7 @@ fn panel_view(login: &Url) -> webkit6::WebView {
     let view = webkit6::WebView::builder()
         .network_session(&session)
         .default_content_security_policy(format!(
-            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; \
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
             img-src 'self' data:; connect-src 'self' ws://127.0.0.1:{port}; frame-src 'none'; \
             object-src 'none'; base-uri 'none'; form-action 'none'"
         ))
@@ -167,7 +167,11 @@ mod tests {
                 ),
                 (
                     "/panels/tools",
-                    "200 OK\r\nContent-Type: text/html\r\n\r\n<script>document.title='Tools';location.href='/other'</script>",
+                    "200 OK\r\nContent-Type: text/html\r\n\r\n<script>window.inlineRan=true</script><script src='/assets/panel.js'></script>",
+                ),
+                (
+                    "/assets/panel.js",
+                    "200 OK\r\nContent-Type: text/javascript\r\n\r\ndocument.title=window.inlineRan?'Unsafe':'Tools';location.href='/other'",
                 ),
             ] {
                 let (mut stream, _) = listener.accept().unwrap();
