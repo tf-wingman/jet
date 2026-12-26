@@ -1,0 +1,59 @@
+import json
+import socket
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+from test_connectors import FixtureTool
+from test_relay import serve
+from test_sharing import local_client
+from test_terminal import until
+from test_tools import target
+from websockets.asyncio.client import connect
+from websockets.exceptions import InvalidStatus
+
+from jet.connectors import CONNECTORS
+from jet.server import application
+from jet.state import State
+
+
+@pytest.mark.asyncio
+async def test_terminal_websocket_checks_owner_origin_and_session(tmp_path, monkeypatch):
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    fixture = FixtureTool()
+    fixture.read = AsyncMock(return_value={"workspace": str(tmp_path)})
+    monkeypatch.setitem(CONNECTORS, "fixture", fixture)
+    state = State(tmp_path / "config", tmp_path / "state")
+    local = state.add(target(provider="fixture", account="dev", hostname="localhost"))
+    path = tmp_path / "jet.sock"
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        app = application(state, None, sock.getsockname()[1], path)
+        async with (
+            serve(app, listener=sock) as url,
+            local_client(app, path) as desktop,
+            httpx.AsyncClient(trust_env=False) as browser,
+        ):
+            ws = url.replace("http:", "ws:") + f"/api/v1/targets/{local.id}/threads/native/terminal"
+            login = (await desktop.post("login")).json()["url"]
+            await browser.get(login)
+            headers = {"Cookie": "; ".join(f"{k}={v}" for k, v in browser.cookies.items())}
+            for origin, cookies in [(url, {}), (None, headers), ("https://example.org", headers)]:
+                with pytest.raises(InvalidStatus):
+                    async with connect(ws, proxy=None, origin=origin, additional_headers=cookies):
+                        pytest.fail()
+            fixture.read.assert_not_called()
+            async with connect(ws, proxy=None, origin=url, additional_headers=headers) as channel:
+                assert json.loads(await channel.recv()) == {"type": "ready"}
+                await channel.send('{"type":"resize","cols":97,"rows":27}')
+                await channel.send(b"pwd; stty size\n")
+                assert str(tmp_path).encode() in await until(channel.recv, b"27 97")
+                fixture.read.assert_awaited_once_with("localhost", "native")
+                state.save_target(local.model_copy(update={"registration": "disabled"}))
+                await channel.send(b"pwd\n")
+                await channel.wait_closed()
+            state.save_target(local.model_copy(update={"transport": "paired"}))
+            with pytest.raises(InvalidStatus):
+                async with connect(ws, proxy=None, origin=url, additional_headers=headers):
+                    pytest.fail()

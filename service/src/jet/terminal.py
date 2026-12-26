@@ -2,6 +2,7 @@
 
 import asyncio
 import errno
+import json
 import os
 import pty
 import pwd
@@ -9,6 +10,8 @@ import shlex
 import sys
 import termios
 from contextlib import asynccontextmanager
+
+from fastapi import WebSocket
 
 from . import ssh
 from .state import Conflict, Target
@@ -112,3 +115,47 @@ async def open_terminal(target, workspace, columns=80, rows=24):
         os.close(master)
         if process:
             await ssh.terminate(process)
+
+
+async def stream(socket: WebSocket, terminal: Terminal, authorized, stopping):
+    """Binary frames carry raw terminal data. Only resize controls use JSON."""
+
+    async def output():
+        while data := await terminal.read():
+            await socket.send_bytes(data)
+
+    async def input_frames():
+        while True:
+            message = await socket.receive()
+            if message["type"] == "websocket.disconnect":
+                return
+            if not authorized():
+                return
+            data = message.get("bytes")
+            if data is not None and len(data) <= 65536:
+                await terminal.write(data)
+            elif (text := message.get("text")) and len(text) <= 128:
+                control = json.loads(text)
+                if not isinstance(control, dict) or control.get("type") != "resize":
+                    raise ValueError("Invalid control.")
+                terminal.resize(control.get("cols"), control.get("rows"))
+            else:
+                raise ValueError("Invalid terminal frame.")
+
+    async def watch():
+        while authorized() and not stopping.is_set():
+            try:
+                await asyncio.wait_for(stopping.wait(), 1)
+            except TimeoutError:
+                continue
+
+    await socket.send_json({"type": "ready"})
+    tasks = [asyncio.create_task(fn()) for fn in (output, input_frames, watch)]
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)

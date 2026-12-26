@@ -10,21 +10,21 @@ import secrets
 import socket
 import sys
 import time
-from contextlib import ExitStack, asynccontextmanager, contextmanager
+from contextlib import ExitStack, asynccontextmanager, contextmanager, suppress
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
 import httpx
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from starlette.staticfiles import StaticFiles
 
 from . import native as native_routes
-from . import ssh
+from . import ssh, terminal
 from .attachments import Attachment
 from .connectors import descriptions
 from .connectors.base import ConnectorError, Disconnected
@@ -175,6 +175,56 @@ def application(
         if not include_inactive and record.registration != "enabled":
             raise Conflict("Reconnect this SSH connection from Preferences.")
         return record
+
+    @app.websocket("/api/v1/targets/{target_id}/threads/{thread_id}/terminal")
+    async def open_terminal(socket: WebSocket, target_id: UUID, thread_id: str):
+        # HTTP middleware does not authorize WebSocket upgrades.
+        host = socket.headers.get("host")
+        ticket = socket.cookies.get(cookie)
+        record = state.active_targets.get(target_id)
+
+        def authorized():
+            return (
+                record is not None
+                and record.session_id
+                and not record.peer
+                and record.transport != "paired"
+                and record == state.active_targets.get(target_id)
+                and sessions.get(ticket, 0) > time.monotonic()
+            )
+
+        if (
+            host not in hosts
+            or socket.headers.get("origin") != f"http://{host}"
+            or not authorized()
+        ):
+            await socket.close(code=1008)
+            return
+        await socket.accept()
+        code = 1000
+        try:
+            async with runtime.remote(record) as remote:
+                thread = await record.connector.read(remote, thread_id)
+            if not authorized():
+                raise Conflict("This session is unavailable.")
+            async with terminal.open_terminal(record, thread["workspace"]) as shell:
+                await terminal.stream(socket, shell, authorized, runtime.stopping)
+        except WebSocketDisconnect:
+            return
+        except ValueError:
+            code = 1008
+        except (
+            ConnectorError,
+            Disconnected,
+            Conflict,
+            ssh.SshError,
+            httpx.HTTPError,
+            OSError,
+            KeyError,
+        ):
+            code = 1011
+        with suppress(RuntimeError, WebSocketDisconnect):
+            await socket.close(code=code)
 
     @app.post("/api/v1/login")
     async def issue_login(request: Request):
