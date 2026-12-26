@@ -62,6 +62,26 @@ test("edits command arguments and switches MCP transport without leaking stale f
   });
 });
 
+test("reviews a Jet plugin manifest before installation", async ({ page }) => {
+  const items = await tools(page);
+  await page.getByRole("button", { name: "Add tool" }).click();
+  await page.getByLabel("Tool type").selectOption("plugin");
+  await page.getByLabel(/Plugin manifest/).fill('{"kind":"mcp"}');
+  await page.getByRole("button", { name: "Save tool" }).click();
+  await expect(page.getByRole("alert")).toContainText("version 1");
+  await page.getByLabel(/Plugin manifest/).clear();
+  await page.getByRole("button", { name: "Use example manifest" }).click();
+  expect(items).toHaveLength(0);
+  await page.getByRole("button", { name: "Save tool" }).click();
+  await expect(
+    page.getByRole("switch", { name: "Enable review-kit" }),
+  ).toBeVisible();
+  expect(items[0].tool).toMatchObject({
+    kind: "plugin",
+    contributes: [{ kind: "skill" }],
+  });
+});
+
 test("plugin overrides apply only to sessions of the matching provider", async ({
   page,
 }) => {

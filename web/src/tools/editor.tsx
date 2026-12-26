@@ -4,6 +4,7 @@ import { Dialog, ErrorNotice } from "@jet/ui";
 import { sessionName, sshApi, type Target } from "../ssh-api";
 import { eligible, type Assignment, type Tool } from "./types";
 import { readServer, ServerFields } from "./mcp";
+import { PluginManifest, readPlugin } from "./plugin";
 
 type Props = {
   item: Assignment;
@@ -38,6 +39,7 @@ export function Editor({ item, busy, error, close, save }: Props) {
     report("");
     try {
       if (kind === "mcp") tool = readServer(data, name);
+      if (kind === "plugin") tool = readPlugin(data);
     } catch (error) {
       report((error as Error).message);
       return;
@@ -110,10 +112,12 @@ export function Editor({ item, busy, error, close, save }: Props) {
                 <option value="skill">Skill</option>
                 <option value="lane">Browser lane</option>
                 <option value="provider">Provider plugin</option>
+                <option value="plugin">Jet plugin</option>
               </select>
             </label>
           )}
           {kind === "mcp" && <ServerFields tool={item.tool} />}
+          {kind === "plugin" && <PluginManifest tool={item.tool} />}
           {kind === "provider" && (
             <>
               <div className="tool-pair">
