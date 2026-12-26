@@ -1,3 +1,4 @@
+import json
 import os
 import pwd
 from unittest.mock import AsyncMock
@@ -47,6 +48,31 @@ async def test_codex_injects_per_connection_overrides_and_checks_credentials(ses
         assert "mcp_servers.jet-docs" in call.args[1]["config"]
         assert "private" not in str(call)
     assert Codex(None).jet_tools == {}
+
+
+@pytest.mark.asyncio
+async def test_last_removal_is_published_once_even_after_a_restart(session, tmp_path):
+    state = State(tmp_path / "config", tmp_path / "state")
+    state.add(session)
+    store = Store(state)
+    remote = Codex(None)
+    root = tmp_path / ".local/state/jet/tools" / str(session.session_id)
+    await configure(state, session, remote)
+    assert not root.exists()
+    item = Assignment(tool={"kind": "lane", "name": "chrome_01"}, sessions=[session.session_id])
+    draft = store.save(Library(items=[item]))
+    await configure(state, session, remote)
+    assert remote.jet_tools
+    assert str(session.session_id) in store.installed()
+    draft.items[0].enabled = False
+    store.save(draft)
+    restarted = State(tmp_path / "config", tmp_path / "state")
+    await configure(restarted, session, remote)
+    assert not remote.jet_tools
+    assert not store.installed()
+    assert not json.loads((root / "profile.json").read_text())["tools"]
+    (tmp_path / ".local/state/jet/session-ids/codex").unlink()
+    await configure(restarted, session, remote)
 
 
 @pytest.mark.asyncio

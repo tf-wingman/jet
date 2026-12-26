@@ -44,11 +44,11 @@ def router(state: State):
 
     @api.get("/{target_id}/status")
     async def status(target_id: UUID):
-        return await synchronize(store.load(), active(target_id), inspect=True)
+        return await synchronize(store, active(target_id), inspect=True)
 
     @api.post("/{target_id}/sync")
     async def sync(target_id: UUID):
-        return await synchronize(store.load(), active(target_id))
+        return await synchronize(store, active(target_id))
 
     @api.put("/{target_id}/credentials/{name}")
     async def write(target_id: UUID, name: Name, secret: Credential):

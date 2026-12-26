@@ -144,7 +144,23 @@ class Library(BaseModel):
 class Store:
     def __init__(self, state: State):
         self.path = state.connections_file.with_name("tools.json")
+        self.profiles = state.journal_file.with_name("tool-profiles.json")
         self.state = state
+
+    def installed(self) -> dict[str, str]:
+        """Track Jet-managed profiles so removing the last assignment still syncs."""
+        return State.read(self.profiles)
+
+    def remember(self, session: UUID, digest: str | None):
+        installed = self.installed()
+        key = str(session)
+        if installed.get(key) == digest:
+            return
+        if digest:
+            installed[key] = digest
+        else:
+            installed.pop(key, None)
+        State.save(self.profiles, installed)
 
     def load(self) -> Library:
         return Library.model_validate(State.read(self.path))

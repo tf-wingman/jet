@@ -7,20 +7,23 @@ from uuid import uuid4
 
 from ..state import Conflict, State, Target
 from . import host, launch
-from .library import Library, Server, Store
+from .library import Server, Store
 
 
 async def configure(state: State, target: Target, remote, thread=None):
     """Prepare only the connection that will create or run a native thread."""
-    if target.provider not in ("codex", "opencode") or target.peer:
+    if target.provider not in ("codex", "opencode") or not target.direct:
         return
     if target.provider == "opencode" and not thread:
         return
-    library = Store(state).load()
-    tools = library.for_session(target.session_id or target.id)
+    store = Store(state)
+    tools = store.load().for_session(target.session_id)
+    remote.jet_tools = {}
+    if not tools and str(target.session_id) not in store.installed():
+        return
+    result = await synchronize(store, target)
     if not tools:
         return
-    result = await synchronize(library, target)
     if result["missing"]:
         raise Conflict(
             "Add credentials in Jet Tools for this session: " + ", ".join(result["missing"])
@@ -32,8 +35,8 @@ async def configure(state: State, target: Target, remote, thread=None):
         remote.jet_tools = launch.opencode(*args, scope=uuid4().hex[:12], session=thread)
 
 
-async def synchronize(library: Library, target: Target, *, inspect=False):
-    tools = library.for_session(target.session_id or target.id)
+async def synchronize(store: Store, target: Target, *, inspect=False):
+    tools = store.load().for_session(target.session_id)
     scripts = {
         name: Path(__file__).with_name(name).read_text()
         for name in ("gateway.py", "lane.py", "launch.py")
@@ -46,6 +49,7 @@ async def synchronize(library: Library, target: Target, *, inspect=False):
         result = await host.request(target, "status")
     else:
         result = await host.request(target, "sync", scripts=scripts, profile=profile)
+        store.remember(target.session_id, digest if tools else None)
     required = set()
     for tool in tools:
         if isinstance(tool, Server):
