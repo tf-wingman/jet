@@ -14,6 +14,7 @@ impl Desktop {
             .default_height(700)
             .child(&body)
             .build();
+        window.set_titlebar(Some(&gtk::HeaderBar::new()));
         self.load_panel(&body, Panel::Tools, |app| &app.tools_request);
         window.present();
     }
