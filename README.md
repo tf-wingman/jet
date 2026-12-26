@@ -224,6 +224,28 @@ unstaged diffs. Review is read-only and limited to the thread's workspace.
 It requires Git on the host and Python 3 for direct SSH. Jet marks truncated
 results and lists untracked files separately from the diffs.
 
+### Terminal and browser
+
+Open a conversation on desktop or web and use the terminal or globe button
+in its header. Drag a divider to resize a pane.
+
+- **Terminal** opens a real shell in the thread's working directory on a
+  local or direct SSH session. Press **Ctrl + grave accent** to hide or show
+  it without losing the shell. **End shell**, switching threads or losing the
+  connection ends that terminal. Pairing a device grants no shell access.
+- **Browser** opens beside the conversation. Try `localhost:3000` for a
+  development server running on the client machine. On desktop, press
+  **Ctrl+L** in the browser to focus its address bar. Closing the browser
+  clears its temporary WebKit session. Browser data stays separate from
+  Jet's login and Chrome automation lanes. The web app uses an isolated
+  frame. Use **Open address externally** if your browser or the site blocks
+  the preview.
+
+Desktop Tools and Terminal use the web assets served by Jet. If you built
+`web/dist` after starting the service, restart it with the assets available.
+For an installed service, run `systemctl --user restart jet.service` after
+saving your work.
+
 ## Reading replies
 
 All clients render Markdown in live and saved replies. Include a language
