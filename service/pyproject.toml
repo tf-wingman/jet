@@ -35,6 +35,7 @@ line-length = 100
 "src/jet/**/*_reader.py" = "py39"
 "src/jet/tools/gateway.py" = "py39"
 "src/jet/tools/lane.py" = "py39"
+"src/jet/tools/launch.py" = "py39"
 
 [tool.pytest.ini_options]
 asyncio_default_fixture_loop_scope = "function"
