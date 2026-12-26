@@ -9,6 +9,7 @@ import { SkillFields } from "./skill";
 
 type Props = {
   item: Assignment;
+  adding: boolean;
   busy: boolean;
   conflict: boolean;
   error: Error | null;
@@ -16,11 +17,18 @@ type Props = {
   save: (value?: Assignment) => void;
 };
 
-export function Editor({ item, busy, error, conflict, close, save }: Props) {
+export function Editor({
+  item,
+  adding,
+  busy,
+  error,
+  conflict,
+  close,
+  save,
+}: Props) {
   const [remove, confirm] = useState(false);
   const [kind, setKind] = useState(item.tool.kind);
   const [problem, report] = useState("");
-  const adding = !item.tool.name;
   const skill = item.tool.kind === "skill" ? item.tool : undefined;
   const plugin = item.tool.kind === "provider" ? item.tool : undefined;
   const [provider, setProvider] = useState(plugin?.provider ?? "codex");

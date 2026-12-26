@@ -1,6 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { ErrorNotice } from "@jet/ui";
 import { sshApi, type Target } from "../ssh-api";
+import { readSkill } from "./skill";
 import { kinds, type Assignment, type Tool } from "./types";
 
 type Inventory = {
@@ -45,6 +46,27 @@ export function Inventory({ base, target, items, edit }: Props) {
     queryFn: ({ signal }) => sshApi.get<Inventory>(base + "/inventory", signal),
   });
   const data = inventory.data;
+  const review = useMutation({
+    gcTime: 0,
+    mutationFn: async (name: string) => {
+      const { content } = await sshApi.get<{ content: string }>(
+        base + "/inventory/skills/" + encodeURIComponent(name),
+      );
+      return readSkill(new File([content], "SKILL.md"));
+    },
+  });
+  function reviewSkill(name: string) {
+    review.mutate(name, {
+      onSuccess: (skill) => {
+        edit({
+          enabled: true,
+          sessions: [target.session_id],
+          tool: { kind: "skill", ...skill },
+        });
+        review.reset();
+      },
+    });
+  }
   return (
     <>
       <div className="tool-toolbar">
@@ -64,6 +86,7 @@ export function Inventory({ base, target, items, edit }: Props) {
         Read configured tool names on this account. Native settings stay intact.
       </p>
       <ErrorNotice error={inventory.error} retry={() => inventory.refetch()} />
+      {review.error && <p role="alert">{review.error.message}</p>}
       {data && (
         <>
           {data.warning && <p role="alert">{data.warning}</p>}
@@ -84,6 +107,17 @@ export function Inventory({ base, target, items, edit }: Props) {
                 </small>
               </span>
               <small>{item.enabled ? "Configured" : "Disabled"}</small>
+              {item.kind === "skill" && (
+                <button
+                  aria-label={"Review " + item.name + " skill in Jet"}
+                  disabled={review.isPending}
+                  onClick={() => reviewSkill(item.name)}
+                >
+                  {review.isPending && review.variables === item.name
+                    ? "Reading…"
+                    : "Review"}
+                </button>
+              )}
               {item.kind === "provider" && !item.local && (
                 <button
                   aria-label={"Manage " + item.name + " in Jet"}

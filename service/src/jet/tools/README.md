@@ -25,8 +25,10 @@ across the library, including tools inside Jet plugins.
   when the provider starts the server. **Ask for approval** controls tool
   calls after startup. Only add trusted commands. Use HTTPS or loopback HTTP
   with no query, fragment or embedded login.
-- **Skill** stores instructions and a short description. Review the text or
-  import a `SKILL.md` file. The import reads the name, description and body.
+- **Skill** stores instructions and a short description. Import a `SKILL.md`
+  from this device or choose **Sessions → Discover tools → Review** to read
+  one skill on a verified host. Review the text before saving a Jet copy.
+  The import reads the name, description and body.
   Scripts, references and other files stay on the source machine. Jet writes
   a private `SKILL.md` and offers assigned skills through the `read_skill`
   MCP tool. Ask the agent to read a skill by name.

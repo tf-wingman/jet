@@ -65,6 +65,7 @@ export default function Tools() {
     },
   });
   const items = base?.items ?? [];
+  const adding = !!editing && !items.includes(editing);
   const conflict = save.error instanceof ApiError && save.error.status === 409;
   const shown = items.filter(({ tool }) =>
     (tool.name + " " + kinds[tool.kind])
@@ -94,6 +95,7 @@ export default function Tools() {
       {editing && (
         <Editor
           item={editing}
+          adding={adding}
           error={save.error}
           conflict={conflict}
           busy={save.isPending}
@@ -103,7 +105,7 @@ export default function Tools() {
             edit(undefined);
           }}
           save={(value) => {
-            if (!editing.tool.name && value) {
+            if (adding && value) {
               setFilter("");
               save.mutate([...items, value]);
             } else

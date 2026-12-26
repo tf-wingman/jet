@@ -314,6 +314,53 @@ test("reads inventory only when requested", async ({ page }) => {
     });
 });
 
+test("reads only the selected host skill and asks before saving a Jet copy", async ({
+  page,
+}) => {
+  const items = await tools(page);
+  let reads = 0;
+  await page.route("**/api/v1/tools/one/status", (route) =>
+    route.fulfill({
+      json: { current: true, assigned: [], missing: [], credentials: [] },
+    }),
+  );
+  await page.route("**/api/v1/tools/one/inventory", (route) =>
+    route.fulfill({
+      json: { items: [{ kind: "skill", name: "checks", enabled: true }] },
+    }),
+  );
+  await page.route("**/api/v1/tools/one/inventory/skills/checks", (route) => {
+    reads++;
+    return route.fulfill({
+      json: {
+        content:
+          "---\nname: checks\ndescription: Run checks\n---\nVerify changes.",
+      },
+    });
+  });
+  await page.getByRole("button", { name: "Sessions" }).click();
+  await page.getByRole("button", { name: "Discover tools" }).click();
+  const review = page.getByRole("button", {
+    name: "Review checks skill in Jet",
+  });
+  await expect(review).toBeVisible();
+  expect(reads).toBe(0);
+  await review.click();
+  await expect(page.getByLabel("Instructions")).toHaveValue("Verify changes.");
+  await expect(page.getByRole("dialog").getByRole("checkbox")).toBeChecked();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  expect(items).toHaveLength(0);
+  await review.click();
+  await page.getByLabel("Name", { exact: true }).fill("checks-copy");
+  await page.getByRole("button", { name: "Save tool" }).click();
+  await expect
+    .poll(() => items[0])
+    .toMatchObject({
+      tool: { kind: "skill", name: "checks-copy", body: "Verify changes." },
+      sessions: ["session-1"],
+    });
+});
+
 test("reviews a portable SKILL.md in the editor before assigning it", async ({
   page,
 }) => {

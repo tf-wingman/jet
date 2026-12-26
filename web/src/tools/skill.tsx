@@ -3,7 +3,7 @@ import type { Tool } from "./types";
 
 type Skill = Extract<Tool, { kind: "skill" }>;
 
-async function read(file: File) {
+export async function readSkill(file: File) {
   if (file.size > 320 * 1024) throw new Error("Choose a smaller skill file.");
   const contents = (await file.text()).replace(/\r\n?/g, "\n");
   const parts = /^---[ \t]*\n([\s\S]{1,16384}?)\n---[ \t]*\n([\s\S]*)$/.exec(
@@ -62,7 +62,7 @@ export function SkillFields({ skill }: { skill?: Skill }) {
               report("");
               load(true);
               try {
-                set(await read(file));
+                set(await readSkill(file));
               } catch (error) {
                 report((error as Error).message);
               } finally {
