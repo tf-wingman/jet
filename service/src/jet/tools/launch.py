@@ -1,5 +1,8 @@
 """Provider overlays for Jet and its optional standalone launcher (Python 3.9+)."""
 
+import json
+import os
+import sys
 from pathlib import Path
 
 
@@ -24,6 +27,35 @@ def codex(tools, root, python):
         if tool["kind"] == "provider" and tool["provider"] == "codex":
             config["plugins." + tool["identifier"] + ".enabled"] = tool["active"]
     return config
+
+
+def toml(value):
+    # Overlay keys are fixed here. Arguments and paths are always literal values.
+    if isinstance(value, dict):
+        return "{" + ", ".join(k + "=" + toml(v) for k, v in value.items()) + "}"
+    return json.dumps(value, ensure_ascii=False)
+
+
+def command(profile, root, python, env):
+    tools = profile["tools"]
+    if profile["provider"] == "codex":
+        argv = ["codex"]
+        for key, value in codex(tools, root, python).items():
+            argv.extend(["-c", key + "=" + toml(value)])
+        return argv
+    if profile["provider"] != "opencode":
+        raise ValueError("Unsupported provider.")
+    overlay = opencode(tools, root, python)
+    if overlay:
+        config = json.loads(env.get("OPENCODE_CONFIG_CONTENT", "{}"))
+        for key, value in overlay.items():
+            if key == "mcp":
+                servers = config.setdefault("mcp", {}).setdefault("servers", {})
+                servers.update(value["servers"])
+            else:
+                config.setdefault(key, []).extend(value)
+        env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
+    return ["opencode", "--standalone"]
 
 
 def opencode(tools, root, python, scope="cli"):
@@ -52,3 +84,15 @@ def opencode(tools, root, python, scope="cli"):
         if any(tool["kind"] == "skill" for tool in tools):
             config["skills"] = [str(Path(root) / "skills")]
     return config
+
+
+if __name__ == "__main__":
+    directory = Path(__file__).resolve().parent
+    try:
+        profile = json.loads((directory / "profile.json").read_text(encoding="utf-8"))
+        args = command(profile, directory, sys.executable, os.environ)
+        if args[0] == "opencode" and sys.argv[1:2] == ["serve"]:
+            args = ["opencode"]
+        os.execvp(args[0], [*args, *sys.argv[1:]])
+    except (ValueError, OSError, KeyError, TypeError, AttributeError):
+        sys.exit("Cannot start this Jet profile. Check the provider and sync tools again.")

@@ -144,7 +144,7 @@ def install(root, request):
         manifest = root / "profile.json"
         previous = json.loads(manifest.read_text()) if manifest.is_file() else {}
         for name, source in request["scripts"].items():
-            if name not in ("gateway.py", "lane.py"):
+            if name not in ("gateway.py", "lane.py", "launch.py"):
                 raise ValueError("Unknown component.")
             path = root / name
             if path.is_symlink() or not path.is_file() or path.read_text() != source:

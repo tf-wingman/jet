@@ -1,4 +1,5 @@
 import json
+import tomllib
 
 from jet.tools import launch
 
@@ -39,3 +40,20 @@ def test_opencode_policy_denies_other_jet_servers_and_preserves_most_specific_ap
     assert cli["plugins"] == ["-test"]
     assert cli["skills"] == ["/profile/skills"]
     assert launch.opencode([], ".", "python") == {}
+
+
+def test_launcher_merges_process_content_and_escapes_codex_arguments():
+    profile = {"tools": TOOLS, "provider": "codex"}
+    env = {"OPENCODE_CONFIG_CONTENT": '{"mcp":{"servers":{"existing":{}}},"plugins":["old"]}'}
+    root = '/tmp/"Jet" files'
+    argv = launch.command(profile, root, "/usr/bin/python3", env)
+    assert argv[0:2] == ["codex", "-c"]
+    parsed = tomllib.loads("value=" + argv[2].split("=", 1)[1])
+    assert parsed["value"]["args"][2] == root + "/gateway.py"
+    assert "plugins.test@local.enabled=false" in argv
+    profile["provider"] = "opencode"
+    assert launch.command(profile, root, "python3", env) == ["opencode", "--standalone"]
+    content = json.loads(env["OPENCODE_CONFIG_CONTENT"])
+    assert content["plugins"] == ["old", "-test"]
+    assert {"existing", "jet-cli-docs"} <= content["mcp"]["servers"].keys()
+    assert "secret" not in env["OPENCODE_CONFIG_CONTENT"]
