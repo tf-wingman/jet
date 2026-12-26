@@ -46,6 +46,7 @@ impl Browser {
             toolbar.append(button);
         }
         let entry = gtk::Entry::builder()
+            .valign(gtk::Align::Center)
             .hexpand(true)
             .placeholder_text("Web address")
             .input_purpose(gtk::InputPurpose::Url)

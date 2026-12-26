@@ -43,7 +43,7 @@ impl Dock {
 
     fn hide(&self) {
         self.body.set_visible(false);
-        self.button.remove_css_class("suggested-action");
+        pane_button(&self.button, false);
     }
 }
 
@@ -96,7 +96,7 @@ impl Desktop {
             dock.split.set_position(dock.split.height() * 2 / 3);
         }
         dock.body.set_visible(true);
-        dock.button.add_css_class("suggested-action");
+        pane_button(&dock.button, true);
         if let Some(view) = dock.body.first_child() {
             view.grab_focus();
         } else {

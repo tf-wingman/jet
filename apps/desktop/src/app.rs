@@ -1079,6 +1079,17 @@ fn clear(panel: &gtk::Box) {
     }
 }
 
+fn pane_button(button: &gtk::Button, active: bool) {
+    let pressed = if active {
+        button.add_css_class("current");
+        gtk::AccessibleTristate::True
+    } else {
+        button.remove_css_class("current");
+        gtk::AccessibleTristate::False
+    };
+    button.update_state(&[gtk::accessible::State::Pressed(pressed)]);
+}
+
 fn text(value: &str) -> gtk::Label {
     gtk::Label::builder()
         .label(value)

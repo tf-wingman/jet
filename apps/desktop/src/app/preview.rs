@@ -81,10 +81,32 @@ impl Preview {
                 layout.set_show_sidebar(true);
             }
         });
+        let browse = inbox::icon_button("web-browser-symbolic", "Toggle browser");
         let toggle = reopen.downgrade();
+        let web = browse.downgrade();
+        let current = views.downgrade();
         split.connect_show_sidebar_notify(move |layout| {
+            let browser = current
+                .upgrade()
+                .and_then(|views| views.visible_child_name())
+                .as_deref()
+                == Some("browser");
             if let Some(toggle) = toggle.upgrade() {
-                toggle.set_visible(!layout.shows_sidebar());
+                toggle.set_visible(!browser && !layout.shows_sidebar());
+            }
+            if let Some(web) = web.upgrade() {
+                pane_button(&web, browser && layout.shows_sidebar());
+            }
+        });
+        let web = browse.downgrade();
+        let layout = split.downgrade();
+        views.connect_visible_child_notify(move |views| {
+            if let (Some(web), Some(layout)) = (web.upgrade(), layout.upgrade()) {
+                pane_button(
+                    &web,
+                    layout.shows_sidebar()
+                        && views.visible_child_name().as_deref() == Some("browser"),
+                );
             }
         });
         sidebar.append(&header);
@@ -94,7 +116,7 @@ impl Preview {
         Self {
             split,
             views,
-            browse: inbox::icon_button("web-browser-symbolic", "Toggle browser"),
+            browse,
             reopen,
             changes,
             request: Request::default(),
