@@ -41,6 +41,35 @@
 .tool-toolbar {
   border-bottom: 1px solid var(--line);
   padding-bottom: 12px;
+  flex-wrap: wrap;
+}
+.tool-toolbar nav {
+  display: flex;
+  gap: 4px;
+}
+.tool-toolbar nav button {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+}
+.tool-toolbar nav button:is(:hover, [aria-pressed="true"]) {
+  background: var(--selection);
+  color: var(--accent);
+}
+.tool-profiles {
+  padding-top: 22px;
+}
+.tool-profiles > label {
+  margin-bottom: 14px;
+}
+.tool-profiles .muted {
+  font-size: 13px;
+  margin-block: 16px;
+}
+.tool-profiles input[readonly] {
+  font:
+    12px "IBM Plex Mono",
+    monospace;
 }
 .tool-toolbar label {
   position: relative;

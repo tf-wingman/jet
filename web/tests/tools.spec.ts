@@ -62,6 +62,33 @@ test("edits command arguments and switches MCP transport without leaking stale f
   });
 });
 
+test("checks the selected profile and displays its opt-in launcher after sync", async ({
+  page,
+}) => {
+  await tools(page);
+  await page.route("**/api/v1/tools/one/*", (route) => {
+    const sync = route.request().method() === "POST";
+    if (sync) expect(route.request().url()).toMatch(/\/sync$/);
+    return route.fulfill({
+      json: {
+        current: sync,
+        launcher: sync ? "python3 launch.py" : null,
+        assigned: ["docs"],
+        missing: ["docs-key"],
+        credentials: [],
+      },
+    });
+  });
+  await page.getByRole("button", { name: "Sessions", exact: true }).click();
+  await expect(page.getByText("Changes to sync")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("docs-key");
+  await page.getByRole("button", { name: "Sync profile" }).click();
+  await expect(page.getByText("Profile synced")).toBeVisible();
+  await expect(page.getByLabel(/Optional CLI launcher/)).toHaveValue(
+    "python3 launch.py",
+  );
+});
+
 test("reviews a Jet plugin manifest before installation", async ({ page }) => {
   const items = await tools(page);
   await page.getByRole("button", { name: "Add tool" }).click();

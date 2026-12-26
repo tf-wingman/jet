@@ -12,6 +12,7 @@ import {
 import { ErrorNotice } from "@jet/ui";
 import { sshApi } from "../ssh-api";
 import { Editor } from "./editor";
+import { ToolSessions } from "./sessions";
 import { kinds, type Assignment, type Library } from "./types";
 import "./tools.css";
 
@@ -34,6 +35,7 @@ function scope(item: Assignment) {
 
 export default function Tools() {
   const [filter, setFilter] = useState("");
+  const [sessions, showSessions] = useState(false);
   const [editing, edit] = useState<Assignment>();
   const cache = useQueryClient();
   const library = useQuery({
@@ -51,6 +53,7 @@ export default function Tools() {
       ).data,
     onSuccess: (value) => {
       cache.setQueryData(libraryKey, value);
+      void cache.invalidateQueries({ queryKey: ["tools", "status"] });
       edit(undefined);
     },
   });
@@ -123,8 +126,21 @@ export default function Tools() {
       {library.data && (
         <>
           <div className="tool-toolbar">
-            <h2>Library</h2>
-            {!!items.length && (
+            <nav aria-label="Tool settings">
+              <button
+                aria-pressed={!sessions}
+                onClick={() => showSessions(false)}
+              >
+                Library
+              </button>
+              <button
+                aria-pressed={sessions}
+                onClick={() => showSessions(true)}
+              >
+                Sessions
+              </button>
+            </nav>
+            {!sessions && !!items.length && (
               <label>
                 <Search size={15} />
                 <input
@@ -137,55 +153,57 @@ export default function Tools() {
               </label>
             )}
           </div>
-          {!shown.length && (
+          {sessions && <ToolSessions />}
+          {!sessions && !shown.length && (
             <p className="muted">
               {items.length
                 ? "No matching tools."
                 : "Your library is empty. Tools are only available to the sessions you choose."}
             </p>
           )}
-          {shown.map((item) => {
-            const { tool } = item;
-            const Icon = icons[tool.kind];
-            return (
-              <div className="tool-row" key={tool.name}>
-                <Icon size={19} />
-                <button
-                  className="tool-link"
-                  aria-label={"Edit " + tool.name}
-                  onClick={() => {
-                    save.reset();
-                    edit(item);
-                  }}
-                >
-                  <strong>{tool.name}</strong>
-                  <small>
-                    {kinds[tool.kind]}
-                    {tool.kind === "provider" &&
-                      " · " +
-                        tool.provider +
-                        (tool.active ? " · enable" : " · disable")}
-                  </small>
-                </button>
-                <small>{scope(item)}</small>
-                <button
-                  role="switch"
-                  aria-checked={item.enabled}
-                  aria-label={"Enable " + tool.name}
-                  disabled={save.isPending}
-                  onClick={() =>
-                    save.mutate(
-                      items.map((row) =>
-                        row === item
-                          ? { ...item, enabled: !item.enabled }
-                          : row,
-                      ),
-                    )
-                  }
-                />
-              </div>
-            );
-          })}
+          {!sessions &&
+            shown.map((item) => {
+              const { tool } = item;
+              const Icon = icons[tool.kind];
+              return (
+                <div className="tool-row" key={tool.name}>
+                  <Icon size={19} />
+                  <button
+                    className="tool-link"
+                    aria-label={"Edit " + tool.name}
+                    onClick={() => {
+                      save.reset();
+                      edit(item);
+                    }}
+                  >
+                    <strong>{tool.name}</strong>
+                    <small>
+                      {kinds[tool.kind]}
+                      {tool.kind === "provider" &&
+                        " · " +
+                          tool.provider +
+                          (tool.active ? " · enable" : " · disable")}
+                    </small>
+                  </button>
+                  <small>{scope(item)}</small>
+                  <button
+                    role="switch"
+                    aria-checked={item.enabled}
+                    aria-label={"Enable " + tool.name}
+                    disabled={save.isPending}
+                    onClick={() =>
+                      save.mutate(
+                        items.map((row) =>
+                          row === item
+                            ? { ...item, enabled: !item.enabled }
+                            : row,
+                        ),
+                      )
+                    }
+                  />
+                </div>
+              );
+            })}
         </>
       )}
     </section>
