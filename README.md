@@ -123,132 +123,46 @@ press <kbd>Ctrl</kbd>+<kbd>P</kbd> and choose **Add local session** or
 thread. Jet also lists threads you started in the coding tool itself.
 
 For a remote host, [set up OpenSSH](docs/guide.md#connect-a-coding-tool)
-before adding the session.
-
-## Manage tools across sessions
-
-Open **Tools** on desktop or web and choose **Add tool**. Define an MCP
-server, import a `SKILL.md`, select a browser lane or review a plugin.
-Choose the accounts and coding tools that should receive it. An unassigned
-tool stays in the library. **Sync changes** publishes to changed profiles
-over local or direct SSH connections. Jet also syncs on the next Jet turn.
-
-Under **Tools → Sessions**, select an account to check its profile, set
-credentials, check shared lane usage or **Discover tools** in the native
-settings. Jet keeps its own files. Your existing Codex and OpenCode
-settings and sessions stay in place. Start a new Codex thread to pick up
-new tools. OpenCode connects MCP servers for the duration of a Jet turn.
-
-See the [tool guide](service/src/jet/tools/README.md) for host requirements,
-credential storage, plugin manifests and the optional native CLI launcher.
+first. Direct SSH works without installing Jet on the host. Pair with
+the host's Jet service for automatic route switching.
 
 ## Work in a thread
 
-Type `/` in the composer to see commands. Complete a command with Tab and
-press Enter to run it. Remove any attachments before running a command.
+Send a [follow-up](docs/guide.md#send-a-follow-up) with
+<kbd>Ctrl</kbd>+<kbd>S</kbd> in the CLI or <kbd>Ctrl</kbd>+<kbd>Enter</kbd>
+on web and desktop. Type `/` in the composer for more options.
 
-| Command | Result |
+| Command | What happens |
 | --- | --- |
-| `/btw Why did this test fail?` | Ask a side question using the thread's context. The answer stays outside the main history, including during a turn. |
-| `/fork` | Open a new native thread with the current conversation and model choices. The original remains available. |
-| `/compact` | Ask the tool to summarize an idle thread to free context. |
+| `/btw Why 10 degrees?` | Ask a side question without adding it to the main history. |
+| `/fork` | Start a new thread with the same conversation and model choices. |
+| `/compact` | Summarize an idle thread to free up context. |
 
-The composer shows context usage reported by the tool. A token count
-appears when the tool reports usage without a window size. Jet hides the
-meter when the tool supplies neither.
-
-Use **Review changes** on the web, **Changes** on desktop or `g` outside
-the terminal editor to review the Git branch, changed files and staged and
-unstaged diffs. Review is read-only and limited to the thread's workspace.
-It requires Git on the host and Python 3 for direct SSH. Jet marks truncated
-results and lists untracked files separately from the diffs.
+Open **Changes** on desktop or web to review staged and unstaged diffs.
+In the CLI, press <kbd>Esc</kbd> then <kbd>g</kbd>. Select a filename in
+a reply or the list of changes to [preview the file](docs/guide.md#file-previews)
+from the thread's workspace.
 
 ### Terminal and browser
 
-Open a conversation on desktop or web and use the terminal or globe button
-in its header. Drag a divider to resize a pane.
+Use the globe in the thread header to preview a site beside the conversation.
+In the tour, http://localhost:3000 opens the tracker running on the client.
+The [integrated terminal](docs/guide.md#terminal-and-browser) opens a shell
+in the project's working directory on local and direct SSH sessions.
+Pairing alone grants no shell access.
 
-- **Terminal** opens a real shell in the thread's working directory on a
-  local or direct SSH session. Press **Ctrl + grave accent** to hide or show
-  it without losing the shell. **End shell**, switching threads or losing the
-  connection ends that terminal. Pairing a device grants no shell access.
-- **Browser** opens beside the conversation. Try http://localhost:3000 for
-  a development server running on the client machine. On desktop, press
-  **Ctrl+L** in the browser to focus its address bar. Closing the browser
-  clears its temporary WebKit session. Browser data stays separate from
-  Jet's login and Chrome automation lanes. The web app uses an isolated
-  frame. Use **Open address externally** if your browser or the site blocks
-  the preview.
+### Manage tools across sessions
 
-Desktop Tools and Terminal use the web assets served by Jet. If you built
-`web/dist` after starting the service, restart it with the assets available.
-For an installed service, run `systemctl --user restart jet.service` after
-saving your work.
+Open **Tools** on desktop or web. Assign an MCP server, skill, browser
+lane or plugin to selected sessions. **Sync changes** updates the assigned
+profiles over local or direct SSH connections. Your existing Codex and
+OpenCode settings stay in place.
 
-## Reading replies
-
-All clients render Markdown in live and saved replies. Include a language
-such as `rust`, `ts` or `python` after an opening code fence for syntax
-highlighting. Untagged, unknown and very large blocks remain readable as
-plain code. Use the copy control on the web or desktop to copy the source.
-The terminal respects `NO_COLOR`.
-
-### File previews
-
-Click a filename in a reply or a changed-file list to open it on the right.
-Use the arrow beside a changed file to expand its diff. Markdown and HTML
-open in **Preview**. Choose **Source** for highlighted code. Press Esc to
-collapse the panel and use the thread header to reopen it.
-
-In the terminal, leave the editor with Esc, then use Tab and Enter to select
-a file. Press `v` to switch views, use the arrow or page keys to scroll,
-and press `f` to hide or reopen the file. Narrow terminals show the file
-at full width. HTML appears as formatted text in the terminal.
-
-Jet reads the current file on the thread's own host. SSH previews require
-`python3` on that host. Only regular UTF-8 files up to 256 KiB inside the
-thread workspace can open. Jet rejects symlinks and parent-directory paths.
-HTML previews show static content and inline CSS with scripts and external
-resources disabled. Large or minified files may display as plain source.
-
-### Send a follow-up
-
-Use **Send** for both new prompts and follow-ups. The web and desktop apps
-also accept **Ctrl+Enter**. In the terminal, use **Ctrl+S**. If the tool is
-working, Jet sends the message to the active turn. A **Queued** preview
-shows the next follow-up until the tool adds it to the conversation. You
-can keep typing while a command finishes. Answer approvals and forms
-through their own prompts.
-
-Jet can also send a follow-up to a turn started by another client on the
-same Codex app-server or OpenCode server. If a separate Codex CLI process
-owns the turn, Jet can follow its saved progress but cannot send it input.
-Use that CLI to steer the turn or keep a draft in Jet until it finishes.
-
-For a separate Codex CLI session, the daemon can report an unfinished turn
-as interrupted. Jet checks whether the session file is still open on the
-selected host using `lsof` or `fuser`. If neither is available, Jet treats
-an unfinished session updated within the last two minutes as active. Long
-pauses or a crashed CLI can make that estimate inaccurate.
+[Manage assignments](docs/guide.md#manage-tools-across-sessions) · [Jet Tools reference](service/src/jet/tools/README.md)
 
 ## Develop
 
-Start with the [connector guide](service/src/jet/connectors/README.md) to
-add a coding tool. The service owns tool protocols and advertises their
-capabilities to all three clients.
+Jet's per-user service handles the coding tool protocols and tells all
+three clients which features each tool supports.
 
-Run the following checks from the repository root. The browser suite uses
-Chromium at `/usr/bin/chromium` and removes its temporary build when the
-test server closes.
-
-```sh
-uv run --project service --locked pytest -q service/tests
-uv run --project service --locked ruff check service scripts/install-local
-cargo test --workspace --locked
-cargo clippy --workspace --all-targets --locked -- -D warnings
-npm --prefix web ci
-npm --prefix web run typecheck
-npm --prefix web run lint
-npm --prefix web run build
-npm --prefix web test
-```
+[Jet guide](docs/guide.md) · [Build from source](docs/guide.md#run-a-build-directly) · [Run the checks](docs/guide.md#development-checks) · [Add a connector](service/src/jet/connectors/README.md) · [MIT license](LICENSE)
