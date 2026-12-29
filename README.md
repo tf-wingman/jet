@@ -9,6 +9,17 @@ All three clients use the same per-user Jet service. Connect directly on
 the same computer or over SSH. Pair a session to let Jet automatically
 switch between localhost, SSH and one or more Jet Servers.
 
+## One thread, three clients
+
+Follow **Tokyo flyover** on `dev@atlas:Codex`. Send a follow-up in the CLI,
+check the satellite tracker in the web app, then open the changed file on
+desktop. These captures use the real Jet clients with a sample project and
+scripted tool replies.
+
+| CLI | Web app | Desktop app |
+| :---: | :---: | :---: |
+| [![Jet CLI showing the session list and a running test with Nyan Cat](docs/media/cli.png)](docs/media/cli.png) | [![Jet web app connected through a Jet Server, with the Orbit preview and SpaceX Super Heavy](docs/media/web.png)](docs/media/web.png) | [![Jet desktop app back on the local route with a TypeScript file open and NASA Artemis above the composer](docs/media/desktop.png)](docs/media/desktop.png) |
+
 ## Run locally
 
 On Linux, install uv, Node.js from the version in `web/.nvmrc` and
