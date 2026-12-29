@@ -58,13 +58,14 @@ of the four paths below.
 
 ![Four paths from Jet to one Codex session on atlas, in priority order. Localhost, SSH tunnel, Jet Server A, then Jet Server B.](docs/media/routes.svg)
 
-Jet tries **localhost**, then **SSH** if configured, then your **Jet
-Servers** in order. Leave your home network and a relay can take over
-for SSH. When SSH becomes available again, Jet switches back. Codex
-keeps running on `atlas` with the same history and approvals.
+Jet tries **localhost**, then **SSH** if configured, then your **Jet Servers**
+in order. If you lose SSH when you leave home, a relay can take over.
+When SSH becomes available again, Jet switches back. Codex keeps running
+on `atlas` with the same history and approvals.
 
-In the tour, watch the route change from **Local** to **Jet Server** at
-**00:16** and back to **Local** at **00:34**.
+Run `jet-service connections` to see the active route for each session.
+In the tour, the highlighted route changes from **Local** to **Jet Server**
+at **00:16** and back to **Local** at **00:34**.
 
 [Pair a device](docs/guide.md#pair-a-device) · [Try SSH with two relays](docs/guide.md#pair-from-a-terminal) · [Host a Jet Server](docs/guide.md#run-a-jet-server)
 

@@ -165,6 +165,11 @@ jet-service pair --label Laptop --ssh atlas
 jet-service connections
 ```
 
+The last column of `jet-service connections` shows `local`, `ssh`, a relay
+address or `offline`. If only the relays are reachable, Jet prefers the
+first server you listed. When that server goes offline, the same session
+ID appears with the second server's address.
+
 ### Change routes or revoke a device
 
 Jet checks for a preferred route every eight seconds. If all routes go
