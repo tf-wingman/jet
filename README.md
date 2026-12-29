@@ -116,9 +116,23 @@ credential storage, plugin manifests and the optional native CLI launcher.
 
 ## Reach one session over several connections
 
-Jet stores the session ID under `~/.local/state/jet/session-ids/` on the
-tool's machine. Existing links and drafts keep their local IDs. Changing
-routes leaves the selected thread, its history and its owner in place.
+Start a turn on `dev@atlas:Codex` over SSH. Take your laptop off the home
+network and Jet can continue through a Jet Server. When SSH is reachable
+again, Jet switches back. The tool keeps running on `atlas`, with the same
+thread, history and approvals.
+
+![Four paths from Jet to one Codex session on atlas, in priority order. Localhost, SSH tunnel, Jet Server A, then Jet Server B.](docs/media/routes.svg)
+
+For each **paired session**, Jet tries **localhost** first, then **SSH**
+if you supplied an alias, then **Jet Servers** in the order you listed them.
+It checks for a preferred route every eight seconds. If all routes go
+offline, Jet keeps your session and drafts. If a send goes unconfirmed,
+Jet checks the original receipt on the host.
+
+**Direct SSH** works without installing Jet on the remote host. Pair with
+the host's Jet service to enable automatic switching. Relays are optional.
+
+### Pair a device
 
 1. On the tool's machine, sign in as its owner and add a **Local** session.
    Keep that account's `jet-service` running. Each account on the same host
@@ -127,43 +141,49 @@ routes leaves the selected thread, its history and its owner in place.
    on desktop. Add any Jet Server addresses in order of preference, save
    routes and select **Create pairing code**.
 3. Transfer the code privately. On the other device choose **Add session → Pair**
-   or **Ctrl-P → Pair a session** in the terminal. Enter a device
-   name and optionally an SSH alias for the host. Use a new code per device.
+   or **Ctrl+P → Pair a session** in the terminal. Enter a device name and
+   an optional SSH alias for the host. Use a new code per device.
 4. The session shows the route in use. Review paired devices or select
    **Revoke** from the owner's access settings to remove a device.
 
-The code expires after ten minutes. A paired device can read files, send
-prompts and answer approvals for that session. Only pair trusted devices.
+The single-use code expires after ten minutes. Only pair trusted devices.
+They can read workspace files, send prompts and answer approvals for this
+session. Pairing grants no shell access.
 
 ### Pair from a terminal
 
-On the session host, list the saved IDs and create a single-use code. Include
-`--server` once per relay. Omit it to keep the current relay list.
+On `atlas`, run `jet-service connections`. Set `TARGET_ID` to the ID of the
+local Codex session and replace the example addresses with your relays.
+Repeat `--server` for each relay or omit it to keep the current list.
 
 ```sh
+jet-service invite --connection "$TARGET_ID" \
+  --server https://relay-a.example.org \
+  --server https://relay-b.example.org
+```
+
+On the laptop, use your SSH alias for `atlas` and paste the code at the
+prompt. Omit `--ssh atlas` if you don't use SSH.
+
+```sh
+jet-service pair --label Laptop --ssh atlas
 jet-service connections
-jet-service invite --connection "$TARGET_ID" --server https://relay.example.org
 ```
 
-On the other computer, paste the code at the prompt. The SSH alias is optional.
+### Change routes or revoke a device
+
+Jet stores the session ID under `~/.local/state/jet/session-ids/` on the
+tool's machine. Existing links and drafts keep their local IDs.
+
+On the paired device, use its connection ID to replace the SSH and relay
+settings. On the owner, omit `--ssh` to change which relays the host joins.
 
 ```sh
-jet-service pair --label Laptop --ssh my-host
+jet-service routes --connection "$TARGET_ID" --ssh atlas \
+  --server https://relay-b.example.org
 ```
 
-Jet tries the owning account's service on localhost, then forwards to it
-over SSH, then tries the configured relays in order. Each client checks
-for a shorter path every eight seconds. If a prompt acknowledgement is
-lost, Jet checks the original receipt before reporting the outcome. If no
-route is available, the client keeps the session and its drafts.
-
-Direct SSH works without Jet on the remote host. For automatic switching,
-pair the same session as above. Localhost and SSH work without a relay.
-
-Use `jet-service routes --connection "$TARGET_ID" --ssh my-host --server https://relay.example.org`
-on the paired client to replace its SSH and relay settings. On the owner,
-use `routes` with only the server addresses to change which relays it joins.
-Review and revoke paired devices on the owner.
+Review and revoke devices on the host.
 
 ```sh
 jet-service devices --connection "$TARGET_ID"
