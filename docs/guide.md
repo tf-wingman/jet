@@ -6,13 +6,13 @@
 - **Sessions** — [Connect a tool](#connect-a-coding-tool) · [Manage sessions](#manage-sessions) · [Manage tools](#manage-tools-across-sessions)
 - **Routes** — [Pair a device](#pair-a-device) · [Use two relays](#pair-from-a-terminal) · [Revoke access](#change-routes-or-revoke-a-device) · [Host a relay](#run-a-jet-server)
 - **Threads** — [Follow-ups](#send-a-follow-up) · [Commands](#thread-commands) · [Git changes](#review-changes) · [Terminal and browser](#terminal-and-browser) · [File previews](#file-previews)
-- **Reference** — [Appearance](#appearance) · [Zoom](#text-size-and-zoom) · [Development checks](#development-checks)
+- **Reference** — [Local addresses](#local-addresses) · [Appearance](#appearance) · [Zoom](#text-size-and-zoom) · [Development checks](#development-checks)
 
 ## Install for your account
 
 Run commands from the repository root on Linux. Use a login with a systemd
 user manager. The installer uses uv for Python 3.14+, the Node.js version
-in [web/.nvmrc](../web/.nvmrc) and stable Rust 1.100 or later. For SSH
+in **[web/.nvmrc](../web/.nvmrc)** and stable Rust 1.100 or later. For SSH
 sessions, install OpenSSH. For the desktop app, install the development
 headers for GTK 4.10+, libadwaita 1.4+ and WebKitGTK 6.0.
 
@@ -21,16 +21,25 @@ scripts/install-local --start
 ~/.local/bin/jet-service login-url
 ```
 
-Open the one-time address printed by the second command. Jet tries
-http://127.0.0.1:58426 on first start. If that port is busy, Jet picks and
-remembers a free port for this account. Run `jet` in a terminal or open
-**Jet** from the application menu. Use `scripts/install-local --without-desktop --start`
-on a machine without GTK.
+Open the one-time address printed by the second command. If port 58426 is
+busy on first start, Jet picks and remembers a free port for this account.
+Run `jet` in a terminal or open **Jet** from the application menu.
+Use `scripts/install-local --without-desktop --start` on a machine
+without GTK.
 
 Native clients connect over a private Unix socket and start the installed
 `jet.service` user unit if it is stopped. Keep the checkout in place. The
 service uses its Python environment and serves the files in `web/dist`.
 The examples below assume `~/.local/bin` is on your `PATH`.
+
+### Local addresses
+
+- **Jet web app on its default port**<br>
+  http://127.0.0.1:58426
+- **Jet Server health check on the relay machine**<br>
+  http://127.0.0.1:58427/health
+- **Development server on the client in the tour**<br>
+  http://localhost:3000
 
 ## Run a build directly
 
@@ -135,7 +144,7 @@ the original thread references.
 ## Pair a device
 
 **Direct SSH** works without installing Jet on the remote host. For
-[automatic routing](../README.md#multiple-routes-to-one-host), pair with
+**[automatic routing](../README.md#multiple-routes-to-one-host)**, pair with
 the host's Jet service. Relays are optional.
 
 1. On the tool's machine, sign in as its owner and add a **Local** session.
@@ -227,11 +236,11 @@ uv run --project service --locked \
   --port 58427
 ```
 
-Use http://127.0.0.1:58427/health for a local check. For remote clients,
-put an HTTPS reverse proxy in front of that port. Forward WebSocket upgrades
-and POST requests to the same process, allow request bodies up to 40 MiB and
-use a read timeout above 120 seconds. Expose only the relay. The per-user
-`jet-service` on port 58426 stays private.
+Run the **[local health check](#local-addresses)** on the relay machine.
+For remote clients, put an HTTPS reverse proxy in front of that port.
+Forward WebSocket upgrades and POST requests to the same process, allow
+request bodies up to 40 MiB and use a read timeout above 120 seconds.
+Expose only the relay. The per-user `jet-service` stays private.
 
 ## Manage tools across sessions
 
@@ -247,7 +256,7 @@ settings. Jet keeps its own files. Your existing Codex and OpenCode
 settings and sessions stay in place. Start a new Codex thread to pick up
 new tools. OpenCode connects MCP servers for the duration of a Jet turn.
 
-See the [tool guide](../service/src/jet/tools/README.md) for host requirements,
+See the **[tool guide](../service/src/jet/tools/README.md)** for host requirements,
 credential storage, plugin manifests and the optional native CLI launcher.
 
 ## Work in a thread
@@ -304,8 +313,9 @@ in its header. Drag a divider to resize a pane.
   local or direct SSH session. Press **Ctrl + grave accent** to hide or show
   it without losing the shell. **End shell**, switching threads or losing the
   connection ends that terminal. Pairing a device grants no shell access.
-- **Browser** opens beside the conversation. Try http://localhost:3000 for
-  a development server running on the client machine. On desktop, press
+- **Browser** opens beside the conversation. Enter a full address, such as
+  the **[development server in the tour](#local-addresses)**. A localhost
+  address points to the client machine. On desktop, press
   **Ctrl+L** in the browser to focus its address bar. Closing the browser
   clears its temporary WebKit session. Browser data stays separate from
   Jet's login and Chrome automation lanes. The web app uses an isolated
@@ -345,7 +355,7 @@ resources disabled. Large or minified files may display as plain source.
 
 ## Appearance
 
-The [status bar](../README.md#status-bars) above the composer shows how
+The **[status bar](../README.md#status-bars)** above the composer shows how
 long the current turn has been running, even when you reopen a thread.
 The trail moves while the tool works and pauses at **Needs input**.
 Jet doesn't estimate a finish time.

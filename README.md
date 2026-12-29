@@ -92,8 +92,8 @@ Turn off **Animations** for a still illustration or choose **Text only**.
 
 ## Run locally
 
-On **Linux** with systemd, install uv, [Node.js 26](web/.nvmrc) and stable
-Rust. The desktop app also needs development headers for GTK 4.10+,
+On **Linux** with systemd, install uv, Node.js 26 and stable Rust.
+The desktop app also needs development headers for GTK 4.10+,
 libadwaita 1.4+ and WebKitGTK 6.0. Run these commands from the repository
 root as your regular user.
 
@@ -107,8 +107,8 @@ Open the one-time link for the **web app**, run `~/.local/bin/jet` for the
 same per-user service. Keep the checkout in place.
 
 For CLI and web only, add `--without-desktop` to the installer command.
-You can also [run a build directly](docs/guide.md#run-a-build-directly)
-or [upgrade from Air Command](docs/guide.md#upgrade-from-air-command).
+
+[Installation guide](docs/guide.md#install-for-your-account) · [Run without installing](docs/guide.md#run-a-build-directly) · [Upgrade from Air Command](docs/guide.md#upgrade-from-air-command)
 
 ### Connect a coding tool
 
@@ -123,13 +123,13 @@ press <kbd>Ctrl</kbd>+<kbd>P</kbd> and choose **Add local session** or
 **Add SSH session**. Select the tool, verify the connection and open a
 thread. Jet also lists threads you started in the coding tool itself.
 
-For a remote host, [set up OpenSSH](docs/guide.md#connect-a-coding-tool)
+For a remote host, **[set up OpenSSH](docs/guide.md#connect-a-coding-tool)**
 first. Direct SSH works without installing Jet on the host. Pair with
 the host's Jet service for automatic route switching.
 
 ## Work in a thread
 
-Send a [follow-up](docs/guide.md#send-a-follow-up) with
+Send a **[follow-up](docs/guide.md#send-a-follow-up)** with
 <kbd>Ctrl</kbd>+<kbd>S</kbd> in the CLI or <kbd>Ctrl</kbd>+<kbd>Enter</kbd>
 on web and desktop. Type `/` in the composer for more options.
 
@@ -141,15 +141,17 @@ on web and desktop. Type `/` in the composer for more options.
 
 Open **Changes** on desktop or web to review staged and unstaged diffs.
 In the CLI, press <kbd>Esc</kbd> then <kbd>g</kbd>. Select a filename in
-a reply or the list of changes to [preview the file](docs/guide.md#file-previews)
+a reply or the list of changes to **[preview the file](docs/guide.md#file-previews)**
 from the thread's workspace.
 
 ### Terminal and browser
 
-Use the globe in the thread header to preview a site beside the conversation.
-In the tour, http://localhost:3000 opens the tracker running on the client.
-The [integrated terminal](docs/guide.md#terminal-and-browser) opens a shell
-in the project's working directory on local and direct SSH sessions.
+On web and desktop, use the globe in the thread header to preview a site
+beside the conversation. In the tour, the tracker runs on the client
+while Codex works on `atlas`.
+
+The **[integrated terminal](docs/guide.md#terminal-and-browser)** opens a
+shell in the project's working directory on local and direct SSH sessions.
 Pairing alone grants no shell access.
 
 ### Manage tools across sessions
