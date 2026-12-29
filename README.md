@@ -5,7 +5,7 @@
 <p align="center">
   <strong><a href="docs/media/jet-tour.mp4?raw=true">▶ Tour</a></strong> ·
   <a href="#run-locally">Install</a> ·
-  <a href="#reach-one-session-over-several-connections">Routes</a> ·
+  <a href="#multiple-routes-to-one-host">Routes</a> ·
   <a href="#work-status-and-appearance">Status&nbsp;bars</a>
 </p>
 
@@ -47,6 +47,26 @@ the fix. Select a screenshot to see it at full size.
 </table>
 
 *Recorded in Jet with a sample project and scripted tool replies.*
+
+<a name="reach-one-session-over-several-connections"></a>
+
+## Multiple routes to one host
+
+A **session** is one tool running under one account on one machine.
+Pair with `dev@atlas:Codex` once. Jet can reach its threads through any
+of the four paths below.
+
+![Four paths from Jet to one Codex session on atlas, in priority order. Localhost, SSH tunnel, Jet Server A, then Jet Server B.](docs/media/routes.svg)
+
+Jet tries **localhost**, then **SSH** if configured, then your **Jet
+Servers** in order. Leave your home network and a relay can take over
+for SSH. When SSH becomes available again, Jet switches back. Codex
+keeps running on `atlas` with the same history and approvals.
+
+In the tour, watch the route change from **Local** to **Jet Server** at
+**00:16** and back to **Local** at **00:34**.
+
+[Pair a device](docs/guide.md#pair-a-device) · [Try SSH with two relays](docs/guide.md#pair-from-a-terminal) · [Host a Jet Server](docs/guide.md#run-a-jet-server)
 
 ## Run locally
 
@@ -100,98 +120,6 @@ new tools. OpenCode connects MCP servers for the duration of a Jet turn.
 
 See the [tool guide](service/src/jet/tools/README.md) for host requirements,
 credential storage, plugin manifests and the optional native CLI launcher.
-
-## Reach one session over several connections
-
-Start a turn on `dev@atlas:Codex` over SSH. Take your laptop off the home
-network and Jet can continue through a Jet Server. When SSH is reachable
-again, Jet switches back. The tool keeps running on `atlas`, with the same
-thread, history and approvals.
-
-![Four paths from Jet to one Codex session on atlas, in priority order. Localhost, SSH tunnel, Jet Server A, then Jet Server B.](docs/media/routes.svg)
-
-For each **paired session**, Jet tries **localhost** first, then **SSH**
-if you supplied an alias, then **Jet Servers** in the order you listed them.
-It checks for a preferred route every eight seconds. If all routes go
-offline, Jet keeps your session and drafts. If a send goes unconfirmed,
-Jet checks the original receipt on the host.
-
-**Direct SSH** works without installing Jet on the remote host. Pair with
-the host's Jet service to enable automatic switching. Relays are optional.
-
-### Pair a device
-
-1. On the tool's machine, sign in as its owner and add a **Local** session.
-   Keep that account's `jet-service` running. Each account on the same host
-   can share its own sessions.
-2. Open **Sessions → Session settings** on the web or **Sessions → Access**
-   on desktop. Add any Jet Server addresses in order of preference, save
-   routes and select **Create pairing code**.
-3. Transfer the code privately. On the other device choose **Add session → Pair**
-   or **Ctrl+P → Pair a session** in the terminal. Enter a device name and
-   an optional SSH alias for the host. Use a new code per device.
-4. The session shows the route in use. Review paired devices or select
-   **Revoke** from the owner's access settings to remove a device.
-
-The single-use code expires after ten minutes. Only pair trusted devices.
-They can read workspace files, send prompts and answer approvals for this
-session. Pairing grants no shell access.
-
-### Pair from a terminal
-
-On `atlas`, run `jet-service connections`. Set `TARGET_ID` to the ID of the
-local Codex session and replace the example addresses with your relays.
-Repeat `--server` for each relay or omit it to keep the current list.
-
-```sh
-jet-service invite --connection "$TARGET_ID" \
-  --server https://relay-a.example.org \
-  --server https://relay-b.example.org
-```
-
-On the laptop, use your SSH alias for `atlas` and paste the code at the
-prompt. Omit `--ssh atlas` if you don't use SSH.
-
-```sh
-jet-service pair --label Laptop --ssh atlas
-jet-service connections
-```
-
-### Change routes or revoke a device
-
-Jet stores the session ID under `~/.local/state/jet/session-ids/` on the
-tool's machine. Existing links and drafts keep their local IDs.
-
-On the paired device, use its connection ID to replace the SSH and relay
-settings. On the owner, omit `--ssh` to change which relays the host joins.
-
-```sh
-jet-service routes --connection "$TARGET_ID" --ssh atlas \
-  --server https://relay-b.example.org
-```
-
-Review and revoke devices on the host.
-
-```sh
-jet-service devices --connection "$TARGET_ID"
-jet-service revoke --connection "$TARGET_ID" --device "$DEVICE_ID"
-```
-
-## Run a Jet Server
-
-Run one relay process on a machine reachable by both the session host and
-the client. Each host opens an outbound WebSocket. The relay keeps the
-connections and pending replies in memory. It needs no coding tool or database.
-
-```sh
-uv run --project service --locked jet-server --host 127.0.0.1 --port 58427
-```
-
-Use `http://127.0.0.1:58427/health` for a local check. For remote clients,
-put an HTTPS reverse proxy in front of that port. Forward WebSocket upgrades
-and POST requests to the same process, allow request bodies up to 40 MiB and
-use a read timeout above 120 seconds. Expose only the relay. The per-user
-`jet-service` on port 58426 stays private.
 
 ## Work in a thread
 

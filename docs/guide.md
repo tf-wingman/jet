@@ -1,6 +1,6 @@
 # Jet guide
 
-[Back to Jet](../README.md) · [Quick start](../README.md#run-locally) · [Connect a tool](#connect-a-coding-tool) · [Manage sessions](#manage-sessions)
+[Back to Jet](../README.md) · [Quick start](../README.md#run-locally) · [Connect a tool](#connect-a-coding-tool) · [Manage sessions](#manage-sessions) · [Pair a device](#pair-a-device) · [Host a relay](#run-a-jet-server)
 
 ## Install for your account
 
@@ -116,3 +116,86 @@ jet-service configure-connection --connection "$TARGET_ID" --registration disabl
 Use `enabled` to reconnect. Detaching a shared local session revokes access
 for its paired devices. Adding the same verified session again preserves
 the original thread references.
+
+## Pair a device
+
+**Direct SSH** works without installing Jet on the remote host. For
+[automatic routing](../README.md#multiple-routes-to-one-host), pair with
+the host's Jet service. Relays are optional.
+
+1. On the tool's machine, sign in as its owner and add a **Local** session.
+   Keep that account's `jet-service` running. Each account on the same host
+   can share its own sessions.
+2. Open **Sessions → Session settings** on the web or **Sessions → Access**
+   on desktop. Add any Jet Server addresses in order of preference, save
+   routes and select **Create pairing code**.
+3. Transfer the code privately. On the other device choose **Add session → Pair**
+   or **Ctrl+P → Pair a session** in the terminal. Enter a device name and
+   an optional SSH alias for the host. Use a new code per device.
+4. The session shows the route in use. Review paired devices or select
+   **Revoke** from the owner's access settings to remove a device.
+
+The single-use code expires after ten minutes. Only pair trusted devices.
+They can read workspace files, send prompts and answer approvals for this
+session. Pairing grants no shell access.
+
+### Pair from a terminal
+
+On `atlas`, run `jet-service connections`. Set `TARGET_ID` to the ID of the
+local Codex session and replace the example addresses with your relays.
+Repeat `--server` for each relay or omit it to keep the current list.
+
+```sh
+jet-service invite --connection "$TARGET_ID" \
+  --server https://relay-a.example.org \
+  --server https://relay-b.example.org
+```
+
+On the laptop, use your SSH alias for `atlas` and paste the code at the
+prompt. Omit `--ssh atlas` if you don't use SSH.
+
+```sh
+jet-service pair --label Laptop --ssh atlas
+jet-service connections
+```
+
+### Change routes or revoke a device
+
+Jet checks for a preferred route every eight seconds. If all routes go
+offline, Jet keeps the session and drafts. If a send goes unconfirmed,
+Jet checks the original receipt on the host.
+
+Jet stores the session ID under `~/.local/state/jet/session-ids/` on the
+tool's machine. Existing links and drafts keep their local IDs.
+
+On the paired device, use its connection ID to replace the SSH and relay
+settings. On the owner, omit `--ssh` to change which relays the host joins.
+
+```sh
+jet-service routes --connection "$TARGET_ID" --ssh atlas \
+  --server https://relay-b.example.org
+```
+
+Review devices on the host. Set `DEVICE_ID` to the ID of the device you
+want to revoke.
+
+```sh
+jet-service devices --connection "$TARGET_ID"
+jet-service revoke --connection "$TARGET_ID" --device "$DEVICE_ID"
+```
+
+## Run a Jet Server
+
+Run one relay process on a machine reachable by both the session host and
+the client. Each host opens an outbound WebSocket. The relay keeps the
+connections and pending replies in memory. It needs no coding tool or database.
+
+```sh
+uv run --project service --locked jet-server --host 127.0.0.1 --port 58427
+```
+
+Use http://127.0.0.1:58427/health for a local check. For remote clients,
+put an HTTPS reverse proxy in front of that port. Forward WebSocket upgrades
+and POST requests to the same process, allow request bodies up to 40 MiB and
+use a read timeout above 120 seconds. Expose only the relay. The per-user
+`jet-service` on port 58426 stays private.
