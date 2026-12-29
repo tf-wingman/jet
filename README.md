@@ -13,6 +13,15 @@ switch between localhost, SSH and one or more Jet Servers.
 
 **[▶ Watch the 42-second tour](docs/media/jet-tour.mp4?raw=true)** · MP4 · 3.4 MiB · Captioned
 
+<p align="center">
+  <a href="docs/media/jet-tour.mp4?raw=true">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/web.png">
+      <img src="docs/media/jet-tour.webp" alt="Jet tour. Send a follow-up in the CLI, preview the Tokyo satellite pass in the web app and open the TypeScript source on desktop.">
+    </picture>
+  </a>
+</p>
+
 Follow **Tokyo flyover** on `dev@atlas:Codex`. Send a follow-up in the CLI,
 check the satellite tracker in the web app, then open the changed file on
 desktop. These captures use the real Jet clients with a sample project and
