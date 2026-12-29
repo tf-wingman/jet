@@ -41,7 +41,8 @@ Repeat these commands to replace each release in place.
 uv sync --project service --locked
 npm --prefix web ci
 npm --prefix web run build
-cargo build --locked --release -p jet -p jet-desktop
+cargo build --locked --release \
+  -p jet -p jet-desktop
 ./target/release/jet
 ```
 
@@ -115,8 +116,16 @@ native clients accept `--target ID --thread NATIVE_ID` to open a specific thread
 
 ```sh
 jet-service connections
-jet --target "$TARGET_ID" --thread "$THREAD_ID"
-jet-service configure-connection --connection "$TARGET_ID" --registration disabled
+jet --target "$TARGET_ID" \
+  --thread "$THREAD_ID"
+```
+
+To disable a session, use its connection ID.
+
+```sh
+jet-service configure-connection \
+  --connection "$TARGET_ID" \
+  --registration disabled
 ```
 
 Use `enabled` to reconnect. Detaching a shared local session revokes access
@@ -152,16 +161,18 @@ local Codex session and replace the example addresses with your relays.
 Repeat `--server` for each relay or omit it to keep the current list.
 
 ```sh
-jet-service invite --connection "$TARGET_ID" \
-  --server https://relay-a.example.org \
-  --server https://relay-b.example.org
+jet-service invite \
+  --connection "$TARGET_ID" \
+  --server https://a.example.org \
+  --server https://b.example.org
 ```
 
 On the laptop, use your SSH alias for `atlas` and paste the code at the
 prompt. Omit `--ssh atlas` if you don't use SSH.
 
 ```sh
-jet-service pair --label Laptop --ssh atlas
+jet-service pair \
+  --label Laptop --ssh atlas
 jet-service connections
 ```
 
@@ -183,16 +194,25 @@ On the paired device, use its connection ID to replace the SSH and relay
 settings. On the owner, omit `--ssh` to change which relays the host joins.
 
 ```sh
-jet-service routes --connection "$TARGET_ID" --ssh atlas \
-  --server https://relay-b.example.org
+jet-service routes \
+  --connection "$TARGET_ID" \
+  --ssh atlas \
+  --server https://b.example.org
 ```
 
-Review devices on the host. Set `DEVICE_ID` to the ID of the device you
-want to revoke.
+Review devices on the host.
 
 ```sh
-jet-service devices --connection "$TARGET_ID"
-jet-service revoke --connection "$TARGET_ID" --device "$DEVICE_ID"
+jet-service devices \
+  --connection "$TARGET_ID"
+```
+
+Set `DEVICE_ID` to the ID of the device you want to revoke.
+
+```sh
+jet-service revoke \
+  --connection "$TARGET_ID" \
+  --device "$DEVICE_ID"
 ```
 
 ## Run a Jet Server
@@ -202,7 +222,9 @@ the client. Each host opens an outbound WebSocket. The relay keeps the
 connections and pending replies in memory. It needs no coding tool or database.
 
 ```sh
-uv run --project service --locked jet-server --host 127.0.0.1 --port 58427
+uv run --project service --locked \
+  jet-server --host 127.0.0.1 \
+  --port 58427
 ```
 
 Use http://127.0.0.1:58427/health for a local check. For remote clients,
@@ -354,10 +376,17 @@ Chromium at `/usr/bin/chromium` and removes its temporary build when the
 test server closes.
 
 ```sh
-uv run --project service --locked pytest -q service/tests
-uv run --project service --locked ruff check service scripts/install-local
+uv run --project service --locked \
+  pytest -q service/tests
+uv run --project service --locked \
+  ruff check service \
+  scripts/install-local
+
 cargo test --workspace --locked
-cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy --workspace \
+  --all-targets --locked \
+  -- -D warnings
+
 npm --prefix web ci
 npm --prefix web run typecheck
 npm --prefix web run lint
