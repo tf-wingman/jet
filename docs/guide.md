@@ -199,3 +199,29 @@ put an HTTPS reverse proxy in front of that port. Forward WebSocket upgrades
 and POST requests to the same process, allow request bodies up to 40 MiB and
 use a read timeout above 120 seconds. Expose only the relay. The per-user
 `jet-service` on port 58426 stays private.
+
+## Appearance
+
+The [status bar](../README.md#status-bars) above the composer shows how
+long the current turn has been running, even when you reopen a thread.
+The trail moves while the tool works and pauses at **Needs input**.
+Jet doesn't estimate a finish time.
+
+Open **Preferences → Status theme** from the web sidebar or the desktop
+inbox menu. In the CLI, press <kbd>Esc</kbd> then <kbd>,</kbd> and use the
+arrow keys. Each client remembers its own choice. The CLI fits the artwork
+into one line of text.
+
+**Nyan Cat** is the default. Try **SpaceX Super Heavy** or **NASA Artemis**,
+turn off **Animations** for a still illustration or choose **Text only**.
+Other themes include Nyan Cat · Bar, Space shuttle, Fighter jet, Don Quixote,
+Dolphin, Shark and Whale.
+
+### Text size and zoom
+
+**Text size** adjusts conversation and code text in the web and desktop apps.
+
+Use **Zoom out**, **Reset zoom** and **Zoom in** beside the web and desktop theme
+settings, or press Ctrl+-, Ctrl+0 and Ctrl++ (or Ctrl+=). The web app also accepts
+the Command key. Each app remembers its own zoom from 50% to 200%. In the
+terminal use your terminal emulator's font zoom.

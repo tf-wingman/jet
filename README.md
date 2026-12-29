@@ -6,7 +6,7 @@
   <strong><a href="docs/media/jet-tour.mp4?raw=true">▶ Tour</a></strong> ·
   <a href="#run-locally">Install</a> ·
   <a href="#multiple-routes-to-one-host">Routes</a> ·
-  <a href="#work-status-and-appearance">Status&nbsp;bars</a>
+  <a href="#status-bars">Status&nbsp;bars</a>
 </p>
 
 **Jet** brings your local and remote **Codex** and **OpenCode** threads
@@ -67,6 +67,27 @@ In the tour, watch the route change from **Local** to **Jet Server** at
 **00:16** and back to **Local** at **00:34**.
 
 [Pair a device](docs/guide.md#pair-a-device) · [Try SSH with two relays](docs/guide.md#pair-from-a-terminal) · [Host a Jet Server](docs/guide.md#run-a-jet-server)
+
+<a name="work-status-and-appearance"></a>
+
+## Status bars
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/status-bars.png">
+    <img src="docs/media/status-bars.webp" alt="Three Jet status bars. Nyan Cat trails a rainbow, SpaceX Super Heavy leaves a gold plume and NASA Artemis flies through a field of stars.">
+  </picture>
+</p>
+
+Keep **Nyan Cat** in the CLI, launch **SpaceX Super Heavy** on the web
+and fly **NASA Artemis** on desktop. Each client remembers its own theme.
+The timer above the composer shows elapsed time, even when you reopen a
+thread. The animation pauses at **Needs input**.
+
+- **Web and desktop** — Open **Preferences → Status theme**.
+- **CLI** — Press <kbd>Esc</kbd> then <kbd>,</kbd> and use the arrow keys.
+
+Turn off **Animations** for a still illustration or choose **Text only**.
 
 ## Run locally
 
@@ -190,27 +211,6 @@ thread workspace can open. Jet rejects symlinks and parent-directory paths.
 HTML previews show static content and inline CSS with scripts and external
 resources disabled. Large or minified files may display as plain source.
 
-## Work status and appearance
-
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/status-bars.png">
-  <img src="docs/media/status-bars.webp" alt="Three Jet status bars. Nyan Cat trails a rainbow, SpaceX Super Heavy leaves a gold plume and NASA Artemis flies through a field of stars.">
-</picture>
-
-The status bar above the composer shows how long the current turn has been
-running, even when you reopen a thread. The trail moves while the tool works
-and pauses at **Needs input**. Jet doesn't estimate a finish time.
-
-Open **Preferences → Status theme** from the web sidebar or the desktop
-inbox menu. In the CLI, press <kbd>Esc</kbd> then <kbd>,</kbd> and use the
-arrow keys. Each client remembers its own choice. The CLI fits the artwork
-into one line of text.
-
-**Nyan Cat** is the default. Try **SpaceX Super Heavy** or **NASA Artemis**,
-turn off **Animations** for a still illustration or choose **Text only**.
-Other themes include Nyan Cat · Bar, Space shuttle, Fighter jet, Don Quixote,
-Dolphin, Shark and Whale.
-
 ### Send a follow-up
 
 Use **Send** for both new prompts and follow-ups. The web and desktop apps
@@ -230,15 +230,6 @@ as interrupted. Jet checks whether the session file is still open on the
 selected host using `lsof` or `fuser`. If neither is available, Jet treats
 an unfinished session updated within the last two minutes as active. Long
 pauses or a crashed CLI can make that estimate inaccurate.
-
-### Text size and zoom
-
-**Text size** adjusts conversation and code text in the web and desktop apps.
-
-Use **Zoom out**, **Reset zoom** and **Zoom in** beside the web and desktop theme
-settings, or press Ctrl+-, Ctrl+0 and Ctrl++ (or Ctrl+=). The web app also accepts
-the Command key. Each app remembers its own zoom from 50% to 200%. In the
-terminal use your terminal emulator's font zoom.
 
 ## Develop
 
