@@ -274,10 +274,26 @@ resources disabled. Large or minified files may display as plain source.
 
 ## Work status and appearance
 
-A status line above the composer shows the current turn and elapsed time.
-Jet keeps the timer running when you reopen the thread. **Needs input** pauses
-the animation until you answer. The moving trail shows that work is ongoing.
-It does not predict how much time remains.
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/status-bars.png">
+  <img src="docs/media/status-bars.webp" alt="Three Jet status bars. Nyan Cat trails a rainbow, SpaceX Super Heavy leaves a gold plume and NASA Artemis flies through a field of stars.">
+</picture>
+
+The status bar above the composer shows how long the current turn has been
+running, even when you reopen a thread. The trail moves while the tool works
+and pauses at **Needs input**. Jet doesn't estimate a finish time.
+
+Open **Preferences → Status theme** from the web sidebar or the desktop
+inbox menu. In the CLI, press <kbd>Esc</kbd> then <kbd>,</kbd> and use the
+arrow keys. Each client remembers its own choice. The CLI fits the artwork
+into one line of text.
+
+**Nyan Cat** is the default. Try **SpaceX Super Heavy** or **NASA Artemis**,
+turn off **Animations** for a still illustration or choose **Text only**.
+Other themes include Nyan Cat · Bar, Space shuttle, Fighter jet, Don Quixote,
+Dolphin, Shark and Whale.
+
+### Send a follow-up
 
 Use **Send** for both new prompts and follow-ups. The web and desktop apps
 also accept **Ctrl+Enter**. In the terminal, use **Ctrl+S**. If the tool is
@@ -296,19 +312,6 @@ as interrupted. Jet checks whether the session file is still open on the
 selected host using `lsof` or `fuser`. If neither is available, Jet treats
 an unfinished session updated within the last two minutes as active. Long
 pauses or a crashed CLI can make that estimate inaccurate.
-
-Open **Preferences** from the sidebar in the web app or the desktop inbox
-menu. In the terminal, use **Ctrl+P → Preferences** or press `,` outside
-the editor. Use the arrow keys to select a row and change its value. Press
-Esc to return to the thread.
-
-**Nyan Cat** is the default status theme. The cat bobs through a star field
-with a stepped rainbow tail. Choose **Nyan Cat · Bar** to see it travel back
-and forth across a full rainbow. The other options are SpaceX Super Heavy,
-NASA Artemis, Space shuttle, Fighter jet, Don Quixote, Dolphin, Shark, Whale
-and **Text only**. Turn off **Animations** to keep a still illustration.
-Each client remembers its own preferences. The terminal draws a compact
-version with colored text and block characters in one row.
 
 ### Text size and zoom
 
