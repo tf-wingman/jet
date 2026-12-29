@@ -50,95 +50,39 @@ the fix. Select a screenshot to see it at full size.
 
 ## Run locally
 
-On Linux, install uv, Node.js from the version in `web/.nvmrc` and
-the Rust toolchain selected by this repository. Install OpenSSH for remote hosts.
-The desktop build uses GTK 4.10+, libadwaita 1.4+ and WebKitGTK 6.0
-with their development headers. Run the installer as your desktop user.
+On **Linux** with systemd, install uv, [Node.js 26](web/.nvmrc) and stable
+Rust. The desktop app also needs development headers for GTK 4.10+,
+libadwaita 1.4+ and WebKitGTK 6.0. Run these commands from the repository
+root as your regular user.
 
 ```sh
 scripts/install-local --start
 ~/.local/bin/jet-service login-url
 ```
 
-Open the one-time address printed by the second command. Jet tries
-http://127.0.0.1:58426 on first start. If that port is busy, Jet picks and
-remembers a free port for this account. Run `jet` in a terminal or open
-**Jet** from the application menu. Use `scripts/install-local --without-desktop --start`
-on a machine without GTK. Native clients connect over a private Unix socket and
-start the installed `jet.service` user unit if it is stopped.
+Open the one-time link for the **web app**, run `~/.local/bin/jet` for the
+**CLI** or launch **Jet** from the **desktop** menu. All three use the
+same per-user service. Keep the checkout in place.
 
-### Run a build directly
+For CLI and web only, add `--without-desktop` to the installer command.
+You can also [run a build directly](docs/guide.md#run-a-build-directly)
+or [upgrade from Air Command](docs/guide.md#upgrade-from-air-command).
 
-From the repository root, prepare the service and build the three clients.
-Repeat these commands to replace each release in place.
+### Connect a coding tool
 
-```sh
-uv sync --project service --locked
-npm --prefix web ci
-npm --prefix web run build
-cargo build --locked --release -p jet -p jet-desktop
-./target/release/jet
-```
+Start the tool on the machine where your project lives.
 
-Use `./target/release/jet-desktop` for the desktop app. Both checkout builds
-start the service from `service/.venv` if needed. It stays running in the
-background so other clients can use it. If `web/dist` exists at startup,
-run `service/.venv/bin/jet-service login-url` to open the web app.
-Setting `JET_SOCKET` selects an externally managed service and disables
-automatic startup. The browser tests use a temporary build and remove it
-when the test server closes.
+- **Codex** — Sign in and run `codex app-server daemon start`.
+- **OpenCode 2.x** — Run `opencode service start`. Jet will ask for its
+  loopback port and a private password file on the Jet machine.
 
-## Connect a coding tool
+Choose **Add session → Local** or **SSH** on web or desktop. In the CLI,
+press <kbd>Ctrl</kbd>+<kbd>P</kbd> and choose **Add local session** or
+**Add SSH session**. Select the tool, verify the connection and open a
+thread. Jet also lists threads you started in the coding tool itself.
 
-A **session** is one tool running under one account on one machine.
-`dev@atlas:Codex` and `dev@atlas:OpenCode` have separate thread lists.
-Each includes conversations started in Jet and in the tool itself.
-
-1. Choose where the tool runs. **Local** uses the machine and account running
-   Jet. It does not require an SSH server. For **SSH**, first verify the host
-   key and check that your OpenSSH alias or `user@host` works without a
-   password prompt. Jet checks the command path and the account's login shell.
-2. Start the tool on that machine.
-   - **Codex** uses the app-server daemon. Sign in and run
-     `codex app-server daemon start`.
-   - **OpenCode** uses the OpenCode 2.x server. Run `opencode service start`.
-     Supply its loopback port and the path to a password file on the Jet
-     machine. The file must be owned by your user and private to that user.
-3. Choose **Add session** in the web or desktop app, select **Local** or **SSH**
-   and choose the coding tool. In the terminal press Ctrl-P and choose
-   **Add local session** or **Add SSH session**. Verify and save the connection.
-   If a web connection test fails, **Start runtime on this host** can start
-   the selected tool.
-4. Open **Sessions** to browse threads by account, machine and tool. Jet loads
-   all pages of open threads automatically. Archived or ended threads have their own
-   view. Select a session's **+** to start a thread in a project directory on
-   that machine. In the terminal, leave the editor with Esc, press `l` to
-   open the list, and press Enter on a session or thread.
-
-Jet checks for thread changes every 10 seconds while the client is active.
-New threads appear in the list without taking focus. If a complete refresh
-confirms that the selected thread disappeared, Jet opens the first thread
-in that session, giving priority to threads in the same workspace.
-If the session has no threads left, Jet returns to the session list. A failed
-refresh leaves your selection in place. Drafts stay with their original thread.
-
-Each session has a stable ID. Even if two tools return the same thread ID,
-Jet keeps their histories, drafts and attachments separate. Archiving a Codex
-thread updates Codex. Hiding an OpenCode thread only changes its visibility in Jet.
-
-Use **Session settings** in the web app to rename, reconnect, disable or
-detach a session. Run `jet-service connections` to list saved IDs. Both
-native clients accept `--target ID --thread NATIVE_ID` to open a specific thread.
-
-```sh
-jet-service connections
-jet --target "$TARGET_ID" --thread "$THREAD_ID"
-jet-service configure-connection --connection "$TARGET_ID" --registration disabled
-```
-
-Use `enabled` to reconnect. Detaching a shared local session revokes access
-for its paired devices. Adding the same verified session again preserves
-the original thread references.
+For a remote host, [set up OpenSSH](docs/guide.md#connect-a-coding-tool)
+before adding the session.
 
 ## Manage tools across sessions
 
@@ -248,23 +192,6 @@ put an HTTPS reverse proxy in front of that port. Forward WebSocket upgrades
 and POST requests to the same process, allow request bodies up to 40 MiB and
 use a read timeout above 120 seconds. Expose only the relay. The per-user
 `jet-service` on port 58426 stays private.
-
-## Upgrade from Air Command
-
-Close the native apps and stop the previous user service with
-`systemctl --user disable --now air-command.service`. Back up the existing
-configuration and state before copying them.
-
-Move `$XDG_CONFIG_HOME/air-command/connections.json` to
-`$XDG_CONFIG_HOME/jet/connections.json` and `$XDG_STATE_HOME/air-command` to
-`$XDG_STATE_HOME/jet`. The default parent directories are `~/.config` and
-`~/.local/state`. If Jet already has data in either destination, reconcile it
-before moving anything. Update custom paths and any `AIR_COMMAND_*` environment
-variables to use `JET_*`.
-
-Run `scripts/install-local --start` and sign in with `jet-service login-url`.
-At the same browser address Jet copies existing display preferences and SSH
-drafts on first load, preserving any Jet values already saved.
 
 ## Work in a thread
 
@@ -392,7 +319,8 @@ add a coding tool. The service owns tool protocols and advertises their
 capabilities to all three clients.
 
 Run the following checks from the repository root. The browser suite uses
-Chromium at `/usr/bin/chromium`.
+Chromium at `/usr/bin/chromium` and removes its temporary build when the
+test server closes.
 
 ```sh
 uv run --project service --locked pytest -q service/tests
