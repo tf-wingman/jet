@@ -1,17 +1,18 @@
-# Jet
+<h1 align="center">
+  <img src="docs/media/jet.svg" alt="Jet · One workspace for Codex and OpenCode">
+</h1>
 
-Jet brings **Codex** and **OpenCode** threads into one web, desktop and
-terminal workspace. A **session** is one tool running under one account on
-one machine. `dev@atlas:Codex` and `dev@atlas:OpenCode` have separate thread
-lists. Each includes conversations started in Jet and in the tool itself.
+<p align="center">
+  <strong><a href="docs/media/jet-tour.mp4?raw=true">▶ Tour</a></strong> ·
+  <a href="#run-locally">Install</a> ·
+  <a href="#reach-one-session-over-several-connections">Routes</a> ·
+  <a href="#work-status-and-appearance">Status&nbsp;bars</a>
+</p>
 
-All three clients use the same per-user Jet service. Connect directly on
-the same computer or over SSH. Pair a session to let Jet automatically
-switch between localhost, SSH and one or more Jet Servers.
-
-## One thread, three clients
-
-**[▶ Watch the 42-second tour](docs/media/jet-tour.mp4?raw=true)** · MP4 · 3.4 MiB · Captioned
+**Jet** brings your local and remote **Codex** and **OpenCode** threads
+together. Start a fix in the CLI, preview your app on the web and review
+the diff on your Linux desktop. Switch clients or networks while the tool
+keeps working on the same host.
 
 <p align="center">
   <a href="docs/media/jet-tour.mp4?raw=true">
@@ -22,14 +23,30 @@ switch between localhost, SSH and one or more Jet Servers.
   </a>
 </p>
 
-Follow **Tokyo flyover** on `dev@atlas:Codex`. Send a follow-up in the CLI,
-check the satellite tracker in the web app, then open the changed file on
-desktop. These captures use the real Jet clients with a sample project and
-scripted tool replies.
+<p align="center">
+  <strong><a href="docs/media/jet-tour.mp4?raw=true">Download MP4</a></strong> · 42 seconds · 3.4&nbsp;MiB
+</p>
 
-| CLI | Web app | Desktop app |
-| :---: | :---: | :---: |
-| [![Jet CLI showing the session list and a running test with Nyan Cat](docs/media/cli.png)](docs/media/cli.png) | [![Jet web app connected through a Jet Server, with the Orbit preview and SpaceX Super Heavy](docs/media/web.png)](docs/media/web.png) | [![Jet desktop app back on the local route with a TypeScript file open and NASA Artemis above the composer](docs/media/desktop.png)](docs/media/desktop.png) |
+## One thread, three clients
+
+Why is the satellite tracker a minute late? Follow **Tokyo flyover** on
+`dev@atlas:Codex` as we test the 10° cutoff, preview the pass and inspect
+the fix. Select a screenshot to see it at full size.
+
+<table>
+  <tr>
+    <th width="33.33%">CLI<br>00:00</th>
+    <th width="33.33%">Web<br>00:10</th>
+    <th width="33.33%">Desktop<br>00:26</th>
+  </tr>
+  <tr>
+    <td><a href="docs/media/cli.png"><img src="docs/media/cli.png" alt="Jet CLI showing the session list and a running test with Nyan Cat"></a></td>
+    <td><a href="docs/media/web.png"><img src="docs/media/web.png" alt="Jet web app connected through a Jet Server, with the Orbit preview and SpaceX Super Heavy"></a></td>
+    <td><a href="docs/media/desktop.png"><img src="docs/media/desktop.png" alt="Jet desktop app back on the local route with a TypeScript file open and NASA Artemis above the composer"></a></td>
+  </tr>
+</table>
+
+*Recorded in Jet with a sample project and scripted tool replies.*
 
 ## Run locally
 
@@ -72,6 +89,10 @@ automatic startup. The browser tests use a temporary build and remove it
 when the test server closes.
 
 ## Connect a coding tool
+
+A **session** is one tool running under one account on one machine.
+`dev@atlas:Codex` and `dev@atlas:OpenCode` have separate thread lists.
+Each includes conversations started in Jet and in the tool itself.
 
 1. Choose where the tool runs. **Local** uses the machine and account running
    Jet. It does not require an SSH server. For **SSH**, first verify the host

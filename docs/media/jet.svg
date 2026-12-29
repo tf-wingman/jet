@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="330" viewBox="0 0 1320 330" role="img" aria-labelledby="title summary">
+  <title id="title">Jet</title>
+  <desc id="summary">One workspace for Codex and OpenCode. Four flight paths converge at the Jet paper plane above the horizon.</desc>
+  <defs>
+    <clipPath id="frame"><rect width="1320" height="330" rx="24"/></clipPath>
+    <linearGradient id="space" x2="1" y2=".18">
+      <stop stop-color="#0e1426"/>
+      <stop offset=".44" stop-color="#171d3b"/>
+      <stop offset="1" stop-color="#212760"/>
+    </linearGradient>
+    <radialGradient id="sunset" cx="82%" cy="91%" r="57%" gradientTransform="matrix(1 0 0 2 0 -.91)">
+      <stop stop-color="#ff9c9b"/>
+      <stop offset=".17" stop-color="#b368ae"/>
+      <stop offset=".42" stop-color="#6146af" stop-opacity=".92"/>
+      <stop offset=".72" stop-color="#394795" stop-opacity=".6"/>
+      <stop offset="1" stop-color="#212955" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="planet" x2=".1" y2="1">
+      <stop stop-color="#86589c"/>
+      <stop offset=".17" stop-color="#4b3e81"/>
+      <stop offset=".57" stop-color="#25285c"/>
+      <stop offset="1" stop-color="#161c3d"/>
+    </linearGradient>
+    <linearGradient id="rim">
+      <stop stop-color="#9baeff" stop-opacity="0"/>
+      <stop offset=".45" stop-color="#f7acf6"/>
+      <stop offset=".84" stop-color="#ffe3b7"/>
+      <stop offset="1" stop-color="#ffc5b6"/>
+    </linearGradient>
+    <linearGradient id="wing" x1=".84" y1="0" x2=".55" y2="1">
+      <stop stop-color="#fbfcff"/>
+      <stop offset="1" stop-color="#acbaff"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-80%" width="160%" height="260%">
+      <feGaussianBlur stdDeviation="8"/>
+    </filter>
+    <path id="horizon" d="M772 356Q1092 202 1400 231"/>
+    <g id="paths" fill="none" stroke-width="4.2" stroke-linecap="round">
+      <path stroke="#70e4cd" d="M112 364C516 295 815 317 1003 200"/>
+      <path stroke="#adbdff" d="M410 362C707 311 871 302 1003 200"/>
+      <path stroke="#ffcb96" d="M663 362C834 291 919 295 1003 200"/>
+      <path stroke="#ffa3be" d="M811 362C882 298 962 271 1003 200"/>
+    </g>
+    <path id="spark" d="M0-10C1-2 2-1 9 0 2 1 1 2 0 10-1 2-2 1-9 0-2-1-1-2 0-10Z"/>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1320" height="330" fill="url(#space)"/>
+    <rect width="1320" height="330" fill="url(#sunset)"/>
+    <g fill="none" stroke="#aeccff">
+      <path d="M631 349Q977-12 1393 12" opacity=".16"/>
+      <path d="M741 343Q996 75 1376 84" opacity=".2"/>
+      <path d="M830 340Q1062 145 1370 158" opacity=".38" stroke-dasharray="2 9"/>
+    </g>
+    <g fill="#d9e2ff">
+      <path opacity=".55" stroke="#c3cfff" stroke-linecap="round" stroke-width="2.6"
+            d="M46 45h0M42 194h0M191 289h0M273 37h0M374 64h0M369 195h0M487 269h0M107 291h0M400 33h0M666 86h0M719 213h0
+               M855 219h0M938 170h0M1011 90h0M1185 99h0M1234 181h0M1304 24h0M1179 217h0M386 299h0M461 153h0
+               M491 43h0M556 84h0M603 122h0M618 205h0M658 34h0M660 161h0M724 128h0M751 49h0M773 207h0
+               M812 173h0M838 60h0M894 140h0M918 89h0M956 27h0M989 62h0M1081 29h0
+               M1164 126h0M1193 24h0M1233 166h0M1281 51h0M1292 116h0"/>
+      <use href="#spark" x="401" y="126"/>
+      <use href="#spark" transform="translate(582 64) scale(.6)"/>
+      <use href="#spark" x="769" y="162"/>
+      <use href="#spark" transform="translate(867 40) scale(.65)"/>
+      <use href="#spark" transform="translate(1216 68) scale(1.1)"/>
+      <use href="#spark" transform="translate(1150 191) scale(.7)"/>
+    </g>
+    <use href="#horizon" fill="none" stroke="url(#rim)" stroke-width="22" filter="url(#glow)" opacity=".8"/>
+    <path d="M772 356Q1092 202 1400 231V366H772Z" fill="url(#planet)"/>
+    <use href="#horizon" fill="none" stroke="url(#rim)" stroke-width="3"/>
+    <use href="#paths" filter="url(#glow)"/>
+    <use href="#paths"/>
+    <g fill="#fff">
+      <circle cx="602.3" cy="304.2" r="4.6"/>
+      <circle cx="882.4" cy="266.8" r="4.6"/>
+      <circle cx="803.5" cy="311.2" r="4.6"/>
+      <circle cx="942.0" cy="266.3" r="4.6"/>
+    </g>
+    <g transform="translate(931 20) scale(7.1)">
+      <path fill="white" d="M2 18 30 2 18 30l-3-11 9-11-12 9z"/>
+      <path fill="url(#wing)" d="M30 2 18 30l-3-11 9-11z"/>
+      <path fill="#c7ceff" d="m6 29 7-10 1 5z"/>
+    </g>
+    <g transform="translate(80 54)" fill="#f8faff" fill-rule="evenodd" aria-label="Jet">
+      <path d="M58 0H89V85C89 112 72 130 44 130S0 114 0 86H30C30 99 35 105 45 105Q58 105 58 87Z"/>
+      <path d="M193 87H128C129 100 137 108 150 108Q163 108 167 99L192 104Q184 130 149 130C118 130 99 110 99 80C99 50 119 30 148 30C176 30 193 49 193 79ZM128 69H165Q164 52 147 52Q132 52 128 69Z"/>
+      <path d="M212 8H241V32H260V54H241V93Q241 105 252 105L260 104V127Q252 130 241 130Q212 130 212 100V54H198V32H212Z"/>
+    </g>
+    <text x="82" y="251" fill="#dce2fa" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="32" font-weight="500" letter-spacing="-.75">One workspace for Codex and OpenCode.</text>
+  </g>
+</svg>
