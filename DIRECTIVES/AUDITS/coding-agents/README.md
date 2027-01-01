@@ -4,6 +4,8 @@
 
 [Compare 41 proposed Jet capabilities across Codex, Claude Code, OpenCode and Antigravity](feature-matrix.md)
 
+[Continuing a Codex or OpenCode thread on another host](thread-portability.md) · 1 January 2027 · Tested all four transfer directions
+
 **Jet's opportunity is continuity.** Start in a native CLI, find the same
 thread on another device and see exactly what you can control. T3 Code is
 the closest reference for recovering a conversation after a disconnect. Orca
