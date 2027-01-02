@@ -1,0 +1,198 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="3840" height="3840" viewBox="24.5 24.5 1151 1151" role="img" aria-labelledby="title desc">
+  <title id="title">Flight deck</title>
+  <desc id="desc">A pilot in a striped flight helmet, dark visor, oxygen mask and harness. Swept wings extend behind the cockpit in a circular midnight blue and scarlet badge.</desc>
+  <defs>
+    <clipPath id="porthole"><circle cy="600" r="535"/></clipPath>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#06142B"/>
+      <stop offset=".72" stop-color="#173866"/>
+      <stop offset="1" stop-color="#34517B"/>
+    </linearGradient>
+    <linearGradient id="glass" x2="0" y2="1">
+      <stop stop-color="#183863"/>
+      <stop offset=".45" stop-color="#050D20"/>
+      <stop offset=".77" stop-color="#02040A"/>
+      <stop offset="1" stop-color="#101F37"/>
+    </linearGradient>
+    <path id="star" d="M0-12 2-2 12 0 2 2 0 12-2 2-12 0-2-2Z"/>
+  </defs>
+  <g transform="translate(600)" fill="#03060C" stroke-linejoin="round">
+    <circle cy="600" r="573"/>
+    <g clip-path="url(#porthole)">
+      <!-- Sky, cloud banks and distant ridges -->
+      <rect x="-550" y="55" width="1100" height="1090" fill="#0B2040"/>
+      <path d="M-550 55H550V510H-550Z" fill="url(#sky)"/>
+      <g fill="#F4F7FC">
+        <use xlink:href="#star" transform="translate(-339 279)"/>
+        <use xlink:href="#star" transform="translate(389 327) scale(.75)"/>
+        <use xlink:href="#star" transform="translate(183 134) scale(.6)"/>
+        <circle cx="-249" cy="172" r="3"/><circle cx="-394" cy="348" r="2.5"/>
+        <circle cx="-121" cy="124" r="2"/><circle cx="331" cy="269" r="2"/>
+        <circle cx="-357" cy="323" r="2"/><circle cx="423" cy="383" r="3"/>
+      </g>
+      <path fill="#E51A30" d="M-550 418-409 443-365 439-252 466H248L402 433 443 436 550 414V557H-550Z"/>
+      <path fill="#9F0F27" d="M-550 453-441 478-405 475-296 513 322 501 412 470 435 479 550 438V570H-550Z"/>
+      <path fill="#F4F7FC" d="M-540 372-425 393-409 405-326 426-519 400Z M-442 365-310 404-369 391Z
+        M543 350 468 372 450 390 363 416 517 387Z M478 404 414 427 508 409Z"/>
+      <path fill="#08162C" d="M-556 473-493 459-455 485-428 481-379 507-323 497-248 524H227L334 501 366 488 397 495 457 461 473 469 538 442V602H-556Z"/>
+      <path fill="#17365E" d="M-551 503-494 472-474 491-485 489-428 514Z M424 490 457 468 484 489 456 482Z"/>
+      <!-- Wing skins, leading edges and cockpit side consoles -->
+      <g id="airframe">
+        <path d="M188 551 519 508 563 531 558 615 229 715Z" stroke="#03060C" stroke-width="15"/>
+        <path d="M210 558 520 518 554 548 551 572 236 669Z" fill="#F4F7FC"/>
+        <path d="M260 607 543 539 551 572 236 669Z" fill="#9BB1CB"/>
+        <path d="M447 528 489 522 534 578 499 588Z" fill="#E31A30"/>
+        <path d="M268 614 506 547 317 613 247 647Z" fill="#10294D"/>
+        <path d="M379 537 434 610M413 532 468 598" stroke="#03060C" stroke-width="5" fill="none"/>
+        <path d="M362 579 407 625 347 646 304 625Z"/>
+        <path d="M391 629 355 692 348 649 316 632Z" fill="#1D3B61"/>
+        <path d="M222 485 252 484 553 832 487 977 239 808Z"/>
+        <path d="M249 516 520 827 494 861 249 557Z" fill="#21406A"/>
+        <path d="M265 563 489 823M278 604 465 828" stroke="#03060C" stroke-width="8"/>
+        <path d="M280 541 394 670 381 662Z" fill="#F4F7FC"/>
+        <g transform="translate(287 623) rotate(49)">
+          <rect width="226" height="57" rx="6" fill="#112B4D" stroke="#03060C" stroke-width="8"/>
+          <path d="M16 18H71M16 35H51" stroke="#E21C32" stroke-width="7"/>
+          <circle cx="100" cy="28" r="15" stroke="#96AFC9" stroke-width="5"/>
+          <path d="M129 28H211" stroke="#A4BED8" stroke-width="19" stroke-dasharray="6 9"/>
+        </g>
+      </g>
+      <use xlink:href="#airframe" transform="scale(-1 1)"/>
+      <!-- Canopy bows and ejection seat -->
+      <path d="M-290 556C-290 8 290 8 290 556" stroke="#03060C" stroke-width="35" fill="none"/>
+      <path d="M-285 489C-252 30 252 30 285 489" stroke="#244776" stroke-width="8" fill="none"/>
+      <path d="M-268 342Q-245 244-181 191M267 342Q232 224 157 180" fill="none" stroke="#F4F7FC" stroke-width="5"/>
+      <g id="seat">
+        <path d="M143 368 193 310 221 292 242 412 274 518 275 711H94Z"/>
+        <path d="M217 583 256 565 261 663 153 649Z" fill="#1A3861"/>
+      </g>
+      <use xlink:href="#seat" transform="scale(-1 1)"/>
+      <!-- Flight suit and harness -->
+      <path d="M-206 750-112 635H112L206 750 254 1152H-254Z"/>
+      <g id="suit">
+        <path d="M116 604 190 613 242 681 321 713Q359 725 380 765L513 1053 65 1154 5 791Z"
+              fill="#102A50" stroke="#03060C" stroke-width="19"/>
+        <path fill="#234371" d="M200 689 313 718Q355 730 375 771L411 851 340 775 292 759 218 777Z"/>
+        <path fill="#F4F7FC" d="M265 709 319 727Q351 738 369 777L325 746Z"/>
+        <path d="M407 844 351 795 303 781 351 812 322 807 379 853Z M419 925 371 915 321 940 383 932Z"/>
+        <path d="M310 752 274 827 289 816 241 921 272 902 207 1100H170L226 852Z"/>
+        <path d="M99 607 180 614 205 671 136 809 100 815 27 919 27 837Z"/>
+        <path d="M128 633 170 640 172 681 51 849Z" fill="#224472"/>
+        <path d="M106 723 167 650 133 717 82 777Z" fill="#A4B9D2"/>
+        <path d="M31 947 117 845 53 978 136 910 64 1050 51 1135H24Z"/>
+        <path d="M149 871 80 1030 101 1011 61 1106 119 1127 192 931Z" fill="#20406B"/>
+        <path d="M41 870 144 683 154 720Z" fill="#0A172E"/>
+        <g transform="translate(183 658) rotate(10)">
+          <path d="M0 0H73L57 449H-25Z" fill="#0A172E" stroke="#03060C" stroke-width="15"/>
+          <path d="M11 0H60L41 428H-10Z" fill="#264770"/>
+          <path d="M15 18-4 394M52 18 33 394" stroke="#03060C" stroke-width="5" stroke-dasharray="10 8"/>
+          <path d="M1 38H70L68 63H-1Z" stroke="#03060C" stroke-width="9" fill="#E41B31"/>
+          <g transform="translate(-5 124)">
+            <path d="M-10 0H82V108H-10Z" stroke="#03060C" stroke-width="18"/>
+            <path d="M-10 0H82V108H-10Z" fill="#A4B9D2"/>
+            <path d="M-10 0H82V23H4V90L-10 108Z" fill="#F4F7FC"/>
+            <path d="M5 15H67V93H5Z"/>
+            <path d="M11 39H61V68H11Z" fill="#264770"/>
+            <path d="M5 36H66" stroke="#F4F7FC" stroke-width="8"/>
+          </g>
+          <path d="M-12 308H65V335H-12Z" stroke="#03060C" stroke-width="8" fill="#849FBE"/>
+        </g>
+      </g>
+      <use xlink:href="#suit" transform="scale(-1 1)"/>
+      <path d="M0 860V1140" stroke="#274773" stroke-width="16" stroke-dasharray="6 6"/>
+      <g transform="translate(314 812) rotate(23)">
+        <path d="M0 0H94V56L47 87 0 56Z" fill="#D5142D" stroke="#03060C" stroke-width="10"/>
+        <path d="M15 17H79L47 58Z" fill="#F4F7FC"/>
+        <path d="M15 17H79L47 32Z"/>
+      </g>
+      <!-- Composite shell, racing stripes and visor pivots -->
+      <path d="M-222 439Q-228 193 0 190Q228 193 222 439L210 561 169 631 92 687H-92L-169 631-210 561Z"
+            fill="#F4F7FC" stroke="#03060C" stroke-width="18"/>
+      <g id="shell">
+        <path d="M184 305Q244 373 201 549L143 600 83 604 153 494Z" fill="#99B1CD"/>
+        <path d="M63 203 Q132 216 181 298 L187 362 114 342Z" fill="#C6D4E4"/>
+        <path d="M137 241Q179 278 193 325L184 352Z" fill="#213D61"/>
+        <path d="M27 193 59 199 98 335 56 327Z" fill="#E51A30"/>
+        <path d="M70 208 81 212 119 341 107 332Z"/>
+        <path d="M209 408 234 420 245 529 228 556 204 559 191 514Z" stroke="#03060C" stroke-width="10" fill="#17345D"/>
+        <path d="M229 440 234 498 222 490 218 446Z" fill="#E51A30"/>
+        <circle cx="218" cy="517" r="13" stroke="#03060C" stroke-width="5" fill="#B5C8DE"/>
+        <path d="M201 547 181 604 96 667 79 612 145 569Z" fill="#93AFCF"/>
+        <path d="M192 560 175 591 112 634 105 602 138 589Z" fill="#F4F7FC"/>
+        <path d="M206 552 170 607 114 632 91 654 100 685 174 641 215 574Z"/>
+        <path d="M183 611 151 638 168 634Z" fill="#E51A30"/>
+      </g>
+      <use xlink:href="#shell" transform="scale(-1 1)"/>
+      <path d="M-19 189Q0 186 19 189L38 335H-38Z" fill="#0A1B35"/>
+      <path d="M-218 396Q-210 358-160 341Q0 281 160 341Q210 358 218 396 L201 432H-201Z"/>
+      <path d="M-165 357Q0 307 165 357Q0 327-165 357Z" fill="#587398"/>
+
+      <!-- Tinted visor and edge highlights -->
+      <path d="M-211 407C-198 324 198 324 211 407L199 523Q186 579 111 585
+               C56 589 65 498 0 498 S-56 589-111 585 Q-186 579-199 523Z"
+            fill="url(#glass)" stroke="#03060C" stroke-width="16"/>
+      <path d="M-194 410Q-180 369-28 360L-65 376Q-133 382-194 410Z" fill="#F4F7FC"/>
+      <path d="M-151 409 -78 388 -127 423 -166 470Z M93 380 164 393 182 413Z" fill="#274772"/>
+      <path d="M-178 414-156 407-188 467Z M174 416 193 424 181 449Z" fill="#92ADCB"/>
+      <!-- Mask seals, cheek vents and regulator -->
+      <path d="M-139 641-111 597-83 569-42 507Q0 450 42 507L83 569 111 597 139 641 104 693 53 718H-53L-104 693Z"
+            stroke="#03060C" stroke-width="21"/>
+      <path d="M-96 601-34 509Q0 470 34 509L96 601 85 648 42 678H-42L-85 648Z" fill="#142F57"/>
+      <path d="M0 501-55 585-64 625-34 642H0Z" fill="#2E517E"/>
+      <path d="M0 501 55 585 64 625 34 642H0Z" fill="#0B1D39"/>
+      <path d="M0 516-38 581-48 621-23 606Z" fill="#9FB6CF"/>
+      <path d="M-30 519-92 613-85 581Z" fill="#E2EBF4"/>
+      <g id="valve">
+        <path d="M88 580 126 611 139 641 105 686 72 690 54 649Z" stroke="#03060C" stroke-width="11" fill="#203F67"/>
+        <path d="M85 600 113 613 121 639 100 671 79 673 68 649Z"/>
+        <path d="M87 614 111 631M81 627 105 644M75 640 99 657" stroke="#34567F" stroke-width="6"/>
+        <path d="M82 586 90 570 130 602 136 618Z" fill="#EC2234"/>
+        <path d="M109 685 148 651 143 674 118 698 77 715Z" fill="#4E6B90"/>
+      </g>
+      <use xlink:href="#valve" transform="scale(-1 1)"/>
+      <path d="M-79 667-46 628H46L79 667 64 730 35 746H-35L-64 730Z" fill="#03060C"/>
+      <path d="M-64 671-39 641H39L64 671 49 718H-49Z" fill="#254468"/>
+      <path d="M-64 671-39 641H39L52 657H-33Z" fill="#91A9C5"/>
+      <path d="M-47 693-36 665H36L47 693V730H-47Z"/>
+      <path d="M-28 679H28" stroke="#E82235" stroke-width="8"/>
+
+      <!-- Ribbed oxygen line -->
+      <defs>
+        <g id="rib">
+          <rect x="-40" y="-7" width="80" height="14" rx="4" fill="#1B355A"/>
+          <path d="M-33-7H7V7H-33Z" fill="#46668C"/>
+          <path d="M-25-7H-15V7H-25Z" fill="#ABC0D4"/>
+        </g>
+      </defs>
+      <path d="M0 710C0 894-184 862-212 1115" fill="none" stroke="#03060C" stroke-width="107"/>
+      <use xlink:href="#rib" transform="translate(-1.7 739.0) rotate(6.9)"/>
+      <use xlink:href="#rib" transform="translate(-5.5 760.7) rotate(13.4)"/>
+      <use xlink:href="#rib" transform="translate(-11.9 781.7) rotate(20.6)"/>
+      <use xlink:href="#rib" transform="translate(-21.0 801.6) rotate(28.2)"/>
+      <use xlink:href="#rib" transform="translate(-32.7 820.4) rotate(35.2)"/>
+      <use xlink:href="#rib" transform="translate(-46.3 837.7) rotate(40.8)"/>
+      <use xlink:href="#rib" transform="translate(-61.2 853.8) rotate(44.6)"/>
+      <use xlink:href="#rib" transform="translate(-76.9 869.1) rotate(46.5)"/>
+      <use xlink:href="#rib" transform="translate(-93.0 884.3) rotate(46.8)"/>
+      <use xlink:href="#rib" transform="translate(-108.9 899.5) rotate(45.6)"/>
+      <use xlink:href="#rib" transform="translate(-124.4 915.2) rotate(43.3)"/>
+      <use xlink:href="#rib" transform="translate(-139.0 931.6) rotate(40.0)"/>
+      <use xlink:href="#rib" transform="translate(-152.5 948.8) rotate(36.1)"/>
+      <use xlink:href="#rib" transform="translate(-164.8 967.1) rotate(31.8)"/>
+      <use xlink:href="#rib" transform="translate(-175.7 986.4) rotate(27.3)"/>
+      <use xlink:href="#rib" transform="translate(-185.0 1006.2) rotate(23.1)"/>
+      <use xlink:href="#rib" transform="translate(-192.9 1026.6) rotate(19.1)"/>
+      <use xlink:href="#rib" transform="translate(-199.4 1047.8) rotate(15.4)"/>
+      <use xlink:href="#rib" transform="translate(-204.7 1069.1) rotate(12.1)"/>
+      <use xlink:href="#rib" transform="translate(-208.7 1090.9) rotate(9.2)"/>
+      <use xlink:href="#rib" transform="translate(-211.7 1112.7) rotate(6.6)"/>
+      <path d="M-43 703H43L39 723H-40Z" fill="#254468"/>
+      <path d="M-43 703H3V723H-40Z" fill="#809BB9"/>
+      <path d="M-30 703H-18V723H-30Z" fill="#F4F7FC"/>
+    </g>
+    <circle cy="600" r="536" fill="none" stroke="#03060C" stroke-width="18"/>
+    <circle cy="600" r="551" fill="none" stroke="#E51A30" stroke-width="16"/>
+    <circle cy="600" r="573" fill="none" stroke="#20395D" stroke-width="5"/>
+  </g>
+</svg>
