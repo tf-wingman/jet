@@ -1,0 +1,411 @@
+#!/usr/bin/env python3
+"""Build a native Jet package on macOS or Arch Linux, including its Python runtime."""
+
+import argparse
+import hashlib
+import json
+import os
+import platform
+import plistlib
+import shlex
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run(*args, directory=ROOT, capture=False, env=None):
+    print("+", shlex.join(map(str, args)), flush=True)
+    result = subprocess.run(
+        list(map(str, args)),
+        cwd=directory,
+        check=True,
+        text=True,
+        stdout=subprocess.PIPE if capture else None,
+        env=env,
+    )
+    return result.stdout.strip() if capture else None
+
+
+def write(path, content, mode=0o644):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content)
+    path.chmod(mode)
+
+
+def copy_tree(source, destination):
+    shutil.copytree(
+        source,
+        destination,
+        symlinks=True,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
+    )
+
+
+def smoke_test(payload, prefix):
+    """Exercise the relocated runtime and HTTP API without touching a real profile."""
+    library = payload / prefix / "lib/jet"
+    python = library / "runtime/bin/python3.14"
+    run(payload / prefix / "bin/jet", "--help")
+    run(python, "-I", "-B", "-m", "jet.relay", "--help")
+    with tempfile.TemporaryDirectory(prefix="jet-pkg-") as temporary:
+        temporary = Path(temporary)
+        environment = {
+            **os.environ,
+            "HOME": str(temporary),
+            "XDG_CONFIG_HOME": str(temporary / "config"),
+            "XDG_STATE_HOME": str(temporary / "state"),
+            "XDG_RUNTIME_DIR": str(temporary / "run"),
+        }
+        socket = temporary / "service.sock"
+        with (temporary / "service.log").open("w+") as log:
+            process = subprocess.Popen(
+                [
+                    str(python),
+                    "-I",
+                    "-B",
+                    "-m",
+                    "jet.server",
+                    "serve",
+                    "--port",
+                    "0",
+                    "--socket",
+                    str(socket),
+                    "--web",
+                    str(library / "web"),
+                ],
+                env=environment,
+                stdout=log,
+                stderr=log,
+            )
+            try:
+                for _ in range(200):
+                    if socket.exists():
+                        break
+                    if process.poll() is not None:
+                        log.seek(0)
+                        raise RuntimeError(log.read())
+                    time.sleep(0.1)
+                # Run the HTTP client in the bundled interpreter as well.
+                run(
+                    python,
+                    "-I",
+                    "-B",
+                    "-c",
+                    """
+import httpx, sys
+with httpx.Client(transport=httpx.HTTPTransport(uds=sys.argv[1]), base_url='http://localhost') as c:
+    meta = c.get('/api/v1/meta').raise_for_status().json()
+    assert meta['service'] == 'jet' and meta['api_major'] == 1, meta
+    url = c.post('/api/v1/login').raise_for_status().json()['url']
+with httpx.Client(follow_redirects=True) as c:
+    response = c.get(url).raise_for_status()
+    assert '<html' in response.text.lower()
+print('Relocated Python, service API, login and bundled web assets passed.')
+""",
+                    socket,
+                )
+            finally:
+                process.terminate()
+                try:
+                    process.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+
+
+def build_runtime(library, work):
+    run("uv", "python", "install", "3.14")
+    python = Path(run("uv", "python", "find", "--managed-python", "3.14", capture=True))
+    runtime = library / "runtime"
+    copy_tree(python.resolve().parent.parent, runtime)
+    python = runtime / "bin/python3.14"
+    requirements = work / "requirements.txt"
+    run(
+        "uv",
+        "export",
+        "--project",
+        "service",
+        "--locked",
+        "--no-dev",
+        "--no-emit-project",
+        "--output-file",
+        requirements,
+    )
+    site = runtime / "lib/python3.14/site-packages"
+    run(
+        "uv",
+        "pip",
+        "install",
+        "--python",
+        python,
+        "--target",
+        site,
+        "--require-hashes",
+        "--requirements",
+        requirements,
+    )
+    run(
+        "uv",
+        "pip",
+        "install",
+        "--python",
+        python,
+        "--target",
+        site,
+        "--no-deps",
+        ROOT / "service",
+    )
+    # Installer-generated console scripts contain staging paths; use our wrappers.
+    shutil.rmtree(site / "bin", ignore_errors=True)
+
+
+def stage(payload, work, mac, version, revision, count):
+    prefix = "Jet.app/Contents/Resources" if mac else "usr"
+    library = payload / prefix / "lib/jet"
+    library.mkdir(parents=True)
+    build_runtime(library, work)
+    run("npm", "ci", directory=ROOT / "web")
+    run("npm", "run", "typecheck", directory=ROOT / "web")
+    run("npm", "run", "build", "--", "--base=/", directory=ROOT / "web")
+    copy_tree(ROOT / "web/dist", library / "web")
+    packages = ["-p", "jet"] if mac else ["-p", "jet", "-p", "jet-desktop"]
+    run("cargo", "build", "--locked", "--release", *packages)
+    binaries = ["jet"] if mac else ["jet", "jet-desktop"]
+    for binary in binaries:
+        destination = payload / prefix / "bin" / binary
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / "target/release" / binary, destination)
+        run("strip", destination)
+        if mac:
+            run("codesign", "--force", "--sign", "-", destination)
+    for name, module in [("jet-service", "jet.server"), ("jet-server", "jet.relay")]:
+        if mac:
+            wrapper = (
+                "#!/bin/sh\nset -eu\n"
+                'resources=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)\n'
+                f'exec "$resources/lib/jet/runtime/bin/python3.14" -I -B -m {module} "$@"\n'
+            )
+        else:
+            wrapper = f'#!/bin/sh\nexec /usr/lib/jet/runtime/bin/python3.14 -I -B -m {module} "$@"\n'
+        write(payload / prefix / "bin" / name, wrapper, 0o755)
+    write(
+        library / "build.json",
+        json.dumps(
+            {
+                "version": version,
+                "revision": revision,
+                "system": platform.system(),
+                "architecture": platform.machine(),
+                "python": run(
+                    library / "runtime/bin/python3.14", "--version", capture=True
+                ),
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+    license_path = payload / prefix / "share/licenses/jet/LICENSE"
+    license_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / "LICENSE", license_path)
+    if mac:
+        stage_macos(payload, count)
+    else:
+        shutil.copy2(
+            ROOT / "apps/desktop/org.jet.Jet.desktop",
+            write_directory(payload / "usr/share/applications") / "org.jet.Jet.desktop",
+        )
+        write(
+            payload / "usr/lib/systemd/user/jet.service",
+            "[Unit]\nDescription=Jet connections and web app\nAfter=network-online.target\n\n"
+            "[Service]\nExecStart=/usr/bin/jet-service serve --web /usr/lib/jet/web\n"
+            "Restart=on-failure\nRestartSec=3\nUMask=0077\n\n"
+            "[Install]\nWantedBy=default.target\n",
+        )
+    smoke_test(payload, prefix)
+    if mac:
+        smoke_macos(payload / "Jet.app")
+
+
+def write_directory(path):
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def stage_macos(payload, count):
+    app = payload / "Jet.app/Contents"
+    app.mkdir(parents=True, exist_ok=True)
+    (app / "Info.plist").write_bytes(
+        plistlib.dumps(
+            {
+                "CFBundleIdentifier": "org.jet.launcher",
+                "CFBundleName": "Jet",
+                "CFBundleExecutable": "jet-web",
+                "CFBundlePackageType": "APPL",
+                "CFBundleShortVersionString": base_version(),
+                "CFBundleVersion": f"{base_version()}.{count}",
+                "LSUIElement": True,
+            }
+        )
+    )
+    write(
+        app / "MacOS/jet-web",
+        "#!/bin/sh\nset -eu\n"
+        'resources=$(CDPATH= cd -- "$(dirname -- "$0")/../Resources" && pwd)\n'
+        'exec "$resources/lib/jet/runtime/bin/python3.14" -I -B "$resources/launcher.py" "$@"\n',
+        0o755,
+    )
+    shutil.copy2(ROOT / "packaging/macos/launcher.py", app / "Resources/launcher.py")
+    # Sign each native runtime library before sealing the enclosing app.
+    magic = {
+        b"\xcf\xfa\xed\xfe",
+        b"\xce\xfa\xed\xfe",
+        b"\xfe\xed\xfa\xcf",
+        b"\xfe\xed\xfa\xce",
+        b"\xca\xfe\xba\xbe",
+        b"\xbe\xba\xfe\xca",
+    }
+    for path in sorted(app.rglob("*")):
+        if path.is_file() and not path.is_symlink():
+            with path.open("rb") as source:
+                if source.read(4) in magic:
+                    run("codesign", "--force", "--sign", "-", path)
+    run("codesign", "--force", "--sign", "-", app.parent)
+
+
+def smoke_macos(app):
+    resources = app / "Contents/Resources"
+    run(
+        resources / "lib/jet/runtime/bin/python3.14",
+        "-I",
+        "-B",
+        "-c",
+        """
+import os, pathlib, runpy, subprocess, sys, tempfile
+resources = pathlib.Path(sys.argv[1])
+with tempfile.TemporaryDirectory(prefix='jet-app-') as temporary:
+    os.environ.update(HOME=temporary, XDG_CONFIG_HOME=temporary + '/config',
+                      XDG_STATE_HOME=temporary + '/state', XDG_RUNTIME_DIR=temporary + '/run')
+    os.environ.pop('JET_SOCKET', None)
+    launcher = runpy.run_path(str(resources / 'launcher.py'))
+    process = launcher['ensure_service']()
+    assert process is not None
+    try:
+        with launcher['native_client']() as native:
+            url = native.post('/api/v1/login').raise_for_status().json()['url']
+        import httpx
+        with httpx.Client(follow_redirects=True) as browser:
+            browser.get(url).raise_for_status()
+            assert launcher['ensure_service']() is None
+            subprocess.run([str(resources.parent / 'MacOS/jet-web'), '--ensure-service'], check=True)
+            assert process.poll() is None
+            base = str(httpx.URL(url).copy_with(path='/', query=None))
+            browser.get(base + 'api/v1/targets').raise_for_status()
+        subprocess.run([str(resources / 'bin/jet-service'), '--help'], check=True)
+        subprocess.run([str(resources / 'bin/jet-server'), '--help'], check=True)
+        print('App startup, existing-service reuse, login and bundle-relative commands passed.')
+    finally:
+        process.terminate()
+        process.wait(timeout=15)
+""",
+        resources,
+    )
+    run("codesign", "--verify", "--deep", "--strict", "--verbose=2", app)
+
+
+def package_macos(payload, output, version):
+    (payload / "Applications").symlink_to("/Applications", target_is_directory=True)
+    write(
+        payload / "Read me.txt",
+        "Drag Jet.app to Applications, then open it to launch Jet in your browser.\n"
+        "The app starts its bundled service when opened.\n"
+        "CLI: /Applications/Jet.app/Contents/Resources/bin/jet\n"
+        "No administrator password or login service is required.\n",
+    )
+    artifact = output / f"jet-{version}-macos-{platform.machine()}.dmg"
+    run(
+        "hdiutil",
+        "create",
+        "-volname",
+        "Jet",
+        "-srcfolder",
+        payload,
+        "-format",
+        "UDZO",
+        "-ov",
+        artifact,
+    )
+    run("hdiutil", "verify", artifact)
+    return artifact
+
+
+def base_version():
+    return tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"][
+        "version"
+    ]
+
+
+def package_arch(payload, work, output, version):
+    archive = work / "payload.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(payload / "usr", arcname="usr")
+    digest = hashlib.file_digest(archive.open("rb"), "sha256").hexdigest()
+    template = (ROOT / "packaging/archlinux/PKGBUILD.in").read_text()
+    write(
+        work / "PKGBUILD",
+        template.replace("@VERSION@", version).replace("@SHA256@", digest),
+    )
+    run(
+        "makepkg",
+        "--force",
+        "--nodeps",
+        directory=work,
+        env={**os.environ, "PKGDEST": str(output)},
+    )
+    artifact = output / f"jet-{version}-1-{platform.machine()}.pkg.tar.zst"
+    run("pacman", "-Qip", artifact)
+    return artifact
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    mac = sys.platform == "darwin"
+    if not mac and (
+        not Path("/etc/arch-release").exists() or platform.machine() != "x86_64"
+    ):
+        parser.error(
+            "Run on macOS or x86_64 Arch Linux with the native build dependencies."
+        )
+    if run("git", "status", "--porcelain", capture=True):
+        parser.error(
+            "Commit changes before packaging so the revision identifies the payload."
+        )
+    output = write_directory(args.output.resolve())
+    revision = run("git", "rev-parse", "HEAD", capture=True)
+    count = run("git", "rev-list", "--count", "HEAD", capture=True)
+    version = f"{base_version()}.r{count}.g{revision[:8]}"
+    with tempfile.TemporaryDirectory(prefix="jet-package-", dir=output) as temporary:
+        work = Path(temporary)
+        payload = work / "payload"
+        stage(payload, work, mac, version, revision, count)
+        artifact = (
+            package_macos(payload, output, version)
+            if mac
+            else package_arch(payload, work, output, version)
+        )
+    with artifact.open("rb") as source:
+        digest = hashlib.file_digest(source, "sha256").hexdigest()
+    write(artifact.with_name(artifact.name + ".sha256"), f"{digest}  {artifact.name}\n")
+    print(f"Built {artifact}")
+
+
+if __name__ == "__main__":
+    main()

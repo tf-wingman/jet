@@ -321,14 +321,42 @@ pub fn local_socket() -> Result<std::path::PathBuf> {
     }
     let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR")
         .map(std::path::PathBuf::from)
-        .or_else(|| dirs::state_dir().map(|path| path.join("jet")))
+        .or_else(|| {
+            state_directory(
+                std::env::var_os("XDG_STATE_HOME").map(Into::into),
+                dirs::home_dir(),
+            )
+            .map(|path| path.join("jet"))
+        })
         .context("Cannot determine the Jet runtime directory")?;
     Ok(runtime_dir.join("jet/service.sock"))
+}
+
+fn state_directory(
+    override_path: Option<std::path::PathBuf>,
+    home: Option<std::path::PathBuf>,
+) -> Option<std::path::PathBuf> {
+    override_path.or_else(|| home.map(|path| path.join(".local/state")))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn state_directory_matches_the_service_on_linux_and_macos() {
+        use std::path::PathBuf;
+
+        assert_eq!(
+            state_directory(None, Some(PathBuf::from("/Users/example"))),
+            Some(PathBuf::from("/Users/example/.local/state"))
+        );
+        assert_eq!(
+            state_directory(Some(PathBuf::from("/custom/state")), None),
+            Some(PathBuf::from("/custom/state"))
+        );
+        assert_eq!(state_directory(None, None), None);
+    }
 
     #[test]
     fn desktop_login_is_bound_to_a_fixed_panel_and_loopback() {
