@@ -18,6 +18,7 @@ import { ErrorNotice } from "@jet/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
+import cockpitUrl from "../../assets/logo/pilot-cockpit.svg";
 import {
   pageQuery,
   address,
@@ -105,16 +106,7 @@ export function SessionRail({
     <aside className="coding-fleet" aria-label="Threads">
       <header className="coding-fleet-heading">
         <Link to="/connections" aria-label="Jet sessions" className="jet-brand">
-          <svg
-            aria-hidden
-            viewBox="0 0 32 32"
-            width="28"
-            height="28"
-            fill="currentColor"
-          >
-            <path d="M2 18 30 2 18 30l-3-11 9-11-12 9z" />
-            <path opacity=".55" d="m6 29 7-10 1 5z" />
-          </svg>
+          <img className="jet-brand-mark" src={cockpitUrl} alt="" width="32" height="32" />
           Jet
         </Link>
         <button

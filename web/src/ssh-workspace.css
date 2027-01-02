@@ -35,8 +35,12 @@
 .jet-brand:hover {
   text-decoration: none;
 }
-.jet-brand svg {
-  color: var(--accent);
+.jet-brand-mark {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 50%;
+  clip-path: circle(50%);
 }
 .ssh-workspace .quiet,
 .host-nav > *,
