@@ -79,7 +79,11 @@ impl Inbox {
         });
         let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
+        let logo = gtk::Image::from_icon_name("org.jet.Jet.Badge");
+        logo.set_pixel_size(30);
+        logo.set_tooltip_text(Some("Jet"));
         header.append(&menu_button);
+        header.append(&logo);
         header.append(&spacer);
         header.append(&collapse);
         let handle = gtk::WindowHandle::new();

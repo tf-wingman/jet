@@ -3,6 +3,6 @@ Type=Application
 Name=Jet
 Comment=Work with coding sessions across your computers
 Exec=jet-desktop
-Icon=applications-development
+Icon=org.jet.Jet
 Terminal=false
 Categories=Development;

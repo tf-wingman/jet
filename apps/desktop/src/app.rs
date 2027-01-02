@@ -134,10 +134,17 @@ struct Desktop {
 }
 
 pub fn run(args: Arguments) -> Result<u8> {
+    gtk::gio::resources_register_include!("jet.gresource").context("Load Jet's branding")?;
     let connection = Rc::new(RefCell::new(Some(Connection::load(args)?)));
     let runtime = tokio::runtime::Runtime::new().context("Start the network runtime")?;
     let handle = runtime.handle().clone();
     let app = adw::Application::builder().application_id(APP_ID).build();
+    app.connect_startup(|_| {
+        gtk::Window::set_default_icon_name(APP_ID);
+        if let Some(display) = gtk::gdk::Display::default() {
+            gtk::IconTheme::for_display(&display).add_resource_path("/org/jet/Jet/icons");
+        }
+    });
     let desktop = RefCell::new(None::<Rc<Desktop>>);
     app.connect_activate(move |app| {
         if let Some(active) = desktop.borrow().as_ref() {
@@ -164,6 +171,7 @@ impl Desktop {
             .default_height(760)
             .build();
         window.add_css_class("coding");
+        window.set_icon_name(Some(APP_ID));
 
         let split = adw::OverlaySplitView::builder()
             .min_sidebar_width(272.0)

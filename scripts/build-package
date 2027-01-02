@@ -217,6 +217,8 @@ def stage(payload, work, mac, version, revision, count):
     if mac:
         stage_macos(payload, count)
     else:
+        icon_directory = write_directory(payload / "usr/share/icons/hicolor/scalable/apps")
+        shutil.copy2(ROOT / "assets/logo/ios/AppIcon.svg", icon_directory / "org.jet.Jet.svg")
         shutil.copy2(
             ROOT / "apps/desktop/org.jet.Jet.desktop",
             write_directory(payload / "usr/share/applications") / "org.jet.Jet.desktop",
