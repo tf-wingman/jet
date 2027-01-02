@@ -10,6 +10,8 @@ Use the repository's Node.js version, stable Rust, uv and Python 3.14 or
 later to run the builder. On macOS, install Xcode Command Line Tools and
 put the rustup-managed Cargo and Rust executables on `PATH`. On Arch Linux,
 install `base-devel`, GTK 4, libadwaita and WebKitGTK 6.0 development files.
+The macOS icon build also needs `rsvg-convert` from librsvg and Apple's
+`iconutil`; install librsvg with `brew install librsvg` if needed.
 The builder uses uv's managed, relocatable Python 3.14 distribution and the
 dependencies in `service/uv.lock`. Python and the dependencies ship inside
 the package, alongside the compiled web app; installation needs no language
@@ -19,6 +21,12 @@ The package filename and bundled `lib/jet/build.json` record the source revision
 Every build checks the relocated Python runtime, service API, web login and
 static assets against an isolated temporary profile. Each artifact has a
 SHA-256 checksum file.
+
+The application, Dock/taskbar and favicon artwork comes from
+`assets/logo/ios/AppIcon.svg`. The macOS builder renders the icon at every
+required ICNS resolution. Linux embeds the icon and installs it in the
+hicolor icon theme. In-app branding uses `assets/logo/pilot-cockpit.svg`,
+clipped to its circular boundary in the web interface and GTK sidebar.
 
 ## Arch Linux x86_64
 

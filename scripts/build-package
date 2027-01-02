@@ -215,10 +215,14 @@ def stage(payload, work, mac, version, revision, count):
     license_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / "LICENSE", license_path)
     if mac:
-        stage_macos(payload, count)
+        stage_macos(payload, work, count)
     else:
-        icon_directory = write_directory(payload / "usr/share/icons/hicolor/scalable/apps")
-        shutil.copy2(ROOT / "assets/logo/ios/AppIcon.svg", icon_directory / "org.jet.Jet.svg")
+        icon_directory = write_directory(
+            payload / "usr/share/icons/hicolor/scalable/apps"
+        )
+        shutil.copy2(
+            ROOT / "assets/logo/ios/AppIcon.svg", icon_directory / "org.jet.Jet.svg"
+        )
         shutil.copy2(
             ROOT / "apps/desktop/org.jet.Jet.desktop",
             write_directory(payload / "usr/share/applications") / "org.jet.Jet.desktop",
@@ -240,19 +244,37 @@ def write_directory(path):
     return path
 
 
-def stage_macos(payload, count):
+def stage_macos(payload, work, count):
     app = payload / "Jet.app/Contents"
     app.mkdir(parents=True, exist_ok=True)
+    iconset = write_directory(work / "Jet.iconset")
+    for size in (16, 32, 128, 256, 512):
+        for scale in (1, 2):
+            suffix = "@2x" if scale == 2 else ""
+            run(
+                "rsvg-convert",
+                "--width",
+                size * scale,
+                "--height",
+                size * scale,
+                "--output",
+                iconset / f"icon_{size}x{size}{suffix}.png",
+                ROOT / "assets/logo/ios/AppIcon.svg",
+            )
+    run(
+        "iconutil", "--convert", "icns", "--output", app / "Resources/Jet.icns", iconset
+    )
     (app / "Info.plist").write_bytes(
         plistlib.dumps(
             {
                 "CFBundleIdentifier": "org.jet.launcher",
                 "CFBundleName": "Jet",
                 "CFBundleExecutable": "jet-web",
+                "CFBundleIconFile": "Jet.icns",
                 "CFBundlePackageType": "APPL",
                 "CFBundleShortVersionString": base_version(),
                 "CFBundleVersion": f"{base_version()}.{count}",
-                "LSUIElement": True,
+                "LSUIElement": False,
             }
         )
     )
