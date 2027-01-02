@@ -15,7 +15,7 @@ dependencies in `service/uv.lock`. Python and the dependencies ship inside
 the package, alongside the compiled web app; installation needs no language
 toolchain or package downloads. Build dependencies still need network access.
 
-The package filename and `lib/jet/build.json` record the source revision.
+The package filename and bundled `lib/jet/build.json` record the source revision.
 Every build checks the relocated Python runtime, service API, web login and
 static assets against an isolated temporary profile. Each artifact has a
 SHA-256 checksum file.
@@ -44,21 +44,28 @@ Existing Jet configuration and state stay in their per-user directories.
 
 ## macOS
 
-The `.pkg` installs the CLI, service, relay and web app for the build host's
-architecture. Open the package with Installer, or use:
+The `.dmg` contains a self-contained `Jet.app` for the build host's architecture.
+Open the disk image, drag `Jet.app` to Applications, then open the copied app.
+Jet starts its bundled service and opens the web interface in your default browser.
+It reuses a running service for your profile when one is available.
+
+The app contains Python, its locked dependencies, the CLI, relay and web assets.
+It needs no administrator password and registers no login service. The service
+starts when the app or bundled CLI needs it and stays available for other clients.
+Configuration and state remain in their existing per-user directories. App-started
+service logs are written to `~/.local/state/jet/desktop-service.log` by default.
+
+For the terminal client and service commands, use the copies inside the app:
 
 ```sh
-sudo installer -pkg /path/to/jet-*-macos-arm64.pkg -target /
+/Applications/Jet.app/Contents/Resources/bin/jet
+/Applications/Jet.app/Contents/Resources/bin/jet-service login-url
 ```
 
-Open `/Applications/Jet.app` to launch the web app in your default browser,
-or run `/usr/local/bin/jet` in Terminal. The service starts for the logged-in
-console user after installation and for other users at their next login.
-Use `/usr/local/bin/jet-service login-url` to obtain a one-time web address.
-The native GTK desktop client requires Linux.
+The app can be moved to another directory; its commands locate their runtime
+relative to the bundle. The native GTK desktop client requires Linux.
 
-Commands live in `/usr/local/bin`, the bundled Python runtime and web assets
-in `/usr/local/lib/jet`, and the LaunchAgent in
-`/Library/LaunchAgents/org.jet.service.plist`. The builder applies ad hoc
-code signatures. The installer package is unsigned and is not notarized;
-distribution with Developer ID signing requires a separate signing identity.
+The builder signs the app and bundled native libraries with ad hoc signatures.
+The build is not notarized; distribution with Developer ID signing requires a
+separate signing identity. Python runs with bytecode writes disabled so opening
+the app preserves its signature and works from a read-only disk image.

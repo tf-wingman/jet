@@ -53,7 +53,7 @@ def smoke_test(payload, prefix):
     library = payload / prefix / "lib/jet"
     python = library / "runtime/bin/python3.14"
     run(payload / prefix / "bin/jet", "--help")
-    run(python, "-I", "-m", "jet.relay", "--help")
+    run(python, "-I", "-B", "-m", "jet.relay", "--help")
     with tempfile.TemporaryDirectory(prefix="jet-pkg-") as temporary:
         temporary = Path(temporary)
         environment = {
@@ -69,6 +69,7 @@ def smoke_test(payload, prefix):
                 [
                     str(python),
                     "-I",
+                    "-B",
                     "-m",
                     "jet.server",
                     "serve",
@@ -95,6 +96,7 @@ def smoke_test(payload, prefix):
                 run(
                     python,
                     "-I",
+                    "-B",
                     "-c",
                     """
 import httpx, sys
@@ -164,8 +166,8 @@ def build_runtime(library, work):
     shutil.rmtree(site / "bin", ignore_errors=True)
 
 
-def stage(payload, work, mac, version, revision):
-    prefix = "usr/local" if mac else "usr"
+def stage(payload, work, mac, version, revision, count):
+    prefix = "Jet.app/Contents/Resources" if mac else "usr"
     library = payload / prefix / "lib/jet"
     library.mkdir(parents=True)
     build_runtime(library, work)
@@ -184,11 +186,15 @@ def stage(payload, work, mac, version, revision):
         if mac:
             run("codesign", "--force", "--sign", "-", destination)
     for name, module in [("jet-service", "jet.server"), ("jet-server", "jet.relay")]:
-        write(
-            payload / prefix / "bin" / name,
-            f'#!/bin/sh\nexec /{prefix}/lib/jet/runtime/bin/python3.14 -I -m {module} "$@"\n',
-            0o755,
-        )
+        if mac:
+            wrapper = (
+                "#!/bin/sh\nset -eu\n"
+                'resources=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)\n'
+                f'exec "$resources/lib/jet/runtime/bin/python3.14" -I -B -m {module} "$@"\n'
+            )
+        else:
+            wrapper = f'#!/bin/sh\nexec /usr/lib/jet/runtime/bin/python3.14 -I -B -m {module} "$@"\n'
+        write(payload / prefix / "bin" / name, wrapper, 0o755)
     write(
         library / "build.json",
         json.dumps(
@@ -209,7 +215,7 @@ def stage(payload, work, mac, version, revision):
     license_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / "LICENSE", license_path)
     if mac:
-        stage_macos(payload)
+        stage_macos(payload, count)
     else:
         shutil.copy2(
             ROOT / "apps/desktop/org.jet.Jet.desktop",
@@ -223,6 +229,8 @@ def stage(payload, work, mac, version, revision):
             "[Install]\nWantedBy=default.target\n",
         )
     smoke_test(payload, prefix)
+    if mac:
+        smoke_macos(payload / "Jet.app")
 
 
 def write_directory(path):
@@ -230,29 +238,8 @@ def write_directory(path):
     return path
 
 
-def stage_macos(payload):
-    agent = payload / "Library/LaunchAgents/org.jet.service.plist"
-    agent.parent.mkdir(parents=True, exist_ok=True)
-    agent.write_bytes(
-        plistlib.dumps(
-            {
-                "Label": "org.jet.service",
-                "ProgramArguments": [
-                    "/usr/local/bin/jet-service",
-                    "serve",
-                    "--web",
-                    "/usr/local/lib/jet/web",
-                ],
-                "RunAtLoad": True,
-                "KeepAlive": {"SuccessfulExit": False},
-                "Umask": 0o077,
-                "EnvironmentVariables": {
-                    "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
-                },
-            }
-        )
-    )
-    app = payload / "Applications/Jet.app/Contents"
+def stage_macos(payload, count):
+    app = payload / "Jet.app/Contents"
     app.mkdir(parents=True, exist_ok=True)
     (app / "Info.plist").write_bytes(
         plistlib.dumps(
@@ -261,51 +248,100 @@ def stage_macos(payload):
                 "CFBundleName": "Jet",
                 "CFBundleExecutable": "jet-web",
                 "CFBundlePackageType": "APPL",
+                "CFBundleShortVersionString": base_version(),
+                "CFBundleVersion": f"{base_version()}.{count}",
                 "LSUIElement": True,
             }
         )
     )
     write(
         app / "MacOS/jet-web",
-        """#!/bin/sh
-launchctl start org.jet.service
-attempt=0
-while [ "$attempt" -lt 100 ]; do
-    if url=$(/usr/local/bin/jet-service login-url 2>/dev/null); then
-        exec /usr/bin/open "$url"
-    fi
-    attempt=$((attempt + 1))
-    sleep 0.1
-done
-/usr/bin/osascript -e 'display alert "Jet could not start" message "Check launchctl list org.jet.service in Terminal."'
-exit 1
-""",
+        "#!/bin/sh\nset -eu\n"
+        'resources=$(CDPATH= cd -- "$(dirname -- "$0")/../Resources" && pwd)\n'
+        'exec "$resources/lib/jet/runtime/bin/python3.14" -I -B "$resources/launcher.py" "$@"\n',
         0o755,
     )
-    run("codesign", "--force", "--sign", "-", payload / "Applications/Jet.app")
+    shutil.copy2(ROOT / "packaging/macos/launcher.py", app / "Resources/launcher.py")
+    # Sign each native runtime library before sealing the enclosing app.
+    magic = {
+        b"\xcf\xfa\xed\xfe",
+        b"\xce\xfa\xed\xfe",
+        b"\xfe\xed\xfa\xcf",
+        b"\xfe\xed\xfa\xce",
+        b"\xca\xfe\xba\xbe",
+        b"\xbe\xba\xfe\xca",
+    }
+    for path in sorted(app.rglob("*")):
+        if path.is_file() and not path.is_symlink():
+            with path.open("rb") as source:
+                if source.read(4) in magic:
+                    run("codesign", "--force", "--sign", "-", path)
+    run("codesign", "--force", "--sign", "-", app.parent)
 
 
-def package_macos(payload, work, output, version, count):
-    scripts = write_directory(work / "installer-scripts")
-    shutil.copy2(ROOT / "packaging/macos/postinstall", scripts / "postinstall")
-    artifact = output / f"jet-{version}-macos-{platform.machine()}.pkg"
+def smoke_macos(app):
+    resources = app / "Contents/Resources"
     run(
-        "pkgbuild",
-        "--root",
+        resources / "lib/jet/runtime/bin/python3.14",
+        "-I",
+        "-B",
+        "-c",
+        """
+import os, pathlib, runpy, subprocess, sys, tempfile
+resources = pathlib.Path(sys.argv[1])
+with tempfile.TemporaryDirectory(prefix='jet-app-') as temporary:
+    os.environ.update(HOME=temporary, XDG_CONFIG_HOME=temporary + '/config',
+                      XDG_STATE_HOME=temporary + '/state', XDG_RUNTIME_DIR=temporary + '/run')
+    os.environ.pop('JET_SOCKET', None)
+    launcher = runpy.run_path(str(resources / 'launcher.py'))
+    process = launcher['ensure_service']()
+    assert process is not None
+    try:
+        with launcher['native_client']() as native:
+            url = native.post('/api/v1/login').raise_for_status().json()['url']
+        import httpx
+        with httpx.Client(follow_redirects=True) as browser:
+            browser.get(url).raise_for_status()
+            assert launcher['ensure_service']() is None
+            subprocess.run([str(resources.parent / 'MacOS/jet-web'), '--ensure-service'], check=True)
+            assert process.poll() is None
+            base = str(httpx.URL(url).copy_with(path='/', query=None))
+            browser.get(base + 'api/v1/targets').raise_for_status()
+        subprocess.run([str(resources / 'bin/jet-service'), '--help'], check=True)
+        subprocess.run([str(resources / 'bin/jet-server'), '--help'], check=True)
+        print('App startup, existing-service reuse, login and bundle-relative commands passed.')
+    finally:
+        process.terminate()
+        process.wait(timeout=15)
+""",
+        resources,
+    )
+    run("codesign", "--verify", "--deep", "--strict", "--verbose=2", app)
+
+
+def package_macos(payload, output, version):
+    (payload / "Applications").symlink_to("/Applications", target_is_directory=True)
+    write(
+        payload / "Read me.txt",
+        "Drag Jet.app to Applications, then open it to launch Jet in your browser.\n"
+        "The app starts its bundled service when opened.\n"
+        "CLI: /Applications/Jet.app/Contents/Resources/bin/jet\n"
+        "No administrator password or login service is required.\n",
+    )
+    artifact = output / f"jet-{version}-macos-{platform.machine()}.dmg"
+    run(
+        "hdiutil",
+        "create",
+        "-volname",
+        "Jet",
+        "-srcfolder",
         payload,
-        "--identifier",
-        "org.jet.pkg",
-        "--version",
-        f"{base_version()}.{count}",
-        "--install-location",
-        "/",
-        "--scripts",
-        scripts,
-        "--ownership",
-        "recommended",
+        "-format",
+        "UDZO",
+        "-ov",
         artifact,
     )
-    run("pkgutil", "--payload-files", artifact, capture=True)
+    run("hdiutil", "verify", artifact)
     return artifact
 
 
@@ -359,9 +395,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="jet-package-", dir=output) as temporary:
         work = Path(temporary)
         payload = work / "payload"
-        stage(payload, work, mac, version, revision)
+        stage(payload, work, mac, version, revision, count)
         artifact = (
-            package_macos(payload, work, output, version, count)
+            package_macos(payload, output, version)
             if mac
             else package_arch(payload, work, output, version)
         )
