@@ -35,9 +35,8 @@
 .jet-brand:hover {
   text-decoration: none;
 }
-.jet-brand-mark {
-  width: 32px;
-  height: 32px;
+.jet-brand-mark,
+.jet-welcome-mark {
   flex: none;
   border-radius: 50%;
   clip-path: circle(50%);
@@ -323,9 +322,9 @@
   padding: 22px;
   color: var(--muted);
 }
-.host-welcome > svg {
-  color: var(--accent);
-  margin: 0 0 19px;
+.jet-welcome-mark {
+  display: block;
+  margin: 0 auto 19px;
 }
 .host-welcome p {
   margin: 12px 0 23px;

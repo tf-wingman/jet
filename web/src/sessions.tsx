@@ -262,16 +262,7 @@ export function SessionOverview({
   if (!targets.length)
     return (
       <div className="host-welcome">
-        <svg
-          aria-hidden
-          viewBox="0 0 32 32"
-          width="44"
-          height="44"
-          fill="currentColor"
-        >
-          <path d="M2 18 30 2 18 30l-3-11 9-11-12 9z" />
-          <path opacity=".55" d="m6 29 7-10 1 5z" />
-        </svg>
+        <img className="jet-welcome-mark" src={cockpitUrl} alt="" width="80" height="80" />
         <h1>Connect your first session</h1>
         <p>
           Use Codex or OpenCode on this computer, over SSH or with a pairing
