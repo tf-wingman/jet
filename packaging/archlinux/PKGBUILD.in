@@ -1,0 +1,15 @@
+pkgname=jet
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='One workspace for Codex and OpenCode: CLI, desktop, service and web app'
+arch=('x86_64')
+url='https://github.com/tf-wingman/jet'
+license=('MIT')
+depends=('glibc' 'gcc-libs' 'zlib' 'libxcrypt' 'gtk4' 'libadwaita' 'webkitgtk-6.0' 'openssh' 'systemd')
+options=('!strip' '!debug')
+source=('payload.tar.gz')
+sha256sums=('@SHA256@')
+
+package() {
+    cp -a "$srcdir/usr" "$pkgdir/"
+}

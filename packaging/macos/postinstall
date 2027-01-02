@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+# LaunchAgents also load for other accounts when those users next log in.
+console_uid=$(/usr/bin/stat -f '%u' /dev/console)
+if [ "$console_uid" -gt 0 ]; then
+    /bin/launchctl bootout "gui/$console_uid/org.jet.service" 2>/dev/null || true
+    /bin/launchctl bootstrap "gui/$console_uid" /Library/LaunchAgents/org.jet.service.plist || {
+        echo 'Jet will start at the next login.'
+    }
+fi
+exit 0
